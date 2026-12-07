@@ -6760,6 +6760,7 @@ class TestEntityFactoryImpl:
             "channel_type": 0,
             "guild_id": "678",
             "author": user_payload,
+            "actor": {"id": "7890", "username": "actor username", "avatar": "abcdef123456", "discriminator": "0"},
             "member": member_payload,
             "content": "some info",
             "timestamp": "2020-03-21T21:20:16.510000+00:00",
@@ -6978,6 +6979,7 @@ class TestEntityFactoryImpl:
         assert partial_message.channel_id == 456
         assert partial_message.guild_id == 678
         assert partial_message.author == entity_factory_impl.deserialize_user(user_payload)
+        assert partial_message.actor == entity_factory_impl.deserialize_user(message_payload["actor"])
         assert partial_message.member == entity_factory_impl.deserialize_member(
             member_payload, user=partial_message.author, guild_id=snowflakes.Snowflake(678)
         )
@@ -7085,6 +7087,7 @@ class TestEntityFactoryImpl:
 
     def test_deserialize_partial_message_with_partial_fields(self, entity_factory_impl, message_payload):
         message_payload["content"] = ""
+        message_payload["actor"] = None
         message_payload["edited_timestamp"] = None
         message_payload["application"]["icon"] = None
         message_payload["referenced_message"] = None
@@ -7097,6 +7100,7 @@ class TestEntityFactoryImpl:
         partial_message = entity_factory_impl.deserialize_partial_message(message_payload)
 
         assert partial_message.content is None
+        assert partial_message.actor is None
         assert partial_message.edited_timestamp is None
         assert partial_message.guild_id is not None
         assert partial_message.member is undefined.UNDEFINED
@@ -7115,6 +7119,7 @@ class TestEntityFactoryImpl:
         assert partial_message.channel_id == 456
         assert partial_message.guild_id is None
         assert partial_message.author is undefined.UNDEFINED
+        assert partial_message.actor is undefined.UNDEFINED
         assert partial_message.member is None
         assert partial_message.content is undefined.UNDEFINED
         assert partial_message.timestamp is undefined.UNDEFINED
@@ -7304,6 +7309,7 @@ class TestEntityFactoryImpl:
         assert message.channel_type is channel_models.ChannelType.GUILD_TEXT
         assert message.guild_id == 678
         assert message.author == entity_factory_impl.deserialize_user(user_payload)
+        assert message.actor == entity_factory_impl.deserialize_user(message_payload["actor"])
         assert message.member == entity_factory_impl.deserialize_member(
             member_payload, user=message.author, guild_id=snowflakes.Snowflake(678)
         )
@@ -7418,6 +7424,7 @@ class TestEntityFactoryImpl:
         assert snapshot.type == message_models.MessageType.DEFAULT
 
     def test_deserialize_message_with_unset_sub_fields(self, entity_factory_impl, message_payload):
+        del message_payload["actor"]
         del message_payload["application"]["cover_image"]
         del message_payload["activity"]["party_id"]
         del message_payload["message_reference"]["message_id"]
@@ -7431,6 +7438,7 @@ class TestEntityFactoryImpl:
 
         message = entity_factory_impl.deserialize_message(message_payload)
 
+        assert message.actor is None
         assert message.channel_mentions == {}
 
         # Reaction
@@ -7459,8 +7467,11 @@ class TestEntityFactoryImpl:
         message.poll is None
 
     def test_deserialize_message_with_null_sub_fields(self, entity_factory_impl, message_payload):
+        message_payload["actor"] = None
         message_payload["application"]["icon"] = None
         message = entity_factory_impl.deserialize_message(message_payload)
+
+        assert message.actor is None
 
         # MessageApplication
         assert message.application.icon_hash is None
@@ -7490,6 +7501,7 @@ class TestEntityFactoryImpl:
         assert message.content is None
         assert message.channel_type is None
         assert message.guild_id is None
+        assert message.actor is None
         assert message.member is None
         assert message.edited_timestamp is None
         assert message.mentions_everyone is True

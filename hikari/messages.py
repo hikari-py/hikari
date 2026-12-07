@@ -677,6 +677,12 @@ class PartialMessage(snowflakes.Unique):
     updates a message with an embed URL preview or in messages fetched from the REST API.
     """
 
+    actor: undefined.UndefinedNoneOr[users_.User] = attrs.field(hash=False, eq=False, repr=False)
+    """The user who triggered this message if not the author, if applicable.
+
+    For example, this will be the user who added the bot for a bot join message.
+    """
+
     member: undefined.UndefinedNoneOr[guilds.Member] = attrs.field(hash=False, eq=False, repr=False)
     """The member for the author who created the message.
 
@@ -1582,6 +1588,12 @@ class Message(PartialMessage):
 
     author: users_.User = attrs.field(hash=False, eq=False, repr=True)
     """The author of this message."""
+
+    actor: users_.User | None = attrs.field(hash=False, eq=False, repr=False)
+    """The user who triggered this message if not the author, if applicable.
+
+    For example, this will be the user who added the bot for a bot join message.
+    """
 
     member: guilds.Member | None = attrs.field(hash=False, eq=False, repr=False)
     """The member properties for the message's author."""

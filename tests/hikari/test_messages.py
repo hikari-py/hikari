@@ -125,6 +125,7 @@ def message():
         guild_id=snowflakes.Snowflake(910112),
         channel_type=None,
         author=mock.Mock(spec_set=users.User),
+        actor=None,
         member=mock.Mock(spec_set=guilds.Member),
         content="blahblahblah",
         timestamp=datetime.datetime.now().astimezone(),

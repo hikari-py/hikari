@@ -3968,6 +3968,10 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if author_pl := payload.get("author"):
             author = self.deserialize_user(author_pl)
 
+        actor: undefined.UndefinedNoneOr[user_models.User] = undefined.UNDEFINED
+        if "actor" in payload:
+            actor = self.deserialize_user(actor_pl) if (actor_pl := payload["actor"]) is not None else None
+
         guild_id: snowflakes.Snowflake | None = None
         member: undefined.UndefinedNoneOr[guild_models.Member] = None
         if "guild_id" in payload:
@@ -4075,6 +4079,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             channel_id=snowflakes.Snowflake(payload["channel_id"]),
             guild_id=guild_id,
             author=author,
+            actor=actor,
             member=member,
             content=content,
             timestamp=timestamp,
@@ -4107,6 +4112,10 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     @typing_extensions.override
     def deserialize_message(self, payload: data_binding.JSONObject) -> message_models.Message:  # noqa: PLR0912, PLR0915
         author = self.deserialize_user(payload["author"])
+
+        actor: user_models.User | None = None
+        if actor_pl := payload.get("actor"):
+            actor = self.deserialize_user(actor_pl)
 
         guild_id: snowflakes.Snowflake | None = None
         member: guild_models.Member | None = None
@@ -4185,6 +4194,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             channel_type=channel_models.ChannelType(payload["channel_type"]) if "channel_type" in payload else None,
             guild_id=guild_id,
             author=author,
+            actor=actor,
             member=member,
             content=payload["content"] or None,
             timestamp=time.iso8601_datetime_string_to_datetime(payload["timestamp"]),
