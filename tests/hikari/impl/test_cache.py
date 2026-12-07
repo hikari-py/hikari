@@ -3086,6 +3086,56 @@ class TestCacheImpl:
         assert deleted_message.actor == mock_actor
         assert cache_impl.get_user(mock_actor.id) is None
 
+    def test_set_and_delete_message_without_actor(self, cache_impl):
+        mock_author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        message = messages.Message(
+            app=cache_impl._app,
+            id=snowflakes.Snowflake(32123124),
+            channel_id=snowflakes.Snowflake(3123123123),
+            guild_id=snowflakes.Snowflake(5555555),
+            channel_type=channels.ChannelType.GUILD_TEXT,
+            author=mock_author,
+            actor=None,
+            member=None,
+            content="hello",
+            timestamp=datetime.datetime(2020, 7, 30, 7, 10, 9, 550233, tzinfo=datetime.UTC),
+            edited_timestamp=None,
+            is_tts=False,
+            user_mentions=undefined.UNDEFINED,
+            role_mention_ids=undefined.UNDEFINED,
+            channel_mentions=undefined.UNDEFINED,
+            mentions_everyone=undefined.UNDEFINED,
+            attachments=(),
+            embeds=(),
+            poll=None,
+            reactions=(),
+            is_pinned=False,
+            webhook_id=None,
+            type=messages.MessageType.DEFAULT,
+            activity=None,
+            application=None,
+            message_reference=None,
+            message_snapshots=(),
+            flags=messages.MessageFlag.NONE,
+            nonce=None,
+            referenced_message=None,
+            stickers=(),
+            application_id=None,
+            components=(),
+            thread=None,
+            interaction_metadata=None,
+        )
+
+        cache_impl.set_message(message)
+
+        cached_message = cache_impl.get_message(message.id)
+        assert cached_message is not None
+        assert cached_message.actor is None
+
+        deleted_message = cache_impl.delete_message(message.id)
+        assert deleted_message is not None
+        assert deleted_message.actor is None
+
     def test_update_message_for_full_message(self, cache_impl):
         message = mock.Mock(messages.Message, id=snowflakes.Snowflake(45312312))
         cached_message = object()
