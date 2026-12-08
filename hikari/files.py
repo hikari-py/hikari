@@ -630,13 +630,6 @@ class _WebReaderAsyncReaderContextManagerImpl(AsyncReaderContextManager[WebReade
 
             filename = self._web_resource.filename
 
-            mimetype = None
-            if resp.content_disposition is not None:
-                mimetype = resp.content_disposition.type
-
-            if mimetype is None:
-                mimetype = resp.content_type
-
             self._client_response_ctx = ctx
             self._client_session = client_session
 
@@ -647,7 +640,7 @@ class _WebReaderAsyncReaderContextManagerImpl(AsyncReaderContextManager[WebReade
                 reason=str(resp.reason),
                 filename=filename,
                 charset=resp.charset,
-                mimetype=mimetype,
+                mimetype=resp.content_type,
                 size=resp.content_length,
                 head_only=self._head_only,
             )

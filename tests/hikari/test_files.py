@@ -146,6 +146,28 @@ class TestWebReaderAsyncReaderContextManagerImpl:
         session.close.assert_awaited_once()
 
     @pytest.mark.asyncio
+    async def test_aenter_uses_response_content_type_instead_of_content_disposition(self):
+        response = mock.Mock(
+            status=200,
+            content=mock.Mock(),
+            real_url="https://example.com/file.txt",
+            reason="OK",
+            charset="utf-8",
+            content_type="text/plain",
+            content_disposition=mock.Mock(type="attachment"),
+            content_length=12,
+        )
+        request_ctx = mock.Mock(__aenter__=mock.AsyncMock(return_value=response), __aexit__=mock.AsyncMock())
+        session = mock.Mock(request=mock.Mock(return_value=request_ctx), close=mock.AsyncMock())
+        manager = files._WebReaderAsyncReaderContextManagerImpl(
+            files.URL("https://example.com/file.txt"), head_only=False
+        )
+
+        with mock.patch("hikari.files.aiohttp.ClientSession", return_value=session):
+            async with manager as reader:
+                assert reader.mimetype == "text/plain"
+
+    @pytest.mark.asyncio
     async def test_aexit_closes_session_when_response_exit_raises(self):
         manager = files._WebReaderAsyncReaderContextManagerImpl(
             files.URL("https://example.com/file.txt"), head_only=False
