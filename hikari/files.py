@@ -617,12 +617,13 @@ class _WebReaderAsyncReaderContextManagerImpl(AsyncReaderContextManager[WebReade
     async def __aenter__(self) -> WebReader:
         method = "HEAD" if self._head_only else "GET"
 
-        ctx = None
+        entered_ctx: typing.AsyncContextManager[aiohttp.ClientResponse] | None = None
         client_session = aiohttp.ClientSession()
 
         try:
             ctx = client_session.request(method, self._web_resource.url, raise_for_status=False)
             resp: aiohttp.ClientResponse = await ctx.__aenter__()
+            entered_ctx = ctx
 
             if not (200 <= resp.status < 400):
                 raise await net.generate_error_response(resp)  # noqa: TRY301 - We need the traceback to be set
@@ -651,19 +652,22 @@ class _WebReaderAsyncReaderContextManagerImpl(AsyncReaderContextManager[WebReade
                 head_only=self._head_only,
             )
 
-        except Exception as ex:
-            if ctx is not None:
-                await ctx.__aexit__(type(ex), ex, ex.__traceback__)
-
-            await client_session.close()
+        except BaseException as ex:
+            try:
+                if entered_ctx is not None:
+                    await entered_ctx.__aexit__(type(ex), ex, ex.__traceback__)
+            finally:
+                await client_session.close()
             raise
 
     @typing_extensions.override
     async def __aexit__(
         self, exc_type: type[BaseException] | None, exc: BaseException | None, exc_tb: types.TracebackType | None
     ) -> None:
-        await self._client_response_ctx.__aexit__(exc_type, exc, exc_tb)
-        await self._client_session.close()
+        try:
+            await self._client_response_ctx.__aexit__(exc_type, exc, exc_tb)
+        finally:
+            await self._client_session.close()
 
 
 class WebResource(Resource[WebReader], abc.ABC):

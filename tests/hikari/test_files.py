@@ -107,6 +107,58 @@ class TestThreadedFileReaderContextManagerImpl:
         assert context_manager.file is None
 
 
+class TestWebReaderAsyncReaderContextManagerImpl:
+    @pytest.mark.asyncio
+    async def test_aenter_closes_session_without_exiting_unentered_request(self):
+        request_ctx = mock.Mock(
+            __aenter__=mock.AsyncMock(side_effect=OSError("connect failed")),
+            __aexit__=mock.AsyncMock(side_effect=AttributeError("_resp")),
+        )
+        session = mock.Mock(request=mock.Mock(return_value=request_ctx), close=mock.AsyncMock())
+        manager = files._WebReaderAsyncReaderContextManagerImpl(
+            files.URL("https://example.com/file.txt"), head_only=False
+        )
+
+        with mock.patch("hikari.files.aiohttp.ClientSession", return_value=session):
+            with pytest.raises(OSError, match="connect failed"):
+                await manager.__aenter__()
+
+        request_ctx.__aexit__.assert_not_awaited()
+        session.close.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_aenter_cleans_up_on_cancellation(self):
+        response = mock.Mock(status=500)
+        request_ctx = mock.Mock(__aenter__=mock.AsyncMock(return_value=response), __aexit__=mock.AsyncMock())
+        session = mock.Mock(request=mock.Mock(return_value=request_ctx), close=mock.AsyncMock())
+        manager = files._WebReaderAsyncReaderContextManagerImpl(
+            files.URL("https://example.com/file.txt"), head_only=False
+        )
+
+        with (
+            mock.patch("hikari.files.aiohttp.ClientSession", return_value=session),
+            mock.patch("hikari.files.net.generate_error_response", mock.AsyncMock(side_effect=asyncio.CancelledError)),
+        ):
+            with pytest.raises(asyncio.CancelledError):
+                await manager.__aenter__()
+
+        request_ctx.__aexit__.assert_awaited_once()
+        session.close.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_aexit_closes_session_when_response_exit_raises(self):
+        manager = files._WebReaderAsyncReaderContextManagerImpl(
+            files.URL("https://example.com/file.txt"), head_only=False
+        )
+        manager._client_response_ctx = mock.Mock(__aexit__=mock.AsyncMock(side_effect=RuntimeError("exit failed")))
+        manager._client_session = mock.Mock(close=mock.AsyncMock())
+
+        with pytest.raises(RuntimeError, match="exit failed"):
+            await manager.__aexit__(None, None, None)
+
+        manager._client_session.close.assert_awaited_once()
+
+
 class TestToWritePath:
     def test_when_dir(self):
         mock_path = mock.Mock(is_dir=mock.Mock(return_value=True))
