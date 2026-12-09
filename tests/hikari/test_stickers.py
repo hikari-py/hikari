@@ -103,11 +103,14 @@ class TestPartialSticker:
         with pytest.raises(TypeError):
             model.make_url(file_format="APNG")
 
-    def test_make_url_raises_TypeError_when_APNG_sticker_requested_as_AWEBP_or_GIF(self, model):
+    def test_make_url_raises_TypeError_when_APNG_sticker_requested_as_AWEBP_AAVIF_or_GIF(self, model):
         model.format_type = stickers.StickerFormatType.APNG
 
         with pytest.raises(TypeError):
             model.make_url(file_format="AWEBP")
+
+        with pytest.raises(TypeError):
+            model.make_url(file_format="AAVIF")
 
         with pytest.raises(TypeError):
             model.make_url(file_format="GIF")
@@ -120,6 +123,9 @@ class TestPartialSticker:
 
         with pytest.raises(TypeError):
             model.make_url(file_format="AWEBP")
+
+        with pytest.raises(TypeError):
+            model.make_url(file_format="AAVIF")
 
         with pytest.raises(TypeError):
             model.make_url(file_format="GIF")
@@ -158,6 +164,18 @@ class TestPartialSticker:
 
         route.compile_to_file.assert_called_once_with(
             urls.MEDIA_PROXY_URL, sticker_id=123, file_format="AWEBP", size=4096, lossless=True
+        )
+
+    def test_make_url_applies_correct_settings_for_AAVIF(self, model):
+        model.format_type = stickers.StickerFormatType.GIF
+
+        with mock.patch.object(
+            routes, "CDN_STICKER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
+        ) as route:
+            assert model.make_url(file_format="AAVIF") == "file"
+
+        route.compile_to_file.assert_called_once_with(
+            urls.MEDIA_PROXY_URL, sticker_id=123, file_format="AAVIF", size=4096, lossless=True
         )
 
     def test_make_url_applies_correct_settings_for_WEBP_lossless(self, model):

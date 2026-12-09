@@ -264,7 +264,7 @@ class CDNRoute:
                 + ", ".join(self.valid_formats)
             )
 
-        if "hash" in kwargs and not str(kwargs["hash"]).startswith("a_") and file_format in {AWEBP, GIF, APNG}:
+        if "hash" in kwargs and not str(kwargs["hash"]).startswith("a_") and file_format in {AWEBP, AAVIF, GIF, APNG}:
             msg = f"This asset is not animated, so it cannot be retrieved as {file_format}."
             raise TypeError(msg)
 
@@ -285,7 +285,7 @@ class CDNRoute:
 
             query.put("size", size)
 
-        if file_format == AWEBP:
+        if file_format in {AWEBP, AAVIF}:
             query.put("animated", True)
         elif file_format == PNG and APNG in self.valid_formats:
             # We want to ensure that if a PNG is requested, then it will never be an APNG
@@ -659,59 +659,77 @@ GET_GATEWAY_BOT: typing.Final[Route] = Route(GET, "/gateway/bot")
 PNG: typing.Final[str] = "PNG"
 JPEG_JPG: typing.Final[tuple[str, str]] = ("JPEG", "JPG")
 WEBP: typing.Final[str] = "WEBP"
+AVIF: typing.Final[str] = "AVIF"
 APNG: typing.Final[str] = "APNG"
 AWEBP: typing.Final[str] = "AWEBP"
+AAVIF: typing.Final[str] = "AAVIF"
 GIF: typing.Final[str] = "GIF"
 LOTTIE: typing.Final[str] = "LOTTIE"  # https://airbnb.io/lottie/
 
-CDN_FORMAT_TRANSFORM: typing.Final[dict[str, str]] = {APNG: "png", AWEBP: "webp", LOTTIE: "json"}
+CDN_FORMAT_TRANSFORM: typing.Final[dict[str, str]] = {APNG: "png", AWEBP: "webp", AAVIF: "avif", LOTTIE: "json"}
 
 # CDN specific endpoints. These reside on a different server.
-CDN_CUSTOM_EMOJI: typing.Final[CDNRoute] = CDNRoute("/emojis/{emoji_id}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF})
-
-CDN_GUILD_ICON: typing.Final[CDNRoute] = CDNRoute("/icons/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF})
-CDN_GUILD_SPLASH: typing.Final[CDNRoute] = CDNRoute("/splashes/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
-CDN_GUILD_DISCOVERY_SPLASH: typing.Final[CDNRoute] = CDNRoute(
-    "/discovery-splashes/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP}
+CDN_CUSTOM_EMOJI: typing.Final[CDNRoute] = CDNRoute(
+    "/emojis/{emoji_id}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
 )
-CDN_GUILD_BANNER: typing.Final[CDNRoute] = CDNRoute("/banners/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF})
+
+CDN_GUILD_ICON: typing.Final[CDNRoute] = CDNRoute(
+    "/icons/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
+)
+CDN_GUILD_SPLASH: typing.Final[CDNRoute] = CDNRoute("/splashes/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF})
+CDN_GUILD_DISCOVERY_SPLASH: typing.Final[CDNRoute] = CDNRoute(
+    "/discovery-splashes/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
+)
+CDN_GUILD_BANNER: typing.Final[CDNRoute] = CDNRoute(
+    "/banners/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
+)
 
 CDN_AVATAR_DECORATION: typing.Final[CDNRoute] = CDNRoute(
-    "/avatar-decoration-presets/{hash}", {PNG, *JPEG_JPG, WEBP, APNG}
+    "/avatar-decoration-presets/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF, APNG}
 )
 CDN_PRIMARY_GUILD_BADGE: typing.Final[CDNRoute] = CDNRoute(
-    "/guild-tag-badges/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP}
+    "/guild-tag-badges/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
 )
 CDN_DEFAULT_USER_AVATAR: typing.Final[CDNRoute] = CDNRoute("/embed/avatars/{style}", {PNG})
-CDN_USER_AVATAR: typing.Final[CDNRoute] = CDNRoute("/avatars/{user_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF})
-CDN_USER_BANNER: typing.Final[CDNRoute] = CDNRoute("/banners/{user_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF})
+CDN_USER_AVATAR: typing.Final[CDNRoute] = CDNRoute(
+    "/avatars/{user_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
+)
+CDN_USER_BANNER: typing.Final[CDNRoute] = CDNRoute(
+    "/banners/{user_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
+)
 CDN_MEMBER_AVATAR: typing.Final[CDNRoute] = CDNRoute(
-    "/guilds/{guild_id}/users/{user_id}/avatars/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF}
+    "/guilds/{guild_id}/users/{user_id}/avatars/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
 )
 CDN_MEMBER_BANNER: typing.Final[CDNRoute] = CDNRoute(
-    "/guilds/{guild_id}/users/{user_id}/banners/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF}
+    "/guilds/{guild_id}/users/{user_id}/banners/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
 )
-CDN_ROLE_ICON: typing.Final[CDNRoute] = CDNRoute("/role-icons/{role_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
+CDN_ROLE_ICON: typing.Final[CDNRoute] = CDNRoute("/role-icons/{role_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF})
 
-CDN_APPLICATION_ICON: typing.Final[CDNRoute] = CDNRoute("/app-icons/{application_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
-CDN_APPLICATION_COVER: typing.Final[CDNRoute] = CDNRoute("/app-assets/{application_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
-CDN_APPLICATION_ASSET: typing.Final[CDNRoute] = CDNRoute("/app-assets/{application_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
+CDN_APPLICATION_ICON: typing.Final[CDNRoute] = CDNRoute(
+    "/app-icons/{application_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
+)
+CDN_APPLICATION_COVER: typing.Final[CDNRoute] = CDNRoute(
+    "/app-assets/{application_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
+)
+CDN_APPLICATION_ASSET: typing.Final[CDNRoute] = CDNRoute(
+    "/app-assets/{application_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
+)
 CDN_ACHIEVEMENT_ICON: typing.Final[CDNRoute] = CDNRoute(
-    "/app-assets/{application_id}/achievements/{achievement_id}/icons/{hash}", {PNG, *JPEG_JPG, WEBP}
+    "/app-assets/{application_id}/achievements/{achievement_id}/icons/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
 )
 
-CDN_TEAM_ICON: typing.Final[CDNRoute] = CDNRoute("/team-icons/{team_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
+CDN_TEAM_ICON: typing.Final[CDNRoute] = CDNRoute("/team-icons/{team_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF})
 
 # undocumented on the Discord docs.
-CDN_CHANNEL_ICON: typing.Final[CDNRoute] = CDNRoute("/channel-icons/{channel_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
+CDN_CHANNEL_ICON: typing.Final[CDNRoute] = CDNRoute("/channel-icons/{channel_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF})
 
 CDN_STICKER: typing.Final[CDNRoute] = CDNRoute(
-    "/stickers/{sticker_id}", {PNG, *JPEG_JPG, LOTTIE, WEBP, AWEBP, APNG, GIF}
+    "/stickers/{sticker_id}", {PNG, *JPEG_JPG, LOTTIE, WEBP, AWEBP, AVIF, AAVIF, APNG, GIF}
 )
 CDN_STICKER_PACK_BANNER: typing.Final[CDNRoute] = CDNRoute(
-    "/app-assets/710982414301790216/store/{hash}", {PNG, *JPEG_JPG, WEBP}
+    "/app-assets/710982414301790216/store/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
 )
 
 SCHEDULED_EVENT_COVER: typing.Final[CDNRoute] = CDNRoute(
-    "/guild-events/{scheduled_event_id}/{hash}", {PNG, *JPEG_JPG, WEBP}
+    "/guild-events/{scheduled_event_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
 )
