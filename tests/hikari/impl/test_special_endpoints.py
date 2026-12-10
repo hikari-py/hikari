@@ -63,6 +63,220 @@ class TestTypingIndicator:
             pytest.fail(exc)
 
 
+class TestChannelRepositioner:
+    """Test class for ChannelRepositioner.
+
+    We don't need to test any of the `reposition_channel` or `__await__` functions,
+    since they get called by the `RESTClient` tests, testing `RESTClient.reposition_channels`.
+    """
+
+    @pytest.fixture
+    def channel_repositioner(self) -> special_endpoints_api.ChannelRepositioner:
+        return special_endpoints.ChannelRepositioner(guild=123, request_call=mock.AsyncMock(), reason="TEST")
+
+    @pytest.fixture
+    def reposition_channel_helper(self) -> special_endpoints_api.RepositionedChannel:
+        return special_endpoints.RepositionedChannel(channel=123, position=1, lock_permissions=False, parent=321)
+
+    def test_set_guild(self, channel_repositioner: special_endpoints_api.ChannelRepositioner) -> None:
+        channel_repositioner.set_guild(187)
+
+        assert channel_repositioner.guild == 187
+
+    def test_set_reason(self, channel_repositioner: special_endpoints_api.ChannelRepositioner) -> None:
+        channel_repositioner.set_reason("TEST2")
+
+        assert channel_repositioner.reason == "TEST2"
+
+    def test_set_positions(
+        self,
+        channel_repositioner: special_endpoints_api.ChannelRepositioner,
+        reposition_channel_helper: special_endpoints_api.RepositionedChannel,
+    ) -> None:
+        channel_repositioner.set_positions((reposition_channel_helper,))
+        # also test if the Sequence gets correctly converted to list, that's why we pass a tuple and check for a list.
+        assert channel_repositioner.positions == [reposition_channel_helper]
+
+
+class TestRepositionChannelHelper:
+    @pytest.fixture
+    def reposition_channel_helper(self) -> special_endpoints_api.RepositionedChannel:
+        return special_endpoints.RepositionedChannel(channel=123, position=1, lock_permissions=False, parent=321)
+
+    def test_set_channel(self, reposition_channel_helper: special_endpoints_api.RepositionedChannel) -> None:
+        reposition_channel_helper.set_channel(187)
+
+        assert reposition_channel_helper.channel == 187
+
+    def test_set_position(self, reposition_channel_helper: special_endpoints_api.RepositionedChannel) -> None:
+        reposition_channel_helper.set_position(187)
+
+        assert reposition_channel_helper.position == 187
+
+    def test_set_position_undefined(self, reposition_channel_helper: special_endpoints_api.RepositionedChannel) -> None:
+        reposition_channel_helper.set_position(undefined.UNDEFINED)
+
+        assert reposition_channel_helper.position is undefined.UNDEFINED
+
+    def test_set_lock_permissions(self, reposition_channel_helper: special_endpoints_api.RepositionedChannel) -> None:
+        reposition_channel_helper.set_lock_permissions(True)
+
+        assert reposition_channel_helper.lock_permissions == True
+
+    def test_set_lock_permissions_undefined(
+        self, reposition_channel_helper: special_endpoints_api.RepositionedChannel
+    ) -> None:
+        reposition_channel_helper.set_lock_permissions(undefined.UNDEFINED)
+
+        assert reposition_channel_helper.lock_permissions == undefined.UNDEFINED
+
+    def test_set_parent(self, reposition_channel_helper: special_endpoints_api.RepositionedChannel) -> None:
+        reposition_channel_helper.set_parent(187)
+
+        assert reposition_channel_helper.parent == 187
+
+    def test_set_parent_undefined(self, reposition_channel_helper: special_endpoints_api.RepositionedChannel) -> None:
+        reposition_channel_helper.set_parent(undefined.UNDEFINED)
+
+        assert reposition_channel_helper.parent == undefined.UNDEFINED
+
+    def test_set_parent_none(self, reposition_channel_helper: special_endpoints_api.RepositionedChannel) -> None:
+        reposition_channel_helper.set_parent(None)
+
+        assert reposition_channel_helper.parent is None
+
+
+class TestReactorIterator:
+    @pytest.mark.asyncio
+    async def test_aiter(self):
+        expected_route = routes.GET_REACTIONS.compile(channel=432123, message=595959, emoji="rooYay:123")
+        mock_payload_1 = {"id": "45234"}
+        mock_payload_2 = {"id": "452745"}
+        mock_payload_3 = {"id": "45237656"}
+        mock_payload_4 = {"id": "452345666"}
+        mock_payload_5 = {"id": "4523456744"}
+        mock_result_1 = mock.Mock()
+        mock_result_2 = mock.Mock()
+        mock_result_3 = mock.Mock()
+        mock_result_4 = mock.Mock()
+        mock_result_5 = mock.Mock()
+        mock_entity_factory = mock.Mock()
+        mock_entity_factory.deserialize_user.side_effect = [
+            mock_result_1,
+            mock_result_2,
+            mock_result_3,
+            mock_result_4,
+            mock_result_5,
+        ]
+        mock_request = mock.AsyncMock(
+            side_effect=[[mock_payload_1, mock_payload_2, mock_payload_3], [mock_payload_4, mock_payload_5], []]
+        )
+        iterator = special_endpoints.ReactorIterator(
+            entity_factory=mock_entity_factory,
+            request_call=mock_request,
+            channel=432123,
+            message=595959,
+            emoji="rooYay:123",
+        )
+
+        result = await iterator
+
+        assert result == [mock_result_1, mock_result_2, mock_result_3, mock_result_4, mock_result_5]
+        mock_entity_factory.deserialize_user.assert_has_calls(
+            [
+                mock.call(mock_payload_1),
+                mock.call(mock_payload_2),
+                mock.call(mock_payload_3),
+                mock.call(mock_payload_4),
+                mock.call(mock_payload_5),
+            ]
+        )
+        mock_request.assert_has_awaits(
+            [
+                mock.call(compiled_route=expected_route, query={"limit": "100"}),
+                mock.call(compiled_route=expected_route, query={"after": "45237656", "limit": "100"}),
+                mock.call(compiled_route=expected_route, query={"after": "4523456744", "limit": "100"}),
+            ]
+        )
+
+    @pytest.mark.asyncio
+    async def test_aiter_with_reaction_type(self):
+        expected_route = routes.GET_REACTIONS.compile(channel=432123, message=595959, emoji="rooYay:123")
+        mock_entity_factory = mock.Mock()
+        mock_request = mock.AsyncMock(return_value=[])
+        iterator = special_endpoints.ReactorIterator(
+            entity_factory=mock_entity_factory,
+            request_call=mock_request,
+            channel=432123,
+            message=595959,
+            emoji="rooYay:123",
+            reaction_type=messages.ReactionType.BURST,
+        )
+
+        result = await iterator
+
+        assert result == []
+        mock_entity_factory.deserialize_user.assert_not_called()
+        mock_request.assert_awaited_once_with(compiled_route=expected_route, query={"limit": "100", "type": "1"})
+
+
+class TestAuditLogIterator:
+    @pytest.mark.asyncio
+    async def test_aiter_when_before(self):
+        expected_route = routes.GET_GUILD_AUDIT_LOGS.compile(guild=123)
+        mock_entity_factory = mock.Mock()
+        mock_request = mock.AsyncMock(
+            side_effect=[
+                {"audit_log_entries": [{"id": "1000"}, {"id": "99"}, {"id": "100"}]},
+                {"audit_log_entries": [{"id": "50"}]},
+                {"audit_log_entries": []},
+            ]
+        )
+        iterator = special_endpoints.AuditLogIterator(mock_entity_factory, mock_request, 123)
+
+        result = await iterator
+
+        assert result == [mock_entity_factory.deserialize_audit_log.return_value] * 2
+        mock_request.assert_has_awaits(
+            [
+                mock.call(compiled_route=expected_route, query={"limit": "100"}),
+                # Entry IDs must be compared numerically, not lexicographically ("99" > "100" as strings).
+                mock.call(compiled_route=expected_route, query={"limit": "100", "before": "99"}),
+                mock.call(compiled_route=expected_route, query={"limit": "100", "before": "50"}),
+            ]
+        )
+
+    @pytest.mark.asyncio
+    async def test_aiter_when_after(self):
+        expected_route = routes.GET_GUILD_AUDIT_LOGS.compile(guild=123)
+        mock_entity_factory = mock.Mock()
+        mock_request = mock.AsyncMock(
+            side_effect=[
+                {"audit_log_entries": [{"id": "99"}, {"id": "1000"}, {"id": "100"}]},
+                {"audit_log_entries": [{"id": "2000"}]},
+                {"audit_log_entries": []},
+            ]
+        )
+        iterator = special_endpoints.AuditLogIterator(mock_entity_factory, mock_request, 123, after="0")
+
+        result = await iterator
+
+        assert result == [mock_entity_factory.deserialize_audit_log.return_value] * 2
+        mock_entity_factory.deserialize_audit_log.assert_has_calls(
+            [
+                mock.call({"audit_log_entries": [{"id": "99"}, {"id": "1000"}, {"id": "100"}]}, guild_id=123),
+                mock.call({"audit_log_entries": [{"id": "2000"}]}, guild_id=123),
+            ]
+        )
+        mock_request.assert_has_awaits(
+            [
+                mock.call(compiled_route=expected_route, query={"limit": "100", "after": "0"}),
+                mock.call(compiled_route=expected_route, query={"limit": "100", "after": "1000"}),
+                mock.call(compiled_route=expected_route, query={"limit": "100", "after": "2000"}),
+            ]
+        )
+
+
 class TestOwnGuildIterator:
     @pytest.mark.asyncio
     async def test_aiter(self):
@@ -109,6 +323,28 @@ class TestOwnGuildIterator:
                 mock.call(compiled_route=expected_route, query={"after": "123321", "with_counts": "true"}),
                 mock.call(compiled_route=expected_route, query={"after": "123321124123", "with_counts": "true"}),
                 mock.call(compiled_route=expected_route, query={"after": "12332112432234", "with_counts": "true"}),
+            ]
+        )
+
+    @pytest.mark.asyncio
+    async def test_aiter_with_shard(self):
+        expected_route = routes.GET_MY_GUILDS.compile()
+        mock_entity_factory = mock.Mock()
+        mock_request = mock.AsyncMock(side_effect=[[{"id": "123321123123"}], []])
+        iterator = special_endpoints.OwnGuildIterator(
+            mock_entity_factory, mock_request, newest_first=False, first_id="123321", shard=3
+        )
+
+        await iterator
+
+        mock_request.assert_has_awaits(
+            [
+                mock.call(
+                    compiled_route=expected_route, query={"after": "123321", "with_counts": "true", "shard": "3"}
+                ),
+                mock.call(
+                    compiled_route=expected_route, query={"after": "123321123123", "with_counts": "true", "shard": "3"}
+                ),
             ]
         )
 
@@ -177,6 +413,80 @@ class TestOwnGuildIterator:
         order_key = "before" if newest_first else "after"
         query = {order_key: "123321", "with_counts": "true"}
         mock_request.assert_awaited_once_with(compiled_route=expected_route, query=query)
+
+
+class TestMemberIterator:
+    @pytest.mark.asyncio
+    async def test_aiter(self):
+        expected_route = routes.GET_GUILD_MEMBERS.compile(guild=10000)
+        mock_entity_factory = mock.Mock()
+        mock_payload_1 = {"user": {"id": "45234"}}
+        mock_payload_2 = {"user": {"id": "452745"}}
+        mock_payload_3 = {"user": {"id": "45237656"}}
+        mock_payload_4 = {"user": {"id": "452345666"}}
+        mock_payload_5 = {"user": {"id": "4523456744"}}
+        mock_result_1 = mock.Mock()
+        mock_result_2 = mock.Mock()
+        mock_result_3 = mock.Mock()
+        mock_result_4 = mock.Mock()
+        mock_result_5 = mock.Mock()
+        mock_entity_factory.deserialize_member.side_effect = [
+            mock_result_1,
+            mock_result_2,
+            mock_result_3,
+            mock_result_4,
+            mock_result_5,
+        ]
+        mock_request = mock.AsyncMock(
+            side_effect=[[mock_payload_1, mock_payload_2, mock_payload_3], [mock_payload_4, mock_payload_5], []]
+        )
+        iterator = special_endpoints.MemberIterator(
+            entity_factory=mock_entity_factory, request_call=mock_request, guild=10000
+        )
+
+        result = await iterator
+
+        assert result == [mock_result_1, mock_result_2, mock_result_3, mock_result_4, mock_result_5]
+        mock_entity_factory.deserialize_member.assert_has_calls(
+            [
+                mock.call(mock_payload_1, guild_id=10000),
+                mock.call(mock_payload_2, guild_id=10000),
+                mock.call(mock_payload_3, guild_id=10000),
+                mock.call(mock_payload_4, guild_id=10000),
+                mock.call(mock_payload_5, guild_id=10000),
+            ]
+        )
+        mock_request.assert_has_awaits(
+            [
+                mock.call(compiled_route=expected_route, query={"limit": "1000"}),
+                mock.call(compiled_route=expected_route, query={"after": "45237656", "limit": "1000"}),
+                mock.call(compiled_route=expected_route, query={"after": "4523456744", "limit": "1000"}),
+            ]
+        )
+
+    @pytest.mark.asyncio
+    async def test_aiter_when_first_id(self):
+        expected_route = routes.GET_GUILD_MEMBERS.compile(guild=10000)
+        mock_entity_factory = mock.Mock()
+        mock_payload_1 = {"user": {"id": "45234"}}
+        mock_payload_2 = {"user": {"id": "452745"}}
+        mock_result_1 = mock.Mock()
+        mock_result_2 = mock.Mock()
+        mock_entity_factory.deserialize_member.side_effect = [mock_result_1, mock_result_2]
+        mock_request = mock.AsyncMock(side_effect=[[mock_payload_1, mock_payload_2], []])
+        iterator = special_endpoints.MemberIterator(
+            entity_factory=mock_entity_factory, request_call=mock_request, guild=10000, first_id="123321"
+        )
+
+        result = await iterator
+
+        assert result == [mock_result_1, mock_result_2]
+        mock_request.assert_has_awaits(
+            [
+                mock.call(compiled_route=expected_route, query={"after": "123321", "limit": "1000"}),
+                mock.call(compiled_route=expected_route, query={"after": "452745", "limit": "1000"}),
+            ]
+        )
 
 
 class TestGuildBanIterator:
@@ -761,6 +1071,163 @@ class TestAutocompleteChoiceBuilder:
         assert choice.build() == {"name": "atlantic", "value": "slow"}
 
 
+class TestGuildOnboardingPromptOptionBuilder:
+    DEFAULT_ROLE_ID = 123
+    DEFAULT_CHANNEL_ID = 456
+    DEFAULT_EMOJI_ID = 789
+
+    @pytest.fixture
+    def prompt_option(self) -> special_endpoints_api.GuildOnboardingPromptOptionBuilder:
+        return special_endpoints.GuildOnboardingPromptOptionBuilder(
+            title="Title",
+            description="Description",
+            role_ids=[self.DEFAULT_ROLE_ID],
+            channel_ids=[self.DEFAULT_CHANNEL_ID],
+            emoji=self.DEFAULT_EMOJI_ID,
+        )
+
+    def test_default_prompt_option(
+        self, prompt_option: special_endpoints_api.GuildOnboardingPromptOptionBuilder
+    ) -> None:
+        assert prompt_option.title == "Title"
+        assert prompt_option.description == "Description"
+        assert prompt_option.channel_ids == [self.DEFAULT_CHANNEL_ID]
+        assert prompt_option.role_ids == [self.DEFAULT_ROLE_ID]
+        assert prompt_option.emoji == self.DEFAULT_EMOJI_ID
+
+    def test_set_title(self, prompt_option: special_endpoints_api.GuildOnboardingPromptOptionBuilder) -> None:
+        prompt_option.set_title("1")
+        assert prompt_option.title == "1"
+
+    def test_set_description(self, prompt_option: special_endpoints_api.GuildOnboardingPromptOptionBuilder) -> None:
+        prompt_option.set_description("1")
+        assert prompt_option.description == "1"
+
+    def test_set_channel_ids(self, prompt_option: special_endpoints_api.GuildOnboardingPromptOptionBuilder) -> None:
+        prompt_option.set_channel_ids([187])
+        assert prompt_option.channel_ids == [187]
+
+    def test_set_role_ids(self, prompt_option: special_endpoints_api.GuildOnboardingPromptOptionBuilder) -> None:
+        prompt_option.set_role_ids([187])
+        assert prompt_option.role_ids == [187]
+
+    def test_set_emoji(self, prompt_option: special_endpoints_api.GuildOnboardingPromptOptionBuilder) -> None:
+        prompt_option.set_emoji(187)
+        assert prompt_option.emoji == 187
+
+    def test_build(self, prompt_option: special_endpoints_api.GuildOnboardingPromptOptionBuilder) -> None:
+        assert prompt_option.build() == {
+            "title": "Title",
+            "description": "Description",
+            "channel_ids": ["456"],
+            "role_ids": ["123"],
+            "emoji_id": "789",
+        }
+
+    def test_build_no_emoji(self, prompt_option: special_endpoints_api.GuildOnboardingPromptOptionBuilder) -> None:
+        body = prompt_option.set_emoji(undefined.UNDEFINED).build()
+
+        assert body == {"title": "Title", "description": "Description", "channel_ids": ["456"], "role_ids": ["123"]}
+
+    def test_build_unicode_emoji(self, prompt_option: special_endpoints_api.GuildOnboardingPromptOptionBuilder) -> None:
+        body = prompt_option.set_emoji("❤️").build()
+
+        assert body == {
+            "title": "Title",
+            "description": "Description",
+            "channel_ids": ["456"],
+            "role_ids": ["123"],
+            "emoji_name": "❤️",
+        }
+
+
+class TestGuildOnboardingPromptBuilder:
+    @pytest.fixture
+    def prompt_option(self) -> special_endpoints_api.GuildOnboardingPromptOptionBuilder:
+        return special_endpoints.GuildOnboardingPromptOptionBuilder(title="Title")
+
+    @pytest.fixture
+    def prompt(
+        self, prompt_option: special_endpoints_api.GuildOnboardingPromptOptionBuilder
+    ) -> special_endpoints_api.GuildOnboardingPromptBuilder:
+        return special_endpoints.GuildOnboardingPromptBuilder(
+            title="Title", in_onboarding=True, single_select=True, required=True, options=[prompt_option]
+        )
+
+    def test_prompt(
+        self,
+        prompt: special_endpoints_api.GuildOnboardingPromptBuilder,
+        prompt_option: special_endpoints_api.GuildOnboardingPromptOptionBuilder,
+    ) -> None:
+        assert prompt.id == undefined.UNDEFINED
+        assert prompt.title == "Title"
+        assert prompt.in_onboarding == True
+        assert prompt.single_select == True
+        assert prompt.required == True
+        assert prompt.options == [prompt_option]
+
+    def test_set_id(self, prompt: special_endpoints_api.GuildOnboardingPromptBuilder) -> None:
+        prompt.set_id(1)
+        assert prompt.id == 1
+
+    def test_set_title(self, prompt: special_endpoints_api.GuildOnboardingPromptBuilder) -> None:
+        prompt.set_title("1")
+        assert prompt.title == "1"
+
+    def test_set_in_onboarding(self, prompt: special_endpoints_api.GuildOnboardingPromptBuilder) -> None:
+        prompt.set_in_onboarding(False)
+        assert prompt.in_onboarding == False
+
+    def test_set_single_select(self, prompt: special_endpoints_api.GuildOnboardingPromptBuilder) -> None:
+        prompt.set_single_select(False)
+        assert prompt.single_select == False
+
+    def test_set_required(self, prompt: special_endpoints_api.GuildOnboardingPromptBuilder) -> None:
+        prompt.set_required(False)
+        assert prompt.required == False
+
+    def test_set_options(self, prompt: special_endpoints_api.GuildOnboardingPromptBuilder) -> None:
+        prompt.set_options([])
+        assert prompt.options == []
+
+    def test_set_options_tuple(
+        self,
+        prompt: special_endpoints_api.GuildOnboardingPromptBuilder,
+        prompt_option: special_endpoints_api.GuildOnboardingPromptOptionBuilder,
+    ) -> None:
+        prompt.set_options((prompt_option,))
+        assert prompt.options == [prompt_option]
+
+    def test_add_option(self, prompt: special_endpoints_api.GuildOnboardingPromptBuilder) -> None:
+        prompt.set_options([]).add_option(title="Test Title", description="Test Description", role_ids=[123], emoji=789)
+        assert prompt.options == [
+            special_endpoints.GuildOnboardingPromptOptionBuilder(
+                title="Test Title", description="Test Description", role_ids=[123], channel_ids=[], emoji=789
+            )
+        ]
+
+    def test_build(self, prompt: special_endpoints_api.GuildOnboardingPromptBuilder) -> None:
+        assert prompt.build() == {
+            "in_onboarding": True,
+            "options": [{"channel_ids": [], "role_ids": [], "title": "Title"}],
+            "required": True,
+            "single_select": True,
+            "title": "Title",
+        }
+
+    def test_build_id(self, prompt: special_endpoints_api.GuildOnboardingPromptBuilder) -> None:
+        body = prompt.set_id(1).build()
+
+        assert body == {
+            "in_onboarding": True,
+            "options": [{"channel_ids": [], "role_ids": [], "title": "Title"}],
+            "required": True,
+            "single_select": True,
+            "title": "Title",
+            "id": "1",
+        }
+
+
 class TestInteractionDeferredBuilder:
     def test_type_property(self):
         builder = special_endpoints.InteractionDeferredBuilder(5)
@@ -869,6 +1336,7 @@ class TestInteractionMessageBuilder:
     def test_build(self):
         mock_entity_factory = mock.Mock()
         mock_component = mock.Mock()
+        mock_component.build.return_value = ({}, [])
         mock_embed = object()
         mock_serialized_embed = object()
         mock_entity_factory.serialize_embed.return_value = (mock_serialized_embed, [])
@@ -892,7 +1360,7 @@ class TestInteractionMessageBuilder:
             "type": base_interactions.ResponseType.MESSAGE_CREATE,
             "data": {
                 "content": "a content",
-                "components": [mock_component.build.return_value],
+                "components": [mock_component.build.return_value[0]],
                 "embeds": [mock_serialized_embed],
                 "flags": 2323,
                 "tts": True,
@@ -1240,16 +1708,21 @@ class TestContextMenuBuilder:
 
 
 @pytest.mark.parametrize("emoji", ["UNICORN", emojis.UnicodeEmoji("UNICORN")])
-def test__build_emoji_with_unicode_emoji(emoji):
+def test__build_emoji_with_unicode_emoji(emoji: str | emojis.UnicodeEmoji):
     result = special_endpoints._build_emoji(emoji)
 
     assert result == (undefined.UNDEFINED, "UNICORN")
 
 
 @pytest.mark.parametrize(
-    "emoji", [snowflakes.Snowflake(54123123), 54123123, emojis.CustomEmoji(id=54123123, name=None, is_animated=None)]
+    "emoji",
+    [
+        snowflakes.Snowflake(54123123),
+        54123123,
+        emojis.CustomEmoji(id=snowflakes.Snowflake(54123123), name="test", is_animated=True),
+    ],
 )
-def test__build_emoji_with_custom_emoji(emoji):
+def test__build_emoji_with_custom_emoji(emoji: int | str | emojis.CustomEmoji):
     result = special_endpoints._build_emoji(emoji)
 
     assert result == ("54123123", undefined.UNDEFINED)

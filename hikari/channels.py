@@ -34,6 +34,7 @@ __all__: typing.Sequence[str] = (
     "GuildCategory",
     "GuildChannel",
     "GuildForumChannel",
+    "GuildMediaChannel",
     "GuildNewsChannel",
     "GuildNewsThread",
     "GuildPrivateThread",
@@ -43,18 +44,11 @@ __all__: typing.Sequence[str] = (
     "GuildThreadChannel",
     "GuildVoiceChannel",
     "PartialChannel",
-    "PartialChannel",
-    "PermissibleGuildChannel",
     "PermissibleGuildChannel",
     "PermissionOverwrite",
-    "PermissionOverwrite",
-    "PermissionOverwriteType",
     "PermissionOverwriteType",
     "PrivateChannel",
-    "PrivateChannel",
     "TextableChannel",
-    "TextableChannel",
-    "TextableGuildChannel",
     "TextableGuildChannel",
     "ThreadMember",
     "ThreadMetadata",
@@ -75,7 +69,6 @@ from hikari import undefined
 from hikari import urls
 from hikari import webhooks
 from hikari.internal import attrs_extensions
-from hikari.internal import deprecation
 from hikari.internal import enums
 from hikari.internal import routes
 from hikari.internal import typing_extensions
@@ -137,6 +130,9 @@ class ChannelType(int, enums.Enum):
     GUILD_FORUM = 15
     """A channel consisting of a collection of public guild threads."""
 
+    GUILD_MEDIA = 16
+    """A channel of threads, quite similar to GUILD_FORUM, for media."""
+
 
 @typing.final
 class ChannelFlag(enums.Flag):
@@ -158,6 +154,44 @@ class ChannelFlag(enums.Flag):
 
     !!! note
         As of writing, this can only be set for forum channels.
+    """
+
+    HIDE_MEDIA_DOWNLOAD_OPTIONS = 1 << 15
+    """Hides the embedded media download options.
+
+    !!! note
+        As of writing, this can only be set for media channels.
+    """
+
+    CHANNEL_OBFUSCATED = 1 << 17
+    """The channel's metadata has been obfuscated because the current user cannot view it.
+
+    Obfuscated channels have their sensitive fields nulled, reduced or
+    replaced with placeholder values (e.g. the channel's name becomes
+    `"___hidden___"`) and their permission overwrites will contain a single
+    overwrite denying [`hikari.permissions.Permissions.VIEW_CHANNEL`][] for
+    the guild's `@everyone` role. The channel's ID, type, position and parent
+    ID are never obfuscated.
+
+    This flag is the only reliable way to detect whether a channel has been
+    obfuscated and is only ever set on channels received over the gateway;
+    the REST API omits obfuscated channels entirely instead.
+
+    !!! note
+        Until November 16, 2026, channels are only obfuscated if the
+        application has opted into the
+        [`hikari.capabilities.GatewayCapabilities.CHANNEL_OBFUSCATION`][]
+        capability or through the **Private Channel Obfuscation** developer
+        portal toggle. After that, obfuscation will apply to all
+        applications automatically.
+    """
+
+    IS_SPOILER_CHANNEL = 1 << 21
+    """Users must opt in to view the channel's contents.
+
+    !!! note
+        This can be set on all textual guild channels and voice channels
+        except stage channels, and only if the channel is not NSFW.
     """
 
 
@@ -508,6 +542,7 @@ class TextableChannel(PartialChannel):
         stickers: undefined.UndefinedOr[
             snowflakes.SnowflakeishSequence[stickers_.PartialSticker]
         ] = undefined.UNDEFINED,
+        nonce: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         tts: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         reply: undefined.UndefinedOr[snowflakes.SnowflakeishOr[messages_.PartialMessage]] = undefined.UNDEFINED,
         reply_must_exist: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
@@ -590,6 +625,9 @@ class TextableChannel(PartialChannel):
             As of writing, bots can only send custom stickers from the current guild.
         tts
             If provided, whether the message will be TTS (Text To Speech).
+        nonce
+            If provided, a nonce that can be used for optimistic message
+            sending.
         reply
             If provided, the message to reply to.
         reply_must_exist
@@ -666,6 +704,7 @@ class TextableChannel(PartialChannel):
             embeds=embeds,
             sticker=sticker,
             stickers=stickers,
+            nonce=nonce,
             tts=tts,
             reply=reply,
             reply_must_exist=reply_must_exist,
@@ -702,12 +741,12 @@ class TextableChannel(PartialChannel):
         """
         return self.app.rest.trigger_typing(self.id)
 
-    async def fetch_pins(self) -> typing.Sequence[messages_.Message]:
+    def fetch_pins(self) -> iterators.LazyIterator[messages_.PinnedMessage]:
         """Fetch the pinned messages in this text channel.
 
         Returns
         -------
-        typing.Sequence[hikari.messages.Message]
+        iterators.LazyIterator[hikari.messages.PinnedMessage]
             The pinned messages in this text channel.
 
         Raises
@@ -725,7 +764,7 @@ class TextableChannel(PartialChannel):
         hikari.errors.InternalServerError
             If an internal error occurs on Discord while handling the request.
         """
-        return await self.app.rest.fetch_pins(self.id)
+        return self.app.rest.fetch_pins(self.id)
 
     async def pin_message(self, message: snowflakes.SnowflakeishOr[messages_.PartialMessage]) -> None:
         """Pin an existing message in the text channel.
@@ -741,7 +780,7 @@ class TextableChannel(PartialChannel):
         hikari.errors.UnauthorizedError
             If you are unauthorized to make the request (invalid/missing token).
         hikari.errors.ForbiddenError
-            If you are missing the [`hikari.permissions.Permissions.MANAGE_MESSAGES`][] in the channel.
+            If you are missing the [`hikari.permissions.Permissions.PIN_MESSAGES`][] in the channel.
         hikari.errors.NotFoundError
             If the channel is not found, or if the message does not exist in
             the given channel.
@@ -767,7 +806,7 @@ class TextableChannel(PartialChannel):
         hikari.errors.UnauthorizedError
             If you are unauthorized to make the request (invalid/missing token).
         hikari.errors.ForbiddenError
-            If you are missing the [`hikari.permissions.Permissions.MANAGE_MESSAGES`][] permission.
+            If you are missing the [`hikari.permissions.Permissions.PIN_MESSAGES`][] permission.
         hikari.errors.NotFoundError
             If the channel is not found or the message is not a pinned message
             in the given channel.
@@ -887,6 +926,9 @@ class GroupDMChannel(PrivateChannel):
     If the group DM was not created by a bot, this will be [`None`][].
     """
 
+    is_managed: bool = attrs.field(eq=False, hash=False, repr=False)
+    """Whether the group DM is managed by an application via the `gdm.join` OAuth2 scope."""
+
     @typing_extensions.override
     def __str__(self) -> str:
         if self.name is None:
@@ -894,20 +936,12 @@ class GroupDMChannel(PrivateChannel):
 
         return self.name
 
-    @property
-    @deprecation.deprecated("Use 'make_icon_url' instead.")
-    def icon_url(self) -> files.URL | None:
-        """Icon for this group DM, if set."""
-        deprecation.warn_deprecated("icon_url", removal_version="2.5.0", additional_info="Use 'make_icon_url' instead.")
-        return self.make_icon_url()
-
     def make_icon_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the icon URL for this group, if set.
 
@@ -916,7 +950,7 @@ class GroupDMChannel(PrivateChannel):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -925,12 +959,6 @@ class GroupDMChannel(PrivateChannel):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg` and `webp`.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -947,12 +975,6 @@ class GroupDMChannel(PrivateChannel):
         if self.icon_hash is None:
             return None
 
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
-
         return routes.CDN_CHANNEL_ICON.compile_to_file(
             urls.CDN_URL, channel_id=self.id, hash=self.icon_hash, size=size, file_format=file_format, lossless=lossless
         )
@@ -964,6 +986,13 @@ class GuildChannel(PartialChannel):
 
     guild_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
     """The ID of the guild the channel belongs to."""
+
+    application_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    """The ID of the application associated with this channel.
+
+    This will be [`None`][] for channels which are not associated with an
+    application.
+    """
 
     parent_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
     """The ID of the parent channel the channel belongs to.
@@ -1179,6 +1208,14 @@ class PermissibleGuildChannel(GuildChannel):
     """The permission overwrites for the channel.
 
     This maps the ID of the entity in the overwrite to the overwrite data.
+    """
+
+    flags: ChannelFlag = attrs.field(eq=False, hash=False, repr=False)
+    """The channel flags for this channel.
+
+    If [`hikari.channels.ChannelFlag.CHANNEL_OBFUSCATED`][] is set then this
+    channel's metadata has been obfuscated because the application cannot
+    view it.
     """
 
     async def edit_overwrite(
@@ -1543,13 +1580,6 @@ class GuildForumChannel(PermissibleGuildChannel):
     This may be be either 1 hour, 1 day, 3 days or 1 week.
     """
 
-    flags: ChannelFlag = attrs.field(eq=False, hash=False, repr=False)
-    """The channel flags for this channel.
-
-    !!! note
-        As of writing, the only flag that can be set is [`hikari.channels.ChannelFlag.REQUIRE_TAG`][].
-    """
-
     available_tags: typing.Sequence[ForumTag] = attrs.field(eq=False, hash=False, repr=False)
     """The available tags to select from when creating a thread."""
 
@@ -1571,7 +1601,7 @@ class GuildForumChannel(PermissibleGuildChannel):
     """
 
 
-WebhookChannelT = typing.Union[GuildTextChannel, GuildNewsChannel]
+WebhookChannelT = GuildTextChannel | GuildNewsChannel
 """Union of the channel types which incoming and follower webhooks can be attached to.
 
 The following types are in this:
@@ -1798,3 +1828,67 @@ class GuildPrivateThread(GuildThreadChannel):
         This only applies to private threads.
         """
         return self.metadata.is_invitable
+
+
+@attrs.define(hash=True, kw_only=True, weakref_slot=False)
+class GuildMediaChannel(PermissibleGuildChannel):
+    """Represents a guild media channel."""
+
+    topic: str | None = attrs.field(eq=False, hash=False, repr=False)
+    """The guidelines for the channel."""
+
+    last_thread_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    """The ID of the last thread created in this channel.
+
+    .. warning::
+        This might point to an invalid or deleted message. Do not assume that
+        this will always be valid.
+    """
+
+    rate_limit_per_user: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    """The delay (in seconds) between a user can create threads in this channel.
+
+    If there is no rate limit, this will be 0 seconds.
+
+    .. note::
+        Any user that has permissions allowing `MANAGE_MESSAGES`,
+        `MANAGE_CHANNEL`, `ADMINISTRATOR` will not be limited. Likewise, bots
+        will not be affected by this rate limit.
+    """
+
+    default_thread_rate_limit_per_user: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    """The default delay (in seconds) between a user can send a message in created threads.
+
+    If there is no rate limit, this will be 0 seconds.
+
+    .. note::
+        Any user that has permissions allowing `MANAGE_MESSAGES`,
+        `MANAGE_CHANNEL`, `ADMINISTRATOR` will not be limited. Likewise, bots
+        will not be affected by this rate limit.
+    """
+
+    default_auto_archive_duration: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    """The auto archive duration Discord's client defaults to for threads in this channel.
+
+    This may be be either 1 hour, 1 day, 3 days or 1 week.
+    """
+
+    available_tags: typing.Sequence[ForumTag] = attrs.field(eq=False, hash=False, repr=False)
+    """The available tags to select from when creating a thread."""
+
+    default_sort_order: ForumSortOrderType = attrs.field(eq=False, hash=False, repr=False)
+    """The default sort order for the forum."""
+
+    default_layout: ForumLayoutType = attrs.field(eq=False, hash=False, repr=False)
+    """The default layout of a thread-only channel."""
+
+    default_reaction_emoji_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    """The ID of the default reaction emoji."""
+
+    default_reaction_emoji_name: str | emojis.UnicodeEmoji | None = attrs.field(eq=False, hash=False, repr=False)
+    """Name of the default reaction emoji.
+
+    Either the string name of the custom emoji, the object
+    of the `hikari.emojis.UnicodeEmoji` or `None` when the relevant
+    custom emoji's data is not available (e.g. the emoji has been deleted).
+    """

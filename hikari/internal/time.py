@@ -28,8 +28,8 @@ __all__: typing.Sequence[str] = (
     "datetime_to_discord_epoch",
     "discord_epoch_to_datetime",
     "local_datetime",
-    "monotonic",
-    "monotonic_ns",
+    "time",
+    "time_ns",
     "timespan_to_int",
     "unix_epoch_to_datetime",
     "utc_datetime",
@@ -37,11 +37,11 @@ __all__: typing.Sequence[str] = (
 )
 
 import datetime
-import time
+import time as time_
 import typing
 import uuid as uuid_
 
-Intervalish = typing.Union[int, float, datetime.timedelta]
+Intervalish = int | float | datetime.timedelta
 """Type hint representing a naive time period or time span.
 
 This is a type that is like an interval of some sort.
@@ -116,7 +116,7 @@ def discord_epoch_to_datetime(epoch: int, /) -> datetime.datetime:
     datetime.datetime
         Number of seconds since [1/1/1970 00:00:00 UTC][].
     """
-    return datetime.datetime.fromtimestamp(epoch / 1_000, datetime.timezone.utc) + DISCORD_EPOCH
+    return datetime.datetime.fromtimestamp(epoch / 1_000, datetime.UTC) + DISCORD_EPOCH
 
 
 def datetime_to_discord_epoch(timestamp: datetime.datetime) -> int:
@@ -156,15 +156,14 @@ def unix_epoch_to_datetime(epoch: float, /, *, is_millis: bool = True) -> dateti
     datetime.datetime
         Number of seconds since [1/1/1970 00:00:00 UTC][].
     """
-    # Datetime seems to raise an OSError when you try to convert an out of range timestamp on Windows and a ValueError
-    # if you try on a UNIX system so we want to catch both.
+    # Which of these an out of range timestamp raises depends on the platform and Python version
     try:
         epoch /= (is_millis * 1_000) or 1
-        return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc)
-    except (OSError, ValueError):
+        return datetime.datetime.fromtimestamp(epoch, datetime.UTC)
+    except (OSError, OverflowError, ValueError):
         if epoch > 0:
-            return datetime.datetime.max.replace(tzinfo=datetime.timezone.utc)
-        return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+            return datetime.datetime.max.replace(tzinfo=datetime.UTC)
+        return datetime.datetime.min.replace(tzinfo=datetime.UTC)
 
 
 def timespan_to_int(value: Intervalish, /) -> int:
@@ -193,32 +192,27 @@ def local_datetime() -> datetime.datetime:
 
 def utc_datetime() -> datetime.datetime:
     """Return the current date/time for UTC (GMT+0)."""
-    return datetime.datetime.now(tz=datetime.timezone.utc)
+    return datetime.datetime.now(tz=datetime.UTC)
 
 
-# time.monotonic_ns is no slower than time.monotonic, but is more accurate.
-# Also, fun fact that monotonic_ns appears to be 1µs faster on average than
-# monotonic on ARM64 architectures, but on x86, monotonic is around 1ns faster
-# than monotonic_ns. Just thought that was kind of interesting to note down.
-# (RPi 3B versus i7 6700)
 if typing.TYPE_CHECKING:
 
-    def monotonic() -> float:
-        """Performance counter for benchmarking."""  # noqa: D401 - Imperative mood
+    def time() -> float:
+        """Epoch time in seconds (since 00:00:00 UTC on January 1, 1970)."""
         raise NotImplementedError
 
-    def monotonic_ns() -> int:
-        """Performance counter for benchmarking as nanoseconds."""  # noqa: D401 - Imperative mood
+    def time_ns() -> int:
+        """Epoch time in nanoseconds (since 00:00:00 UTC on January 1, 1970)."""
         raise NotImplementedError
 
 else:
-    monotonic = time.perf_counter
-    """Performance counter for benchmarking."""
+    time = time_.time
+    """Epoch time in seconds (since 00:00:00 UTC on January 1, 1970)."""
 
-    monotonic_ns = time.perf_counter_ns
-    """Performance counter for benchmarking as nanoseconds."""
+    time_ns = time_.time_ns
+    """Epoch time in nanoseconds (since 00:00:00 UTC on January 1, 1970)."""
 
 
 def uuid() -> str:
     """Generate a unique UUID (1ns precision)."""
-    return uuid_.uuid1(None, monotonic_ns()).hex
+    return uuid_.uuid1(None, time_ns()).hex

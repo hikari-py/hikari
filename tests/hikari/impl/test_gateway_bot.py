@@ -33,6 +33,7 @@ from hikari import errors
 from hikari import presences
 from hikari import snowflakes
 from hikari import undefined
+from hikari.api import shard as shard_api
 from hikari.impl import cache as cache_impl
 from hikari.impl import config
 from hikari.impl import entity_factory as entity_factory_impl
@@ -46,6 +47,11 @@ from hikari.internal import aio
 from hikari.internal import signals
 from hikari.internal import ux
 from tests.hikari import hikari_test_helpers
+
+
+@pytest.fixture(scope="module")
+def token() -> str:
+    return "MA.TTTT.ttttttttttttttttt"
 
 
 @pytest.mark.parametrize("activity", [undefined.UNDEFINED, None])
@@ -113,6 +119,10 @@ class TestGatewayBot:
         return mock.Mock()
 
     @pytest.fixture
+    def capabilities(self):
+        return mock.Mock()
+
+    @pytest.fixture
     def proxy_settings(self):
         return mock.Mock()
 
@@ -131,8 +141,10 @@ class TestGatewayBot:
         voice,
         executor,
         intents,
+        capabilities,
         proxy_settings,
         http_settings,
+        token,
     ):
         stack = contextlib.ExitStack()
         stack.enter_context(mock.patch.object(cache_impl, "CacheImpl", return_value=cache))
@@ -147,15 +159,16 @@ class TestGatewayBot:
 
         with stack:
             return bot_impl.GatewayBot(
-                "token",
+                token,
                 executor=executor,
                 http_settings=http_settings,
                 proxy_settings=proxy_settings,
                 intents=intents,
+                capabilities=capabilities,
                 max_retries=0,
             )
 
-    def test_init(self):
+    def test_init(self, token):
         stack = contextlib.ExitStack()
         cache = stack.enter_context(mock.patch.object(cache_impl, "CacheImpl"))
         entity_factory = stack.enter_context(mock.patch.object(entity_factory_impl, "EntityFactoryImpl"))
@@ -171,10 +184,11 @@ class TestGatewayBot:
         http_settings = object()
         proxy_settings = object()
         intents = object()
+        capabilities = object()
 
         with stack:
             bot = bot_impl.GatewayBot(
-                "token",
+                token,
                 allow_color=False,
                 banner="testing",
                 suppress_optimization_warning=True,
@@ -183,6 +197,7 @@ class TestGatewayBot:
                 cache_settings=cache_settings,
                 http_settings=http_settings,
                 intents=intents,
+                capabilities=capabilities,
                 auto_chunk_members=False,
                 logs="DEBUG",
                 max_rate_limit=200,
@@ -193,6 +208,7 @@ class TestGatewayBot:
 
         assert bot._http_settings is http_settings
         assert bot._proxy_settings is proxy_settings
+        assert bot._capabilities is capabilities
         assert bot._cache is cache.return_value
         cache.assert_called_once_with(bot, cache_settings)
         assert bot._event_manager is event_manager.return_value
@@ -218,10 +234,8 @@ class TestGatewayBot:
             max_rate_limit=200,
             max_retries=0,
             proxy_settings=bot._proxy_settings,
-            dumps=bot._dumps,
-            loads=bot._loads,
             rest_url="somewhere.com",
-            token="token",
+            token=token,
             token_type=applications.TokenType.BOT,
         )
 
@@ -229,7 +243,7 @@ class TestGatewayBot:
         print_banner.assert_called_once_with("testing", allow_color=False, force_color=True)
         warn_if_not_optimized.assert_called_once_with(suppress=True)
 
-    def test_init_when_no_settings(self):
+    def test_init_when_no_settings(self, token):
         stack = contextlib.ExitStack()
         cache = stack.enter_context(mock.patch.object(cache_impl, "CacheImpl"))
         stack.enter_context(mock.patch.object(entity_factory_impl, "EntityFactoryImpl"))
@@ -245,7 +259,7 @@ class TestGatewayBot:
         cache_settings = stack.enter_context(mock.patch.object(config, "CacheSettings"))
 
         with stack:
-            bot = bot_impl.GatewayBot("token", cache_settings=None, http_settings=None, proxy_settings=None)
+            bot = bot_impl.GatewayBot(token, cache_settings=None, http_settings=None, proxy_settings=None)
 
         assert bot._http_settings is http_settings.return_value
         http_settings.assert_called_once_with()
@@ -254,7 +268,7 @@ class TestGatewayBot:
         cache.assert_called_once_with(bot, cache_settings.return_value)
         cache_settings.assert_called_once_with()
 
-    def test_init_strips_token(self):
+    def test_init_strips_token(self, token):
         stack = contextlib.ExitStack()
         stack.enter_context(mock.patch.object(ux, "init_logging"))
         stack.enter_context(mock.patch.object(bot_impl.GatewayBot, "print_banner"))
@@ -262,10 +276,22 @@ class TestGatewayBot:
 
         with stack:
             bot = bot_impl.GatewayBot(
-                "\n\r token yeet \r\n", cache_settings=None, http_settings=None, proxy_settings=None
+                f"\n\r {token} \r\n", cache_settings=None, http_settings=None, proxy_settings=None
             )
 
-        assert bot._token == "token yeet"
+        assert bot._token == token
+
+    def test_token_id(self, token):
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(ux, "init_logging"))
+        stack.enter_context(mock.patch.object(bot_impl.GatewayBot, "print_banner"))
+        stack.enter_context(mock.patch.object(ux, "warn_if_not_optimized"))
+
+        with stack:
+            bot = bot_impl.GatewayBot(token, cache_settings=None, http_settings=None, proxy_settings=None)
+
+        assert bot._token_id == applications.get_token_id(token)
+        assert bot.token_id == applications.get_token_id(token)
 
     def test_cache(self, bot, cache):
         assert bot.cache is cache
@@ -305,6 +331,9 @@ class TestGatewayBot:
 
     def test_intents(self, bot, intents):
         assert bot.intents is intents
+
+    def test_capabilities(self, bot, capabilities):
+        assert bot.capabilities is capabilities
 
     def test_get_me(self, bot, cache):
         assert bot.get_me() is cache.get_me.return_value
@@ -443,19 +472,19 @@ class TestGatewayBot:
         assert bot._shards == {}
         cache.clear.assert_called_once_with()
 
-        event_manager.dispatch.assert_has_calls(
+        event_manager.dispatch.assert_has_awaits(
             [
-                mock.call(event_factory.deserialize_stopping_event.return_value),
-                mock.call(event_factory.deserialize_stopped_event.return_value),
+                mock.call(event_factory.deserialize_stopping_event.return_value, return_tasks=True),
+                mock.call(event_factory.deserialize_stopped_event.return_value, return_tasks=True),
             ]
         )
 
     def test_dispatch(self, bot, event_manager):
-        event = object()
+        event = mock.Mock()
 
-        assert bot.dispatch(event) is event_manager.dispatch.return_value
+        assert bot.dispatch(event, return_tasks=True) is event_manager.dispatch.return_value
 
-        event_manager.dispatch.assert_called_once_with(event)
+        event_manager.dispatch.assert_called_once_with(event, return_tasks=True)
 
     def test_get_listeners(self, bot, event_manager):
         event = object()
@@ -517,6 +546,21 @@ class TestGatewayBot:
             bot.run(close_loop=False, asyncio_debug=True)
 
         loop.set_debug.assert_called_once_with(True)
+
+    def test_run_with_loop_factory(self, bot):
+        loop_factory = mock.Mock()
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(bot_impl.GatewayBot, "start", new=mock.Mock()))
+        stack.enter_context(mock.patch.object(bot_impl.GatewayBot, "join", new=mock.Mock()))
+        stack.enter_context(
+            mock.patch.object(signals, "handle_interrupts", return_value=hikari_test_helpers.ContextManagerMock())
+        )
+        get_or_make_loop = stack.enter_context(mock.patch.object(aio, "get_or_make_loop"))
+
+        with stack:
+            bot.run(close_loop=False, loop_factory=loop_factory)
+
+        get_or_make_loop.assert_called_once_with(loop_factory=loop_factory)
 
     def test_run_with_coroutine_tracking_depth(self, bot):
         stack = contextlib.ExitStack()
@@ -604,6 +648,7 @@ class TestGatewayBot:
                 shard_ids=shard_ids,
                 shard_count=shard_count,
                 status=status,
+                startup_window_delay=15,
             )
 
         loop.run_until_complete.assert_has_calls(
@@ -619,6 +664,7 @@ class TestGatewayBot:
             shard_ids=shard_ids,
             shard_count=shard_count,
             status=status,
+            startup_window_delay=15,
         )
         handle_interrupts.assert_called_once_with(enabled=False, loop=loop, propagate_interrupts=False)
         handle_interrupts.return_value.assert_used_once()
@@ -664,8 +710,9 @@ class TestGatewayBot:
         gather = stack.enter_context(mock.patch.object(asyncio, "gather"))
         event = stack.enter_context(mock.patch.object(asyncio, "Event"))
         first_completed = stack.enter_context(
-            mock.patch.object(aio, "first_completed", side_effect=[None, asyncio.TimeoutError, None])
+            mock.patch.object(aio, "first_completed", side_effect=[None, TimeoutError, None])
         )
+        timeout = stack.enter_context(mock.patch.object(asyncio, "timeout", wraps=asyncio.timeout))
         check_for_updates = stack.enter_context(mock.patch.object(ux, "check_for_updates", new=mock.Mock()))
 
         event_manager.dispatch = mock.AsyncMock()
@@ -681,6 +728,7 @@ class TestGatewayBot:
                 idle_since="some idle since",
                 status="some status",
                 large_threshold=500,
+                startup_window_delay=10,
             )
 
         check_for_updates.assert_called_once_with(http_settings, proxy_settings)
@@ -691,8 +739,8 @@ class TestGatewayBot:
         assert event_manager.dispatch.call_count == 2
         event_manager.dispatch.assert_has_awaits(
             [
-                mock.call(event_factory.deserialize_starting_event.return_value),
-                mock.call(event_factory.deserialize_started_event.return_value),
+                mock.call(event_factory.deserialize_starting_event.return_value, return_tasks=True),
+                mock.call(event_factory.deserialize_started_event.return_value, return_tasks=True),
             ]
         )
 
@@ -727,10 +775,11 @@ class TestGatewayBot:
                 # Shard 1
                 mock.call(closing_event_closing_wait, gather.return_value),
                 # Shard 2
-                mock.call(closing_event_closing_wait, shard1.join.return_value, timeout=5),
+                mock.call(closing_event_closing_wait, shard1.join.return_value),
                 mock.call(closing_event_closing_wait, gather.return_value),
             ]
         )
+        timeout.assert_called_once_with(10)
 
     @pytest.mark.asyncio
     async def test_start_when_request_close_mid_startup(self, bot, rest, voice, event_manager, event_factory):
@@ -763,9 +812,7 @@ class TestGatewayBot:
 
         start_one_shard.assert_not_called()
 
-        first_completed.assert_called_once_with(
-            event.return_value.wait.return_value, shard1.join.return_value, timeout=5
-        )
+        first_completed.assert_called_once_with(event.return_value.wait.return_value, shard1.join.return_value)
 
     @pytest.mark.asyncio
     async def test_start_when_shard_closed_mid_startup(self, bot, rest, voice, event_manager, event_factory):
@@ -799,9 +846,7 @@ class TestGatewayBot:
 
         start_one_shard.assert_not_called()
 
-        first_completed.assert_called_once_with(
-            event.return_value.wait.return_value, shard1.join.return_value, timeout=5
-        )
+        first_completed.assert_called_once_with(event.return_value.wait.return_value, shard1.join.return_value)
 
     def test_stream(self, bot):
         event_type = object()
@@ -922,6 +967,25 @@ class TestGatewayBot:
         )
 
     @pytest.mark.asyncio
+    async def test_request_channel_info(self, bot):
+        shard = mock.Mock(shard_count=3)
+        shard.request_channel_info = mock.AsyncMock()
+
+        with mock.patch.object(bot_impl.GatewayBot, "_get_shard", return_value=shard) as get_shard:
+            with mock.patch.object(bot_impl.GatewayBot, "_check_if_alive") as check_if_alive:
+                await bot.request_channel_info(
+                    115590097100865541,
+                    fields=[shard_api.ChannelInfoField.STATUS, shard_api.ChannelInfoField.VOICE_START_TIME],
+                )
+
+        check_if_alive.assert_called_once_with()
+        get_shard.assert_called_once_with(115590097100865541)
+        shard.request_channel_info.assert_awaited_once_with(
+            guild=115590097100865541,
+            fields=[shard_api.ChannelInfoField.STATUS, shard_api.ChannelInfoField.VOICE_START_TIME],
+        )
+
+    @pytest.mark.asyncio
     async def test_start_one_shard(self, bot):
         activity = object()
         status = object()
@@ -946,6 +1010,7 @@ class TestGatewayBot:
             event_manager=bot._event_manager,
             event_factory=bot._event_factory,
             intents=bot._intents,
+            capabilities=bot._capabilities,
             initial_activity=activity,
             initial_is_afk=True,
             initial_idle_since=None,
@@ -953,8 +1018,6 @@ class TestGatewayBot:
             large_threshold=1000,
             shard_id=1,
             shard_count=3,
-            loads=bot._loads,
-            dumps=bot._dumps,
             token=bot._token,
             url="https://some.website",
         )

@@ -21,13 +21,11 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import copy
 import functools
 import inspect
 import typing
 
-import async_timeout
 import mock
 
 # How long to reasonably expect something to take if it is considered instant.
@@ -68,7 +66,7 @@ def mock_class_namespace(
                 # Do not use property mock here: it prevents us overwriting it later
                 # (e.g. when restubbing for specific test cases)
                 namespace[method_name] = mock.Mock(__isabstractmethod__=False)
-            elif asyncio.iscoroutinefunction(attr):
+            elif inspect.iscoroutinefunction(attr):
                 namespace[method_name] = mock.AsyncMock(spec_set=attr, __isabstractmethod__=False)
             else:
                 namespace[method_name] = mock.Mock(spec_set=attr, __isabstractmethod__=False)
@@ -83,7 +81,7 @@ def mock_class_namespace(
 
 def retry(max_retries):
     def decorator(func):
-        assert asyncio.iscoroutinefunction(func), "retry only supports coroutine functions currently"
+        assert inspect.iscoroutinefunction(func), "retry only supports coroutine functions currently"
 
         @functools.wraps(func)
         async def retry_wrapper(*args, **kwargs):
@@ -95,7 +93,7 @@ def retry(max_retries):
                     await func(*args, **kwargs)
                     return
                 except AssertionError as exc:
-                    ex = exc  # local variable 'ex' referenced before assignment: wtf?
+                    ex = exc
             raise AssertionError(f"all {max_retries} retries failed") from ex
 
         return retry_wrapper
@@ -110,12 +108,12 @@ def timeout(time_period=REASONABLE_TIMEOUT_AFTER):
             thrown_timeout_error = None
 
             try:
-                async with async_timeout.timeout(time_period):
+                async with asyncio.timeout(time_period):
                     try:
                         await func(*args, **kwargs)
-                    except asyncio.TimeoutError as ex:
+                    except TimeoutError as ex:
                         thrown_timeout_error = ex
-            except asyncio.TimeoutError as ex:
+            except TimeoutError as ex:
                 raise AssertionError(f"Test took too long (> {time_period}s) and thus failed.") from ex
 
             if thrown_timeout_error is not None:
@@ -124,12 +122,6 @@ def timeout(time_period=REASONABLE_TIMEOUT_AFTER):
         return wrapper
 
     return decorator
-
-
-@contextlib.contextmanager
-def ensure_occurs_quickly():
-    with async_timeout.timeout(REASONABLE_QUICK_RESPONSE_TIME):
-        yield
 
 
 class ContextManagerMock:

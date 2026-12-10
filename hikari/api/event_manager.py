@@ -34,8 +34,7 @@ from hikari.internal import typing_extensions
 if typing.TYPE_CHECKING:
     import asyncio
     import types
-
-    from typing_extensions import Self
+    from typing import Self
 
     from hikari.api import shard as gateway_shard
     from hikari.internal import data_binding
@@ -184,14 +183,29 @@ class EventManager(abc.ABC):
             If there is no consumer for the event.
         """
 
+    @typing.overload
+    def dispatch(self, event: base_events.Event, *, return_tasks: typing.Literal[False] = False) -> None: ...
+
+    @typing.overload
+    def dispatch(
+        self, event: base_events.Event, *, return_tasks: typing.Literal[True] = True
+    ) -> asyncio.Future[typing.Any]: ...
+
+    @typing.overload
+    def dispatch(
+        self, event: base_events.Event, *, return_tasks: bool = False
+    ) -> asyncio.Future[typing.Any] | None: ...
+
     @abc.abstractmethod
-    def dispatch(self, event: base_events.Event) -> asyncio.Future[typing.Any]:
+    def dispatch(self, event: base_events.Event, *, return_tasks: bool = False) -> asyncio.Future[typing.Any] | None:
         """Dispatch an event.
 
         Parameters
         ----------
         event
             The event to dispatch.
+        return_tasks
+            Whether to return an asyncio future to wait for the listeners to finish.
 
         Examples
         --------
@@ -477,7 +491,7 @@ class EventManager(abc.ABC):
         self,
         event_type: type[base_events.EventT],
         /,
-        timeout: float | None,
+        timeout: float | None,  # noqa: ASYNC109
         predicate: PredicateT[base_events.EventT] | None = None,
     ) -> base_events.EventT:
         """Wait for a given event to occur once, then return the event.
@@ -497,7 +511,7 @@ class EventManager(abc.ABC):
             If left as [`None`][] (the default), then the first matching event type
             that the bot receives (or any subtype) will be the one returned.
         timeout
-            The amount of time to wait before raising an [`asyncio.TimeoutError`][]
+            The amount of time to wait before raising a [`TimeoutError`][]
             and giving up instead. This is measured in seconds. If
             [`None`][], then no timeout will be waited for (no timeout can
             result in "leaking" of coroutines that never complete if called in
@@ -510,7 +524,7 @@ class EventManager(abc.ABC):
 
         Raises
         ------
-        asyncio.TimeoutError
+        TimeoutError
             If the timeout is not [`None`][] and is reached before an
             event is received that the predicate returns [`True`][] for.
 

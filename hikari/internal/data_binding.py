@@ -59,7 +59,7 @@ if typing.TYPE_CHECKING:
 Headers = typing.Mapping[str, str]
 """Type hint for HTTP headers."""
 
-Query = typing.Union[dict[str, str], multidict.MultiDict[str]]
+Query = dict[str, str] | multidict.MultiDict[str]
 """Type hint for HTTP query string."""
 
 # MyPy does not support recursive types yet. This has been ongoing for a long time, unfortunately.
@@ -71,42 +71,45 @@ JSONObject = typing.Mapping[str, typing.Any]
 JSONArray = typing.Sequence[typing.Any]
 """Type hint for a JSON-decoded array representation as a sequence."""
 
-JSONish = typing.Union[str, int, float, bool, None, JSONArray, JSONObject]
+JSONish = str | int | float | bool | None | JSONArray | JSONObject
 """Type hint for any valid JSON-decoded type."""
 
-Stringish = typing.Union[str, int, bool, datetime.datetime, undefined.UndefinedType, None, snowflakes.Unique]
+Stringish = str | int | bool | datetime.datetime | undefined.UndefinedType | None | snowflakes.Unique
 """Type hint for any valid that can be put in a StringMapBuilder"""
 
-JSONEncoder = typing.Callable[[typing.Union[JSONArray, JSONObject]], bytes]
+JSONEncoder = typing.Callable[[JSONArray | JSONObject], bytes]
 """Type hint for hikari-compatible JSON encoders.
 
 A hikari-compatible JSON encoder is one which will take in a JSON-ish object and output either [`str`][]
 or [`bytes`][].
 """
 
-JSONDecoder = typing.Callable[[typing.Union[str, bytes]], typing.Union[JSONArray, JSONObject]]
+JSONDecoder = typing.Callable[[str | bytes], JSONArray | JSONObject]
 """Type hint for hikari-compatible JSON decoder.
 
 A hikari-compatible JSON decoder is one which will take either a [`str`][] or [`bytes`][] and outputs
 the JSON-ish object, as well as raises a [`ValueError`][] on an incorrect JSON payload being passed in.
 """
 
-_StringMapBuilderArg = typing.Union[
-    typing.Mapping[str, str], multidict.MultiMapping[str], typing.Iterable[tuple[str, str]]
-]
+_StringMapBuilderArg = typing.Mapping[str, str] | multidict.MultiMapping[str] | typing.Iterable[tuple[str, str]]
 
 _APPLICATION_OCTET_STREAM: typing.Final[str] = "application/octet-stream"
 _JSON_CONTENT_TYPE: typing.Final[str] = "application/json"
 _UTF_8: typing.Final[str] = "utf-8"
 
+
 def encode_hook(value: object) -> object:
     # https://github.com/jcrist/msgspec/issues/834
     if isinstance(value, enums.Enum):
-        return value.__objtype__(value) # type: ignore[attr-defined]
-    if isinstance(value, enums.Flag):
+        return value.__objtype__(value)  # type: ignore[attr-defined]
+    if isinstance(value, int):
         return int(value)
+    if isinstance(value, str):
+        return str(value)
 
-    raise NotImplementedError
+    msg = f"Encoding objects of type {type(value).__name__} is unsupported"
+    raise TypeError(msg)
+
 
 default_json_dumps: JSONEncoder = msgspec.json.Encoder(enc_hook=encode_hook).encode
 default_json_loads: JSONDecoder = msgspec.json.Decoder().decode
@@ -223,12 +226,56 @@ class StringMapBuilder(multidict.MultiDict[str]):
         elif isinstance(value, snowflakes.Unique):
             value = str(value.id)
         elif isinstance(value, datetime.datetime):
-            value = snowflakes.Snowflake.from_datetime(value)
+            value = str(snowflakes.Snowflake.from_datetime(value))
         else:
             value = str(value)
 
         # __setitem__ just overwrites the previous value.
         self.add(key, value)
+
+    @typing.overload
+    def put_array(self, key: str, values: undefined.UndefinedOr[typing.Iterable[Stringish]], /) -> None: ...
+
+    @typing.overload
+    def put_array(
+        self,
+        key: str,
+        values: undefined.UndefinedOr[typing.Iterable[T_co]],
+        /,
+        *,
+        conversion: typing.Callable[[T_co], Stringish],
+    ) -> None: ...
+
+    def put_array(
+        self,
+        key: str,
+        values: undefined.UndefinedOr[typing.Iterable[typing.Any]],
+        /,
+        *,
+        conversion: typing.Callable[[typing.Any], Stringish] | None = None,
+    ) -> None:
+        """Add each value under the same key, such as `?id=123&id=456` for a query string.
+
+        If the values are [`hikari.undefined.UNDEFINED`][] nothing will be stored.
+        Each value is converted the same way as in [`put`][hikari.internal.data_binding.StringMapBuilder.put].
+
+        Parameters
+        ----------
+        key
+            The string key.
+        values
+            The values to set.
+        conversion
+            An optional conversion to perform on each value.
+        """
+        if values is undefined.UNDEFINED:
+            return
+
+        if conversion is not None:
+            values = map(conversion, values)
+
+        for value in values:
+            self.put(key, value)
 
 
 @typing.final
@@ -280,26 +327,27 @@ class JSONObjectBuilder(dict[str, JSONish]):
         value
             The JSON type to put. This may be a non-JSON type if a conversion
             is also specified. This may alternatively be undefined. In the latter
-            case, nothing is performed.
+            case, nothing is performed. This may also be [`None`][], in which case
+            the value isn't cast and is stored as-is.
         conversion
             The optional conversion to apply.
         """
         if value is undefined.UNDEFINED:
             return
 
-        if conversion is None or value is None:
+        if not conversion or value is None:
             self[key] = value
         else:
             self[key] = conversion(value)
 
     @typing.overload
-    def put_array(self, key: str, values: undefined.UndefinedOr[typing.Iterable[JSONish]], /) -> None: ...
+    def put_array(self, key: str, values: undefined.UndefinedNoneOr[typing.Iterable[JSONish]], /) -> None: ...
 
     @typing.overload
     def put_array(
         self,
         key: str,
-        values: undefined.UndefinedOr[typing.Iterable[T_co]],
+        values: undefined.UndefinedNoneOr[typing.Iterable[T_co]],
         /,
         *,
         conversion: typing.Callable[[T_co], JSONish],
@@ -308,7 +356,7 @@ class JSONObjectBuilder(dict[str, JSONish]):
     def put_array(
         self,
         key: str,
-        values: undefined.UndefinedOr[typing.Iterable[typing.Any]],
+        values: undefined.UndefinedNoneOr[typing.Iterable[typing.Any]],
         /,
         *,
         conversion: typing.Callable[[typing.Any], JSONish] | None = None,
@@ -326,15 +374,21 @@ class JSONObjectBuilder(dict[str, JSONish]):
         values
             The JSON types to put. This may be an iterable of non-JSON types if
             a conversion is also specified. This may alternatively be undefined.
-            In the latter case, nothing is performed.
+            In the latter case, nothing is performed. This may also be [`None`][],
+            in which case the value isn't cast and is stored as-is.
         conversion
             The optional conversion to apply.
         """
-        if values is not undefined.UNDEFINED:
-            if conversion is not None:
+        if values is undefined.UNDEFINED:
+            return
+
+        if values is not None:
+            if conversion:
                 self[key] = [conversion(value) for value in values]
             else:
                 self[key] = list(values)
+        else:
+            self[key] = None
 
     def put_snowflake(
         self, key: str, value: undefined.UndefinedNoneOr[snowflakes.SnowflakeishOr[snowflakes.Unique]], /
@@ -350,15 +404,21 @@ class JSONObjectBuilder(dict[str, JSONish]):
         value
             The JSON type to put. This may alternatively be undefined, in this
             case, nothing is performed. This may also be [`None`][], in this
-            case the value isn't cast.
+            case the value isn't cast and is stored as-is.
         """
-        if value is not undefined.UNDEFINED and value is not None:
+        if value is undefined.UNDEFINED:
+            return
+
+        if value is not None:
             self[key] = str(int(value))
-        elif value is None:
+        else:
             self[key] = None
 
     def put_snowflake_array(
-        self, key: str, values: undefined.UndefinedOr[typing.Iterable[snowflakes.SnowflakeishOr[snowflakes.Unique]]], /
+        self,
+        key: str,
+        values: undefined.UndefinedNoneOr[typing.Iterable[snowflakes.SnowflakeishOr[snowflakes.Unique]]],
+        /,
     ) -> None:
         """Put an array of snowflakes with the given key into this builder.
 
@@ -372,10 +432,16 @@ class JSONObjectBuilder(dict[str, JSONish]):
             The key to give the element.
         values
             The JSON snowflakes to put. This may alternatively be undefined.
-            In the latter case, nothing is performed.
+            In the latter case, nothing is performed. This may also be [`None`][],
+            in which case the value isn't cast and is stored as-is.
         """
-        if values is not undefined.UNDEFINED:
+        if values is undefined.UNDEFINED:
+            return
+
+        if values is not None:
             self[key] = [str(int(value)) for value in values]
+        else:
+            self[key] = None
 
 
 def cast_variants_array(cast: typing.Callable[[T_co], T], raw_values: typing.Iterable[T_co], /) -> list[T]:
@@ -402,7 +468,7 @@ def cast_variants_array(cast: typing.Callable[[T_co], T], raw_values: typing.Ite
         try:
             results.append(cast(value))
 
-        except errors.UnrecognisedEntityError:  # noqa: PERF203 - Move try-except outside of loop
+        except errors.UnrecognisedEntityError:
             pass
 
     return results

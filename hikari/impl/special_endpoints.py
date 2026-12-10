@@ -53,6 +53,7 @@ __all__: typing.Sequence[str] = (
     "ModalActionRowBuilder",
     "PollAnswerBuilder",
     "PollBuilder",
+    "PremiumButtonBuilder",
     "SectionComponentBuilder",
     "SelectMenuBuilder",
     "SelectOptionBuilder",
@@ -61,6 +62,7 @@ __all__: typing.Sequence[str] = (
     "TextDisplayComponentBuilder",
     "TextInputBuilder",
     "TextSelectMenuBuilder",
+    "ThreadMembersIterator",
     "ThumbnailComponentBuilder",
     "TypingIndicator",
 )
@@ -98,9 +100,9 @@ if not typing.TYPE_CHECKING:
 
 if typing.TYPE_CHECKING:
     import types
+    from typing import Self
 
     import typing_extensions  # noqa: TC004
-    from typing_extensions import Self
 
     from hikari import applications
     from hikari import audit_logs
@@ -125,7 +127,7 @@ if typing.TYPE_CHECKING:
             json: data_binding.JSONObjectBuilder | data_binding.JSONArray | None = None,
             reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
             auth: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
-        ) -> None | data_binding.JSONObject | data_binding.JSONArray: ...
+        ) -> data_binding.JSONObject | data_binding.JSONArray | None: ...
 
     _GuildThreadChannelT_co = typing.TypeVar(
         "_GuildThreadChannelT_co", bound=channels.GuildThreadChannel, covariant=True
@@ -143,7 +145,7 @@ if typing.TYPE_CHECKING:
             raise NotImplementedError
 
 
-_ParentT = typing.TypeVar("_ParentT")
+_ParentT_co = typing.TypeVar("_ParentT_co", covariant=True)
 _GuildThreadChannelT = typing.TypeVar("_GuildThreadChannelT", bound=channels.GuildThreadChannel)
 
 
@@ -219,11 +221,138 @@ class TypingIndicator(special_endpoints.TypingIndicator):
                 # second if the request is slow to execute.
                 try:
                     await asyncio.gather(self, asyncio.wait_for(self._rest_close_event.wait(), timeout=9.0))
-                except asyncio.TimeoutError:  # noqa: PERF203
+                except TimeoutError:
                     pass
 
         except (asyncio.CancelledError, errors.ComponentStateConflictError):
             pass
+
+
+@attrs_extensions.with_copy
+@attrs.define(kw_only=False, weakref_slot=False)
+class ChannelRepositioner(special_endpoints.ChannelRepositioner):
+    """Standard implementation of [`hikari.api.special_endpoints.ChannelRepositioner`][]."""
+
+    _guild: snowflakes.SnowflakeishOr[guilds.PartialGuild] = attrs.field(repr=True, alias="guild")
+    _request_call: _RequestCallSig = attrs.field(alias="request_call", metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    _positions: list[special_endpoints.RepositionedChannel] = attrs.field(
+        repr=True, alias="positions", factory=list, init=False
+    )
+    _reason: undefined.UndefinedOr[str] = attrs.field(alias="reason", repr=True, default=undefined.UNDEFINED)
+
+    @property
+    @typing_extensions.override
+    def reason(self) -> undefined.UndefinedOr[str]:
+        return self._reason
+
+    @typing_extensions.override
+    def set_reason(self, reason: undefined.UndefinedOr[str]) -> Self:
+        self._reason = reason
+        return self
+
+    @property
+    @typing_extensions.override
+    def guild(self) -> snowflakes.SnowflakeishOr[guilds.PartialGuild]:
+        return self._guild
+
+    @typing_extensions.override
+    def set_guild(self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild]) -> Self:
+        self._guild = guild
+        return self
+
+    @property
+    @typing_extensions.override
+    def positions(self) -> typing.Sequence[special_endpoints.RepositionedChannel]:
+        return self._positions
+
+    @typing_extensions.override
+    def set_positions(self, positions: typing.Sequence[special_endpoints.RepositionedChannel]) -> Self:
+        self._positions = list(positions)
+        return self
+
+    @typing_extensions.override
+    def add_reposition_channel(
+        self,
+        channel: snowflakes.SnowflakeishOr[channels.GuildChannel],
+        *,
+        position: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        lock_permissions: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        parent: undefined.UndefinedNoneOr[snowflakes.SnowflakeishOr[channels.GuildCategory]] = undefined.UNDEFINED,
+    ) -> Self:
+        self._positions.append(
+            RepositionedChannel(channel=channel, position=position, lock_permissions=lock_permissions, parent=parent)
+        )
+        return self
+
+    @typing_extensions.override
+    def __await__(self) -> typing.Generator[typing.Any, typing.Any, typing.Any]:
+        route = routes.PATCH_GUILD_CHANNELS.compile(guild=self._guild)
+
+        body = []
+        for channel in self._positions:
+            channel_payload = data_binding.JSONObjectBuilder()
+            channel_payload.put_snowflake("id", channel.channel)
+            channel_payload.put("position", channel.position)
+            channel_payload.put("lock_permissions", channel.lock_permissions)
+            channel_payload.put_snowflake("parent_id", channel.parent)
+            body.append(channel_payload)
+
+        return self._request_call(route, json=body, reason=self._reason).__await__()
+
+
+@attrs_extensions.with_copy
+@attrs.define(kw_only=False, weakref_slot=False)
+class RepositionedChannel(special_endpoints.RepositionedChannel):
+    """Standard implementation of [`hikari.api.special_endpoints.RepositionedChannel`][]."""
+
+    _channel: snowflakes.SnowflakeishOr[channels.GuildChannel] = attrs.field(repr=True, alias="channel")
+    _position: undefined.UndefinedOr[int] = attrs.field(repr=True, alias="position")
+    _lock_permissions: undefined.UndefinedOr[bool] = attrs.field(
+        repr=True, default=undefined.UNDEFINED, alias="lock_permissions"
+    )
+    _parent: undefined.UndefinedNoneOr[snowflakes.SnowflakeishOr[channels.GuildCategory]] = attrs.field(
+        repr=True, default=undefined.UNDEFINED, alias="parent"
+    )
+
+    @property
+    @typing_extensions.override
+    def channel(self) -> snowflakes.SnowflakeishOr[channels.GuildChannel]:
+        return self._channel
+
+    @typing_extensions.override
+    def set_channel(self, channel: snowflakes.SnowflakeishOr[channels.GuildChannel]) -> Self:
+        self._channel = channel
+        return self
+
+    @property
+    @typing_extensions.override
+    def position(self) -> undefined.UndefinedOr[int]:
+        return self._position
+
+    @typing_extensions.override
+    def set_position(self, position: undefined.UndefinedOr[int]) -> Self:
+        self._position = position
+        return self
+
+    @property
+    @typing_extensions.override
+    def lock_permissions(self) -> undefined.UndefinedOr[bool]:
+        return self._lock_permissions
+
+    @typing_extensions.override
+    def set_lock_permissions(self, lock: undefined.UndefinedOr[bool]) -> Self:
+        self._lock_permissions = lock
+        return self
+
+    @property
+    @typing_extensions.override
+    def parent(self) -> undefined.UndefinedNoneOr[snowflakes.SnowflakeishOr[channels.GuildCategory]]:
+        return self._parent
+
+    @typing_extensions.override
+    def set_parent(self, parent: undefined.UndefinedNoneOr[snowflakes.SnowflakeishOr[channels.GuildCategory]]) -> Self:
+        self._parent = parent
+        return self
 
 
 # We use an explicit forward reference for this, since this breaks potential
@@ -270,10 +399,93 @@ class MessageIterator(iterators.BufferedLazyIterator["messages.Message"]):
 # We use an explicit forward reference for this, since this breaks potential
 # circular import issues (once the file has executed, using those resources is
 # not an issue for us).
-class ReactorIterator(iterators.BufferedLazyIterator["users.User"]):
-    """Implementation of an iterator for message reactions."""
+class PinnedMessageIterator(iterators.BufferedLazyIterator["messages.PinnedMessage"]):
+    """Implementation of an iterator for message history."""
 
-    __slots__: typing.Sequence[str] = ("_entity_factory", "_first_id", "_request_call", "_route")
+    __slots__: typing.Sequence[str] = ("_entity_factory", "_first_id", "_has_more", "_request_call", "_route")
+
+    def __init__(
+        self,
+        entity_factory: entity_factory_.EntityFactory,
+        request_call: _RequestCallSig,
+        channel: snowflakes.SnowflakeishOr[channels.TextableChannel],
+        first_id: undefined.UndefinedOr[str],
+    ) -> None:
+        super().__init__()
+        self._entity_factory = entity_factory
+        self._request_call = request_call
+        self._first_id = first_id
+        self._route = routes.GET_CHANNEL_PINS.compile(channel=channel)
+        self._has_more = True
+
+    @typing_extensions.override
+    async def _next_chunk(self) -> typing.Generator[messages.PinnedMessage, typing.Any, None] | None:
+        if not self._has_more:
+            return None
+
+        query = data_binding.StringMapBuilder()
+        query.put("before", self._first_id)
+        query.put("limit", 50)
+
+        response = await self._request_call(compiled_route=self._route, query=query)
+        assert isinstance(response, dict)
+
+        chunk = response["items"]
+        if not chunk:
+            self._has_more = False
+            return None
+
+        self._has_more = response["has_more"]
+
+        self._first_id = chunk[-1]["pinned_at"]
+        return (self._entity_factory.deserialize_pinned_message(m) for m in chunk)
+
+
+# We use an explicit forward reference for this, since this breaks potential
+# circular import issues (once the file has executed, using those resources is
+# not an issue for us).
+class ThreadMembersIterator(iterators.BufferedLazyIterator["channels.ThreadMember"]):
+    """Implementation of an iterator for thread members."""
+
+    __slots__: typing.Sequence[str] = ("_entity_factory", "_last_id", "_request_call", "_route")
+
+    def __init__(
+        self,
+        entity_factory: entity_factory_.EntityFactory,
+        request_call: _RequestCallSig,
+        channel: snowflakes.SnowflakeishOr[channels.TextableChannel],
+        last_id: undefined.UndefinedOr[snowflakes.Snowflakeish],
+    ) -> None:
+        super().__init__()
+        self._entity_factory = entity_factory
+        self._request_call = request_call
+        self._last_id = last_id
+        self._route = routes.GET_THREAD_MEMBERS.compile(channel=channel)
+
+    @typing_extensions.override
+    async def _next_chunk(self) -> typing.Generator[channels.ThreadMember, typing.Any, None] | None:
+        query = data_binding.StringMapBuilder()
+        query.put("after", self._last_id)
+        query.put("limit", 100)
+        query.put("with_member", True)
+
+        response = await self._request_call(compiled_route=self._route, query=query)
+        assert isinstance(response, list)
+
+        if not response:
+            return None
+
+        self._last_id = response[-1]["id"]
+        return (self._entity_factory.deserialize_thread_member(m) for m in response)
+
+
+# We use an explicit forward reference for this, since this breaks potential
+# circular import issues (once the file has executed, using those resources is
+# not an issue for us).
+class ReactorIterator(iterators.BufferedLazyIterator["users.User"]):
+    """Implementation of an iterator for the users who reacted to a message."""
+
+    __slots__: typing.Sequence[str] = ("_entity_factory", "_first_id", "_reaction_type", "_request_call", "_route")
 
     def __init__(
         self,
@@ -282,11 +494,13 @@ class ReactorIterator(iterators.BufferedLazyIterator["users.User"]):
         channel: snowflakes.SnowflakeishOr[channels.TextableChannel],
         message: snowflakes.SnowflakeishOr[messages.PartialMessage],
         emoji: str,
+        reaction_type: undefined.UndefinedOr[messages.ReactionType] = undefined.UNDEFINED,
     ) -> None:
         super().__init__()
         self._entity_factory = entity_factory
         self._request_call = request_call
         self._first_id = undefined.UNDEFINED
+        self._reaction_type = reaction_type
         self._route = routes.GET_REACTIONS.compile(channel=channel, message=message, emoji=emoji)
 
     @typing_extensions.override
@@ -294,6 +508,7 @@ class ReactorIterator(iterators.BufferedLazyIterator["users.User"]):
         query = data_binding.StringMapBuilder()
         query.put("after", self._first_id)
         query.put("limit", 100)
+        query.put("type", self._reaction_type, conversion=int)
 
         chunk = await self._request_call(compiled_route=self._route, query=query)
         assert isinstance(chunk, list)
@@ -311,7 +526,14 @@ class ReactorIterator(iterators.BufferedLazyIterator["users.User"]):
 class OwnGuildIterator(iterators.BufferedLazyIterator["applications.OwnGuild"]):
     """Implementation of an iterator for retrieving guilds you are in."""
 
-    __slots__: typing.Sequence[str] = ("_entity_factory", "_first_id", "_newest_first", "_request_call", "_route")
+    __slots__: typing.Sequence[str] = (
+        "_entity_factory",
+        "_first_id",
+        "_newest_first",
+        "_request_call",
+        "_route",
+        "_shard",
+    )
 
     def __init__(
         self,
@@ -320,12 +542,14 @@ class OwnGuildIterator(iterators.BufferedLazyIterator["applications.OwnGuild"]):
         *,
         newest_first: bool,
         first_id: str,
+        shard: undefined.UndefinedOr[int] = undefined.UNDEFINED,
     ) -> None:
         super().__init__()
         self._entity_factory = entity_factory
         self._newest_first = newest_first
         self._request_call = request_call
         self._first_id = first_id
+        self._shard = shard
         self._route = routes.GET_MY_GUILDS.compile()
 
     @typing_extensions.override
@@ -333,6 +557,7 @@ class OwnGuildIterator(iterators.BufferedLazyIterator["applications.OwnGuild"]):
         query = data_binding.StringMapBuilder()
         query.put("with_counts", True)
         query.put("before" if self._newest_first else "after", self._first_id)
+        query.put("shard", self._shard)
         # We rely on Discord's default for the limit here since for this endpoint this has always scaled
         # along side the maximum page size limit to match the maximum amount of guilds a user can be in.
 
@@ -414,15 +639,15 @@ class MemberIterator(iterators.BufferedLazyIterator["guilds.Member"]):
         entity_factory: entity_factory_.EntityFactory,
         request_call: _RequestCallSig,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
+        *,
+        first_id: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> None:
         super().__init__()
         self._guild_id = snowflakes.Snowflake(str(int(guild)))
         self._route = routes.GET_GUILD_MEMBERS.compile(guild=guild)
         self._request_call = request_call
         self._entity_factory = entity_factory
-        # This starts at the default provided by Discord instead of the max snowflake
-        # because that caused Discord to take about 2 seconds more to return the first response.
-        self._first_id = undefined.UNDEFINED
+        self._first_id = first_id
 
     @typing_extensions.override
     async def _next_chunk(self) -> typing.Generator[guilds.Member, typing.Any, None] | None:
@@ -503,6 +728,7 @@ class AuditLogIterator(iterators.LazyIterator["audit_logs.AuditLog"]):
 
     __slots__: typing.Sequence[str] = (
         "_action_type",
+        "_direction",
         "_entity_factory",
         "_first_id",
         "_guild_id",
@@ -516,13 +742,21 @@ class AuditLogIterator(iterators.LazyIterator["audit_logs.AuditLog"]):
         entity_factory: entity_factory_.EntityFactory,
         request_call: _RequestCallSig,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
-        before: undefined.UndefinedOr[str],
-        user: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users.PartialUser]],
-        action_type: undefined.UndefinedOr[audit_logs.AuditLogEventType | int],
+        *,
+        before: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        after: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        user: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users.PartialUser]] = undefined.UNDEFINED,
+        action_type: undefined.UndefinedOr[audit_logs.AuditLogEventType | int] = undefined.UNDEFINED,
     ) -> None:
         self._action_type = action_type
         self._entity_factory = entity_factory
-        self._first_id = before
+        self._first_id: undefined.UndefinedOr[str]
+        if after is not undefined.UNDEFINED:
+            self._direction = "after"
+            self._first_id = after
+        else:
+            self._direction = "before"
+            self._first_id = before
         self._guild_id = snowflakes.Snowflake(guild)
         self._request_call = request_call
         self._route = routes.GET_GUILD_AUDIT_LOGS.compile(guild=guild)
@@ -534,7 +768,7 @@ class AuditLogIterator(iterators.LazyIterator["audit_logs.AuditLog"]):
         query.put("limit", 100)
         query.put("user_id", self._user)
         query.put("action_type", self._action_type, conversion=int)
-        query.put("before", self._first_id)
+        query.put(self._direction, self._first_id)
 
         response = await self._request_call(compiled_route=self._route, query=query)
         assert isinstance(response, dict)
@@ -547,7 +781,8 @@ class AuditLogIterator(iterators.LazyIterator["audit_logs.AuditLog"]):
         # Since deserialize_audit_log may skip entries it doesn't recognise,
         # first_id has to be calculated based on the raw payload as log.entries
         # may be missing entries.
-        self._first_id = str(min(entry["id"] for entry in audit_log_entries))
+        aggregate = min if self._direction == "before" else max
+        self._first_id = str(aggregate(int(entry["id"]) for entry in audit_log_entries))
         return log
 
 
@@ -660,6 +895,203 @@ class AutocompleteChoiceBuilder(special_endpoints.AutocompleteChoiceBuilder):
     @typing_extensions.override
     def build(self) -> typing.MutableMapping[str, typing.Any]:
         return {"name": self._name, "value": self._value}
+
+
+@attrs_extensions.with_copy
+@attrs.define(kw_only=False, weakref_slot=False)
+class GuildOnboardingPromptOptionBuilder(special_endpoints.GuildOnboardingPromptOptionBuilder):
+    """Standard implementation of [`hikari.api.special_endpoints.GuildOnboardingPromptOptionBuilder`][]."""
+
+    _title: str = attrs.field(alias="title")
+    _role_ids: snowflakes.SnowflakeishSequence[guilds.Role] = attrs.field(alias="role_ids", kw_only=True, factory=tuple)
+    _channel_ids: snowflakes.SnowflakeishSequence[channels.GuildChannel] = attrs.field(
+        alias="channel_ids", kw_only=True, factory=tuple
+    )
+    _description: undefined.UndefinedOr[str] = attrs.field(
+        alias="description", kw_only=True, default=undefined.UNDEFINED
+    )
+    _emoji: undefined.UndefinedOr[snowflakes.Snowflakeish | emojis.Emoji | str] = attrs.field(
+        alias="emoji", default=undefined.UNDEFINED, kw_only=True
+    )
+    _emoji_id: undefined.UndefinedOr[str] = attrs.field(init=False, default=undefined.UNDEFINED)
+    _emoji_name: undefined.UndefinedOr[str] = attrs.field(init=False, default=undefined.UNDEFINED)
+
+    def __attrs_post_init__(self) -> None:
+        self._emoji_id, self._emoji_name = _build_emoji(self._emoji)
+
+    @property
+    @typing_extensions.override
+    def title(self) -> str:
+        return self._title
+
+    @typing_extensions.override
+    def set_title(self, title: str, /) -> Self:
+        self._title = title
+        return self
+
+    @property
+    @typing_extensions.override
+    def role_ids(self) -> snowflakes.SnowflakeishSequence[guilds.Role]:
+        return self._role_ids
+
+    @typing_extensions.override
+    def set_role_ids(self, role_ids: snowflakes.SnowflakeishSequence[guilds.Role], /) -> Self:
+        self._role_ids = role_ids
+        return self
+
+    @typing_extensions.override
+    def set_channel_ids(self, channel_ids: snowflakes.SnowflakeishSequence[channels.GuildChannel], /) -> Self:
+        self._channel_ids = channel_ids
+        return self
+
+    @property
+    @typing_extensions.override
+    def channel_ids(self) -> snowflakes.SnowflakeishSequence[channels.GuildChannel]:
+        return self._channel_ids
+
+    @property
+    @typing_extensions.override
+    def description(self) -> undefined.UndefinedOr[str]:
+        return self._description
+
+    @typing_extensions.override
+    def set_description(self, description: undefined.UndefinedOr[str], /) -> Self:
+        self._description = description
+        return self
+
+    @property
+    @typing_extensions.override
+    def emoji(self) -> undefined.UndefinedOr[snowflakes.Snowflakeish | emojis.Emoji | str]:
+        return self._emoji
+
+    @typing_extensions.override
+    def set_emoji(self, emoji: undefined.UndefinedOr[snowflakes.Snowflakeish | emojis.Emoji | str], /) -> Self:
+        self._emoji_id, self._emoji_name = _build_emoji(emoji)
+        self._emoji = emoji
+        return self
+
+    @typing_extensions.override
+    def build(self) -> typing.MutableMapping[str, typing.Any]:
+        body = data_binding.JSONObjectBuilder()
+        body.put("title", self._title)
+        body.put("description", self._description)
+        body.put_snowflake_array("channel_ids", self._channel_ids)
+        body.put_snowflake_array("role_ids", self._role_ids)
+
+        body.put("emoji_name", self._emoji_name)
+        body.put("emoji_id", self._emoji_id)
+
+        return body
+
+
+@attrs_extensions.with_copy
+@attrs.define(kw_only=False, weakref_slot=False)
+class GuildOnboardingPromptBuilder(special_endpoints.GuildOnboardingPromptBuilder):
+    """Standard implementation of [`hikari.api.special_endpoints.GuildOnboardingPromptBuilder`][]."""
+
+    _title: str = attrs.field(alias="title")
+    _single_select: bool = attrs.field(alias="single_select")
+    _required: bool = attrs.field(alias="required")
+    _in_onboarding: bool = attrs.field(alias="in_onboarding")
+    _options: list[special_endpoints.GuildOnboardingPromptOptionBuilder] = attrs.field(alias="options", factory=list)
+    _id: undefined.UndefinedOr[snowflakes.SnowflakeishOr[guilds.GuildOnboardingPrompt]] = attrs.field(
+        alias="id",
+        default=undefined.UNDEFINED,
+        init=False,  # We do not need to allow the user to specify an id here. Discord ignores the id anyway.
+    )
+
+    @property
+    @typing_extensions.override
+    def id(self) -> undefined.UndefinedOr[snowflakes.SnowflakeishOr[guilds.GuildOnboardingPrompt]]:
+        return self._id
+
+    @typing_extensions.override
+    def set_id(self, id: undefined.UndefinedOr[snowflakes.SnowflakeishOr[guilds.GuildOnboardingPrompt]], /) -> Self:
+        self._id = id
+        return self
+
+    @property
+    @typing_extensions.override
+    def title(self) -> str:
+        return self._title
+
+    @typing_extensions.override
+    def set_title(self, title: str, /) -> Self:
+        self._title = title
+        return self
+
+    @property
+    @typing_extensions.override
+    def single_select(self) -> bool:
+        return self._single_select
+
+    @typing_extensions.override
+    def set_single_select(self, single_select: bool, /) -> Self:
+        self._single_select = single_select
+        return self
+
+    @property
+    @typing_extensions.override
+    def required(self) -> bool:
+        return self._required
+
+    @typing_extensions.override
+    def set_required(self, required: bool, /) -> Self:
+        self._required = required
+        return self
+
+    @property
+    @typing_extensions.override
+    def in_onboarding(self) -> bool:
+        return self._in_onboarding
+
+    @typing_extensions.override
+    def set_in_onboarding(self, in_onboarding: bool, /) -> Self:
+        self._in_onboarding = in_onboarding
+        return self
+
+    @property
+    @typing_extensions.override
+    def options(self) -> typing.Sequence[special_endpoints.GuildOnboardingPromptOptionBuilder]:
+        return self._options
+
+    @typing_extensions.override
+    def set_options(self, options: typing.Sequence[special_endpoints.GuildOnboardingPromptOptionBuilder], /) -> Self:
+        self._options = list(options)
+        return self
+
+    @typing_extensions.override
+    def add_option(
+        self,
+        title: str,
+        role_ids: undefined.UndefinedNoneOr[snowflakes.SnowflakeishSequence[guilds.Role]] = undefined.UNDEFINED,
+        channel_ids: undefined.UndefinedNoneOr[
+            snowflakes.SnowflakeishSequence[channels.GuildChannel]
+        ] = undefined.UNDEFINED,
+        description: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
+        emoji: undefined.UndefinedNoneOr[snowflakes.Snowflakeish | emojis.Emoji | str] = undefined.UNDEFINED,
+    ) -> Self:
+        self._options.append(
+            GuildOnboardingPromptOptionBuilder(
+                title=title,
+                role_ids=role_ids or [],
+                channel_ids=channel_ids or [],
+                description=description or undefined.UNDEFINED,
+                emoji=emoji or undefined.UNDEFINED,
+            )
+        )
+        return self
+
+    @typing_extensions.override
+    def build(self) -> typing.MutableMapping[str, typing.Any]:
+        body = data_binding.JSONObjectBuilder()
+        body.put_array("options", self._options, conversion=lambda option: option.build())
+        body.put("title", self._title)
+        body.put("single_select", self._single_select)
+        body.put("required", self._required)
+        body.put("in_onboarding", self._in_onboarding)
+        body.put_snowflake("id", self._id)
+        return body
 
 
 @attrs_extensions.with_copy
@@ -934,6 +1366,25 @@ class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
         self._poll = poll
         return self
 
+    def _build_components(
+        self,
+    ) -> tuple[
+        typing.Sequence[typing.MutableMapping[str, typing.Any]], typing.Sequence[files.Resource[files.AsyncReader]]
+    ]:
+        components = []
+        attachments: list[files.Resource[files.AsyncReader]] = []
+        if self._components:
+            for component in self._components:
+                component_payload, component_attachments = component.build()
+                components.append(component_payload)
+                attachments.extend(component_attachments)
+
+                if component.type in component_models.COMPONENT_V2_TYPES:
+                    if self._flags is undefined.UNDEFINED:
+                        self._flags = 0
+                    self._flags |= messages.MessageFlag.IS_COMPONENTS_V2
+        return components, attachments
+
     @typing_extensions.override
     def build(
         self, entity_factory: entity_factory_.EntityFactory, /
@@ -969,7 +1420,10 @@ class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
             data.put("embeds", None)
 
         if self._components:
-            data.put_array("components", self._components, conversion=lambda component: component.build())
+            components, component_attachments = self._build_components()
+            final_attachments.extend(component_attachments)
+
+            data["components"] = components
         elif self._components is None:
             data.put("components", None)
 
@@ -1044,23 +1498,7 @@ class InteractionModalBuilder(special_endpoints.InteractionModalBuilder):
 
 
 @attrs.define(kw_only=False, weakref_slot=False)
-class InteractionPremiumRequiredBuilder(special_endpoints.InteractionPremiumRequiredBuilder):
-    """Standard implementation of `hikari.api.special_endpoints.InteractionPremiumRequiredBuilder`."""
-
-    @property
-    @typing_extensions.override
-    def type(self) -> typing.Literal[base_interactions.ResponseType.PREMIUM_REQUIRED]:
-        return base_interactions.ResponseType.PREMIUM_REQUIRED
-
-    @typing_extensions.override
-    def build(
-        self, entity_factory: entity_factory_.EntityFactory, /
-    ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
-        return {"type": self.type}, ()
-
-
-@attrs.define(kw_only=False, weakref_slot=False)
-class CommandBuilder(special_endpoints.CommandBuilder):
+class CommandBuilder(special_endpoints.CommandBuilder, abc.ABC):
     """Standard implementation of [`hikari.api.special_endpoints.CommandBuilder`][]."""
 
     _name: str = attrs.field(alias="name")
@@ -1430,6 +1868,34 @@ class LinkButtonBuilder(_ButtonBuilder, special_endpoints.LinkButtonBuilder):
 
 
 @attrs.define(kw_only=True, weakref_slot=False)
+class PremiumButtonBuilder(_ButtonBuilder, special_endpoints.PremiumButtonBuilder):
+    """Builder class for premium buttons."""
+
+    _custom_id: undefined.UndefinedType = attrs.field(init=False, default=undefined.UNDEFINED)
+    _sku_id: int = attrs.field(alias="sku_id")
+
+    @property
+    @typing_extensions.override
+    def sku_id(self) -> int:
+        return self._sku_id
+
+    @property
+    @typing_extensions.override
+    def style(self) -> typing.Literal[component_models.ButtonStyle.PREMIUM]:
+        return component_models.ButtonStyle.PREMIUM
+
+    @typing_extensions.override
+    def build(
+        self,
+    ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
+        data, attachments = super().build()
+
+        data["sku_id"] = self._sku_id
+
+        return data, attachments
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
 class InteractiveButtonBuilder(_ButtonBuilder, special_endpoints.InteractiveButtonBuilder):
     """Builder class for interactive buttons."""
 
@@ -1641,11 +2107,11 @@ class SelectMenuBuilder(special_endpoints.SelectMenuBuilder):
 
 
 @attrs.define(init=False, weakref_slot=False)
-class TextSelectMenuBuilder(SelectMenuBuilder, special_endpoints.TextSelectMenuBuilder[_ParentT]):
+class TextSelectMenuBuilder(SelectMenuBuilder, special_endpoints.TextSelectMenuBuilder[_ParentT_co]):
     """Builder class for text select menus."""
 
     _options: list[special_endpoints.SelectOptionBuilder] = attrs.field()
-    _parent: _ParentT | None = attrs.field()
+    _parent: _ParentT_co | None = attrs.field()
     _type: typing.Literal[component_models.ComponentType.TEXT_SELECT_MENU] = attrs.field()
 
     if not typing.TYPE_CHECKING:
@@ -1659,7 +2125,7 @@ class TextSelectMenuBuilder(SelectMenuBuilder, special_endpoints.TextSelectMenuB
         *,
         id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
         custom_id: str,
-        parent: _ParentT,
+        parent: _ParentT_co,
         options: typing.Sequence[special_endpoints.SelectOptionBuilder] = (),
         placeholder: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         min_values: int = 0,
@@ -1685,7 +2151,7 @@ class TextSelectMenuBuilder(SelectMenuBuilder, special_endpoints.TextSelectMenuB
         *,
         id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
         custom_id: str,
-        parent: _ParentT | None = None,
+        parent: _ParentT_co | None = None,
         options: typing.Sequence[special_endpoints.SelectOptionBuilder] = (),
         placeholder: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         min_values: int = 0,
@@ -1706,7 +2172,7 @@ class TextSelectMenuBuilder(SelectMenuBuilder, special_endpoints.TextSelectMenuB
 
     @property
     @typing_extensions.override
-    def parent(self) -> _ParentT:
+    def parent(self) -> _ParentT_co:
         if self._parent is None:
             msg = "This menu has no parent"
             raise RuntimeError(msg)
@@ -1973,6 +2439,10 @@ class MessageActionRowBuilder(special_endpoints.MessageActionRowBuilder):
         id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
     ) -> Self:
         return self.add_component(LinkButtonBuilder(id=id, url=url, label=label, emoji=emoji, is_disabled=is_disabled))
+
+    @typing_extensions.override
+    def add_premium_button(self, sku_id: int, /, *, id: undefined.UndefinedOr[int] = undefined.UNDEFINED) -> Self:
+        return self.add_component(PremiumButtonBuilder(id=id, sku_id=sku_id))
 
     @typing_extensions.override
     def add_select_menu(

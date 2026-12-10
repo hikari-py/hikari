@@ -28,6 +28,9 @@ import mock
 import multidict
 import pytest
 
+from hikari import colors
+from hikari import locales
+from hikari import messages
 from hikari import snowflakes
 from hikari import undefined
 from hikari.internal import data_binding
@@ -134,7 +137,7 @@ class TestStringMapBuilder:
         mapping.put("foo", m1)
         mapping.put("foo", m2)
         assert mapping.getall("foo") == [m1.__str__(), m2.__str__()]
-        assert list(mapping.keys()) == ["foo", "foo"]
+        assert list(mapping.items()) == [("foo", m1.__str__()), ("foo", m2.__str__())]
 
     def test_put_Unique(self):
         mapping = data_binding.StringMapBuilder()
@@ -178,6 +181,21 @@ class TestStringMapBuilder:
         mapping = data_binding.StringMapBuilder()
         mapping.put("im hungry", "yo", conversion=convert)
         assert dict(mapping) == {"im hungry": "true"}
+
+    def test_put_array_undefined(self):
+        mapping = data_binding.StringMapBuilder()
+        mapping.put_array("foo", undefined.UNDEFINED)
+        assert dict(mapping) == {}
+
+    def test_put_array_puts_each_value_under_the_same_key(self):
+        mapping = data_binding.StringMapBuilder()
+        mapping.put_array("foo", [MyUnique(123), 456, True])
+        assert mapping.getall("foo") == ["123", "456", "true"]
+
+    def test_put_array_with_conversion(self):
+        mapping = data_binding.StringMapBuilder()
+        mapping.put_array("foo", ["a", "b"], conversion=str.upper)
+        assert mapping.getall("foo") == ["A", "B"]
 
 
 class TestJSONObjectBuilder:
@@ -312,3 +330,32 @@ class TestJSONObjectBuilder:
         builder = data_binding.JSONObjectBuilder()
         builder.put_snowflake_array("test", undefined.UNDEFINED)
         assert builder == {}
+
+
+class TestJSONCodec:
+    def test_default_json_dumps_handles_subclasses(self):
+        class CustomStr(str):
+            __slots__ = ()
+
+        payload = {
+            "enum": messages.MessageType.DEFAULT,
+            "flag": messages.MessageFlag.EPHEMERAL,
+            "snowflake": snowflakes.Snowflake(12345),
+            "color": colors.Color(0xFF0000),
+            "str": CustomStr("hello"),
+            locales.Locale.EN_US: "en",
+        }
+
+        encoded = data_binding.default_json_dumps(payload)
+        assert data_binding.default_json_loads(encoded) == {
+            "enum": 0,
+            "flag": 64,
+            "snowflake": 12345,
+            "color": 0xFF0000,
+            "str": "hello",
+            "en-US": "en",
+        }
+
+    def test_default_json_dumps_raises_type_error_for_unsupported_type(self):
+        with pytest.raises(TypeError, match="Encoding objects of type object is unsupported"):
+            data_binding.default_json_dumps({"bad": object()})

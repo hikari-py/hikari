@@ -23,10 +23,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import gc
-import sys
 import typing
 import warnings
 import weakref
+import inspect
 
 import mock
 import pytest
@@ -39,7 +39,6 @@ from hikari.events import base_events
 from hikari.events import member_events
 from hikari.events import shard_events
 from hikari.impl import event_manager_base
-from hikari.internal import reflect
 from tests.hikari import hikari_test_helpers
 
 
@@ -156,7 +155,7 @@ class TestEventStream:
         async def quickly_run_task(task):
             try:
                 await asyncio.wait_for(asyncio.shield(task), timeout=0.01)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
         with streamer:
@@ -402,7 +401,7 @@ class TestEventManagerBase:
         assert manager._consumers == {
             "foo": event_manager_base._Consumer(manager.on_foo, 9, True),
             "bar": event_manager_base._Consumer(manager.on_bar, 105, False),
-            "bat": event_manager_base._Consumer(manager.on_bat, 65545, False),
+            "bat": event_manager_base._Consumer(manager.on_bat, 1048585, False),
             "not_decorated": event_manager_base._Consumer(manager.on_not_decorated, -1, True),
         }
 
@@ -430,7 +429,7 @@ class TestEventManagerBase:
         assert manager._consumers == {
             "foo": event_manager_base._Consumer(manager.on_foo, 9, False),
             "bar": event_manager_base._Consumer(manager.on_bar, 105, False),
-            "bat": event_manager_base._Consumer(manager.on_bat, 65545, False),
+            "bat": event_manager_base._Consumer(manager.on_bat, 1048585, False),
             "not_decorated": event_manager_base._Consumer(manager.on_not_decorated, -1, False),
         }
 
@@ -481,13 +480,11 @@ class TestEventManagerBase:
         event_manager._enabled_for_event = mock.Mock(return_value=True)
         mock_payload = {"id": "3123123123"}
         mock_shard = mock.Mock(id=123)
-        event_manager._handle_dispatch = mock.Mock()
         event_manager.dispatch = mock.Mock()
 
         with pytest.raises(LookupError):
             event_manager.consume_raw_event("UNEXISTING_EVENT", mock_shard, mock_payload)
 
-        event_manager._handle_dispatch.assert_not_called()
         event_manager.dispatch.assert_called_once_with(
             event_manager._event_factory.deserialize_shard_payload_event.return_value
         )
@@ -499,20 +496,35 @@ class TestEventManagerBase:
     @pytest.mark.asyncio
     async def test_consume_raw_event_when_found(self, event_manager):
         event_manager._enabled_for_event = mock.Mock(return_value=True)
-        event_manager._handle_dispatch = mock.Mock()
         event_manager.dispatch = mock.Mock()
-        on_existing_event = object()
+        on_existing_event = mock.Mock(is_enabled=True, callback=mock.Mock(__name__="testing"))
         event_manager._consumers = {"existing_event": on_existing_event}
         shard = object()
         payload = {"berp": "baz"}
 
-        with mock.patch("asyncio.create_task") as create_task:
-            event_manager.consume_raw_event("EXISTING_EVENT", shard, payload)
+        event_manager.consume_raw_event("EXISTING_EVENT", shard, payload)
 
-        event_manager._handle_dispatch.assert_called_once_with(on_existing_event, shard, {"berp": "baz"})
-        create_task.assert_called_once_with(
-            event_manager._handle_dispatch(on_existing_event, shard, {"berp": "baz"}), name="dispatch EXISTING_EVENT"
+        on_existing_event.callback.assert_called_once_with(shard, payload)
+        event_manager.dispatch.assert_called_once_with(
+            event_manager._event_factory.deserialize_shard_payload_event.return_value
         )
+        event_manager._event_factory.deserialize_shard_payload_event.assert_called_once_with(
+            shard, payload, name="EXISTING_EVENT"
+        )
+        event_manager._enabled_for_event.assert_called_once_with(shard_events.ShardPayloadEvent)
+
+    @pytest.mark.asyncio
+    async def test_consume_raw_event_skips_consumer_callback_when_not_enabled(self, event_manager):
+        event_manager._enabled_for_event = mock.Mock(return_value=True)
+        event_manager.dispatch = mock.Mock()
+        on_existing_event = mock.Mock(is_enabled=False, callback=mock.Mock(__name__="testing"))
+        event_manager._consumers = {"existing_event": on_existing_event}
+        shard = object()
+        payload = {"berp": "baz"}
+
+        event_manager.consume_raw_event("EXISTING_EVENT", shard, payload)
+
+        on_existing_event.callback.assert_not_called()
         event_manager.dispatch.assert_called_once_with(
             event_manager._event_factory.deserialize_shard_payload_event.return_value
         )
@@ -524,62 +536,28 @@ class TestEventManagerBase:
     @pytest.mark.asyncio
     async def test_consume_raw_event_skips_raw_dispatch_when_not_enabled(self, event_manager):
         event_manager._enabled_for_event = mock.Mock(return_value=False)
-        event_manager._handle_dispatch = mock.Mock()
         event_manager.dispatch = mock.Mock()
-        on_existing_event = object()
+        on_existing_event = mock.Mock(is_enabled=False, callback=mock.Mock(__name__="testing"))
         event_manager._consumers = {"existing_event": on_existing_event}
         shard = object()
         payload = {"berp": "baz"}
 
-        with mock.patch("asyncio.create_task") as create_task:
-            event_manager.consume_raw_event("EXISTING_EVENT", shard, payload)
+        event_manager.consume_raw_event("EXISTING_EVENT", shard, payload)
 
-        event_manager._handle_dispatch.assert_called_once_with(on_existing_event, shard, {"berp": "baz"})
-        create_task.assert_called_once_with(
-            event_manager._handle_dispatch(on_existing_event, shard, {"berp": "baz"}), name="dispatch EXISTING_EVENT"
-        )
         event_manager.dispatch.assert_not_called()
-        event_manager._event_factory.deserialize_shard_payload_event.vassert_not_called()
+        event_manager._event_factory.deserialize_shard_payload_event.assert_not_called()
         event_manager._enabled_for_event.assert_called_once_with(shard_events.ShardPayloadEvent)
 
     @pytest.mark.asyncio
-    async def test_handle_dispatch_invokes_callback(self, event_manager):
-        event_manager._enabled_for_consumer = mock.Mock(return_value=True)
-        consumer = mock.AsyncMock()
-        error_handler = mock.MagicMock()
-        event_loop = asyncio.get_running_loop()
-        event_loop.set_exception_handler(error_handler)
-        shard = object()
-        pl = {"foo": "bar"}
-
-        await event_manager._handle_dispatch(consumer, shard, pl)
-
-        consumer.callback.assert_awaited_once_with(shard, pl)
-        error_handler.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_handle_dispatch_ignores_cancelled_errors(self, event_manager):
-        event_manager._enabled_for_consumer = mock.Mock(return_value=True)
-        consumer = mock.AsyncMock(side_effect=asyncio.CancelledError)
-        error_handler = mock.MagicMock()
-        event_loop = asyncio.get_running_loop()
-        event_loop.set_exception_handler(error_handler)
-        shard = object()
-        pl = {"lorem": "ipsum"}
-
-        await event_manager._handle_dispatch(consumer, shard, pl)
-
-        error_handler.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_handle_dispatch_handles_exceptions(self, event_manager):
+    async def test_consume_raw_event_handles_exceptions(self, event_manager):
         mock_task = mock.Mock()
         # On Python 3.12+ Asyncio uses this to get the task's context if set to call the
         # error handler in. We want to avoid for this test for simplicity.
         mock_task.get_context.return_value = None
-        event_manager._enabled_for_consumer = mock.Mock(return_value=True)
         exc = Exception("aaaa!")
-        consumer = mock.Mock(callback=mock.AsyncMock(side_effect=exc))
+        consumer = mock.Mock(callback=mock.Mock(__name__="testing", side_effect=exc))
+        event_manager._consumers = {"existing_event": consumer}
+
         error_handler = mock.MagicMock()
         event_loop = asyncio.get_running_loop()
         event_loop.set_exception_handler(error_handler)
@@ -587,7 +565,7 @@ class TestEventManagerBase:
         pl = {"i like": "cats"}
 
         with mock.patch.object(asyncio, "current_task", return_value=mock_task):
-            await event_manager._handle_dispatch(consumer, shard, pl)
+            event_manager.consume_raw_event("EXISTING_EVENT", shard, pl)
 
         error_handler.assert_called_once_with(
             event_loop,
@@ -598,20 +576,6 @@ class TestEventManagerBase:
                 "task": mock_task,
             },
         )
-
-    @pytest.mark.asyncio
-    async def test_handle_dispatch_invokes_when_consumer_not_enabled(self, event_manager):
-        consumer = mock.Mock(callback=mock.AsyncMock(__name__="ok"), is_enabled=False)
-        error_handler = mock.MagicMock()
-        event_loop = asyncio.get_running_loop()
-        event_loop.set_exception_handler(error_handler)
-        shard = object()
-        pl = {"foo": "bar"}
-
-        await event_manager._handle_dispatch(consumer, shard, pl)
-
-        consumer.callback.assert_not_called()
-        error_handler.assert_not_called()
 
     def test_subscribe_when_class_call(self, event_manager):
         class Foo:
@@ -818,32 +782,20 @@ class TestEventManagerBase:
             async def test(event): ...
 
     def test_listen_when_param_provided_in_decorator(self, event_manager):
-        stack = contextlib.ExitStack()
-
-        subscribe = stack.enter_context(mock.patch.object(event_manager_base.EventManagerBase, "subscribe"))
-        resolve_signature = stack.enter_context(mock.patch.object(reflect, "resolve_signature"))
-
-        with stack:
+        with mock.patch.object(event_manager_base.EventManagerBase, "subscribe") as subscribe:
 
             @event_manager.listen(member_events.MemberCreateEvent)
             async def test(event): ...
 
-        resolve_signature.assert_not_called()
         subscribe.assert_called_once_with(member_events.MemberCreateEvent, test, _nested=1)
 
     def test_listen_when_multiple_params_provided_in_decorator(self, event_manager):
-        stack = contextlib.ExitStack()
-
-        subscribe = stack.enter_context(mock.patch.object(event_manager_base.EventManagerBase, "subscribe"))
-        resolve_signature = stack.enter_context(mock.patch.object(reflect, "resolve_signature"))
-
-        with stack:
+        with mock.patch.object(event_manager_base.EventManagerBase, "subscribe") as subscribe:
 
             @event_manager.listen(member_events.MemberCreateEvent, member_events.MemberDeleteEvent)
             async def test(event): ...
 
         assert subscribe.call_count == 2
-        resolve_signature.assert_not_called()
         subscribe.assert_has_calls(
             [
                 mock.call(member_events.MemberCreateEvent, test, _nested=1),
@@ -873,7 +825,6 @@ class TestEventManagerBase:
             ]
         )
 
-    @pytest.mark.skipif(sys.version_info < (3, 10), reason="Bitwise union only available on 3.10+")
     def test_listen_when_multiple_params_provided_as_bitwise_union_in_typehint(self, event_manager):
         with mock.patch.object(event_manager_base.EventManagerBase, "subscribe") as subscribe:
 
@@ -893,3 +844,21 @@ class TestEventManagerBase:
 
             @event_manager.listen()
             async def test(event: list[member_events.MemberUpdateEvent]): ...
+
+    @pytest.mark.asyncio
+    async def test_wait_for(self, event_manager):
+        event = shard_events.ShardConnectedEvent(app=mock.Mock(), shard=mock.Mock())
+        waiter = asyncio.create_task(event_manager.wait_for(shard_events.ShardConnectedEvent, timeout=10))
+        await asyncio.sleep(0)
+
+        event_manager.dispatch(event)
+
+        assert await waiter is event
+        assert shard_events.ShardConnectedEvent not in event_manager._waiters
+
+    @pytest.mark.asyncio
+    async def test_wait_for_when_timed_out(self, event_manager):
+        with pytest.raises(TimeoutError):
+            await event_manager.wait_for(shard_events.ShardConnectedEvent, timeout=0.01)
+
+        assert shard_events.ShardConnectedEvent not in event_manager._waiters

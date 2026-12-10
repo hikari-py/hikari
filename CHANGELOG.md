@@ -1,3 +1,234 @@
+## 2.7.0 (2026-10-25)
+
+### Breaking Changes
+
+- The `before`, `user` and `action_type` parameters of `AuditLogIterator.__init__` are now keyword-only and optional ([#2793](https://github.com/hikari-py/hikari/issues/2793))
+- Drop Python 3.10 support ([#2839](https://github.com/hikari-py/hikari/issues/2839))
+
+### Features
+
+- Add support for the missing group DM features: `RESTClient.create_group_dm_channel`, `RESTClient.add_recipient_to_group_dm`, `RESTClient.remove_recipient_from_group_dm`, the `icon` parameter in `RESTClient.edit_channel` and the `GroupDMChannel.is_managed` field ([#2773](https://github.com/hikari-py/hikari/issues/2773))
+- Add support for voice channel statuses: `RESTClient.set_voice_channel_status`, the `VoiceChannelStatusUpdateEvent` event, the `Permissions.SET_VOICE_CHANNEL_STATUS` permission and the `VOICE_CHANNEL_STATUS_CREATE`/`VOICE_CHANNEL_STATUS_DELETE` audit log events with their entry info models ([#2774](https://github.com/hikari-py/hikari/issues/2774))
+- Add support for searching guild messages: `RESTClient.search_messages` with all of the documented filters, the `MessageSearchResult` model, its accompanying enums and the `SearchNotIndexedError` error raised while the guild's search index is not yet available ([#2778](https://github.com/hikari-py/hikari/issues/2778))
+- Add the missing `role_ids` parameter to `RESTClient.create_invite`, allowing roles to be given to the users that accept the invite ([#2792](https://github.com/hikari-py/hikari/issues/2792))
+- Add the missing `after` parameter to `RESTClient.fetch_audit_log`, allowing the audit log to be iterated in ascending order ([#2793](https://github.com/hikari-py/hikari/issues/2793))
+- Add support for scheduled event recurrence rules:
+  - Add `ScheduledEvent.recurrence_rule`, along with the new `ScheduledEventRecurrenceRule` and `ScheduledEventRecurrenceNWeekday` models and the `ScheduledEventRecurrenceFrequency`, `ScheduledEventRecurrenceWeekday` and `ScheduledEventRecurrenceMonth` enums
+  - Add the missing `recurrence_rule` parameter to `RESTClient.create_stage_event`, `RESTClient.create_voice_event`, `RESTClient.create_external_event` and `RESTClient.edit_scheduled_event` ([#2794](https://github.com/hikari-py/hikari/issues/2794))
+- Add Python 3.15 support ([#2839](https://github.com/hikari-py/hikari/issues/2839))
+- The `length` and `byteorder` arguments of `Color.to_bytes` are now optional and default to `3` and `"big"` ([#2839](https://github.com/hikari-py/hikari/issues/2839))
+
+### Optimizations
+
+- Speed up the internal enum/flag implementation:
+  - `Flag.split` (and iteration) now walks the set bits of the value instead of scanning every defined member
+  - `len(flag)` now counts bits without building a list, which also makes `list(flag)` stop exploding the value twice
+  - The set-predicate methods (`all`, `any`, `none`, `is_subset`, `is_superset`, `is_disjoint`, `difference` and `in`) no longer allocate intermediate flag instances.
+  - `bool(flag)` now uses the C-level `int.__bool__`
+  - `EnumType["NAME"]` now hits the member map directly instead of going through `getattr` ([#2789](https://github.com/hikari-py/hikari/issues/2789))
+
+### Bugfixes
+
+- Make the `TextSelectMenuBuilder` parent type parameter covariant, fixing spurious typing errors when a builder parameterized with a concrete action row type is used where one parameterized with its abstract counterpart is expected ([#2796](https://github.com/hikari-py/hikari/issues/2796))
+- Guild records that only hold stickers or threads are no longer dropped from the cache when another component of the guild is cleared, and `delete_sticker` removes the record once the guild's last sticker is gone ([#2835](https://github.com/hikari-py/hikari/issues/2835))
+- Export `PollVoteCreateEvent` and `PollVoteDeleteEvent` from `hikari.events` ([#2835](https://github.com/hikari-py/hikari/issues/2835))
+- `GUILD_STICKERS_UPDATE` is now processed when only the sticker cache component is enabled ([#2835](https://github.com/hikari-py/hikari/issues/2835))
+
+---
+## 2.6.0 (2026-08-19)
+
+### Breaking Changes
+
+- `Invite.channel_id` is now typed as nullable, fixing the deserialization of friend invites raising `KeyError` ([#2768](https://github.com/hikari-py/hikari/issues/2768))
+- The `guild` parameter of `RESTClient.fetch_members` is now positional-only ([#2775](https://github.com/hikari-py/hikari/issues/2775))
+
+### Features
+
+- Add fetch role member count endpoint ([#2585](https://github.com/hikari-py/hikari/issues/2585))
+- Automatically add components V2 flag for interaction server responses ([#2641](https://github.com/hikari-py/hikari/issues/2641))
+- Add support for the `RATE_LIMITED` gateway event: the shard now logs a warning when an operation gets rate limited and the new `ShardRateLimitedEvent` and `RequestGuildMembersRateLimitedEvent` events are dispatched so applications can react to it ([#2644](https://github.com/hikari-py/hikari/issues/2644))
+- Add `BYPASS_SLOWMODE` Permission Flag ([#2666](https://github.com/hikari-py/hikari/issues/2666))
+- Add `attachment_size_limit` parameter to `PartialInteraction` object ([#2729](https://github.com/hikari-py/hikari/issues/2729))
+- Re-add `nonce` argument to `create_message` calls, which allows to deduplicate messages in the past few minutes ([#2734](https://github.com/hikari-py/hikari/issues/2734))
+- Add super (burst) reaction support to the `Reaction` object, the reaction add/delete events and `fetch_reactions_for_emoji` ([#2737](https://github.com/hikari-py/hikari/issues/2737))
+- Add `RESTClient.edit_application` to edit the current application, along with new `ApplicationEventWebhookStatus` and `ApplicationEventWebhookType` enums and `event_webhooks_url`, `event_webhooks_status` and `event_webhooks_types` fields on `Application` ([#2738](https://github.com/hikari-py/hikari/issues/2738))
+- Add the missing `discovery_splash`, `system_channel_flags`, `safety_alerts_channel`, `description` and `premium_progress_bar_enabled` parameters to `RESTClient.edit_guild` ([#2739](https://github.com/hikari-py/hikari/issues/2739))
+- Add `RESTClient.bulk_ban_users` to ban up to 200 users from a guild at once, along with a new `BulkBanResponse` object ([#2740](https://github.com/hikari-py/hikari/issues/2740))
+- Add `RESTClient.fetch_sticker_pack` for fetching a single sticker pack ([#2747](https://github.com/hikari-py/hikari/issues/2747))
+- Add `VoiceChannelStartTimeUpdateEvent`, fired when a voice session starts or ends in a voice channel ([#2748](https://github.com/hikari-py/hikari/issues/2748))
+- Add support for role colors: the `ColorGradient` model, the `Role.colors` field, support for passing a `ColorGradient` as the `color` in `RESTClient.create_role` and `RESTClient.edit_role`, and the `ENHANCED_ROLE_COLORS` guild feature ([#2749](https://github.com/hikari-py/hikari/issues/2749))
+- Add `RESTClient.fetch_entitlement` and `RESTClient.consume_entitlement`, the `Entitlement.is_consumed` field, the missing `skus` and `exclude_deleted` parameters to `RESTClient.fetch_entitlements`, and the missing one-time purchase `EntitlementType` and `SKUType` values ([#2750](https://github.com/hikari-py/hikari/issues/2750))
+- Add support for requesting ephemeral channel info over the gateway: `GatewayShard.request_channel_info` (also available on `GatewayBot`) and the `ChannelInfoEvent` dispatched in response ([#2752](https://github.com/hikari-py/hikari/issues/2752))
+- Add `RESTClient.fetch_activity_instance` for fetching a live application activity instance, along with the new `ActivityInstance`, `ActivityLocation` and `ActivityLocationKind` models ([#2766](https://github.com/hikari-py/hikari/issues/2766))
+- True-up the invites module:
+  - Add `Invite.type`, along with the new `InviteType` enum
+  - Add `Invite.flags`, along with the new `InviteFlags` enum
+  - Add `Invite.roles`, along with the new `InviteRole` model, and `Invite.role_ids`
+  - Add `Invite.guild_scheduled_event`
+  - Add the missing `scheduled_event` parameter to `RESTClient.fetch_invite` ([#2768](https://github.com/hikari-py/hikari/issues/2768))
+- Add the `application_id` field to guild channels, which Discord now documents on the channel object for future guild channel use cases ([#2771](https://github.com/hikari-py/hikari/issues/2771))
+- Add the `start_at` parameter to `RESTClient.fetch_members`, allowing the member iteration to start at a given user, snowflake or point in time ([#2775](https://github.com/hikari-py/hikari/issues/2775))
+- Add support for gateway capabilities and Discord's upcoming private channel obfuscation:
+  - New `GatewayCapabilities` bitfield, declarable through the `capabilities` argument of `GatewayBot` and `GatewayShardImpl`, including the temporary `GatewayCapabilities.CHANNEL_OBFUSCATION` testing opt-in
+  - New `ChannelFlag.CHANNEL_OBFUSCATED` flag for detecting obfuscated channels
+  - `PermissibleGuildChannel.flags` is now available on every guild channel type instead of only forum and media channels ([#2785](https://github.com/hikari-py/hikari/issues/2785))
+
+### Bugfixes
+
+- Properly close http connections when making a request to REST ([#2392](https://github.com/hikari-py/hikari/issues/2392))
+- Use correct route when using `fetch_poll_voters` ([#2594](https://github.com/hikari-py/hikari/issues/2594))
+- Do not fetch WebResource attachments if they're part of components/embeds ([#2687](https://github.com/hikari-py/hikari/issues/2687))
+- Default to unsigned in `Color.to_bytes`, fixing an `OverflowError` when converting colors with a red channel of `0x80` or higher to their natural three bytes ([#2764](https://github.com/hikari-py/hikari/issues/2764))
+
+### Documentation Improvements
+
+- Fix typos in component builder docstrings ([#2618](https://github.com/hikari-py/hikari/issues/2618))
+
+---
+## 2.5.0 (2025-10-31)
+
+### Breaking Changes
+
+- Drop Python 3.9 support ([#2576](https://github.com/hikari-py/hikari/issues/2576))
+- Remove several previously deprecated functionality:
+    - `ext` parameter in `make_x_url()` methods in favour of `file_format`
+    - `x_url` properties in favour of `make_x_url()` methods ([#2591](https://github.com/hikari-py/hikari/issues/2591))
+
+### Features
+
+- Add preliminary support for Python 3.14 ([#2220](https://github.com/hikari-py/hikari/issues/2220))
+- Add various new compression support:
+    - ZSTD transport compression support (needs hikari to be installed with either `[speedups]` or `[zstd]`)
+    - ZLIB payload compression support ([#2545](https://github.com/hikari-py/hikari/issues/2545))
+- Add new edit own member arguments. ([#2551](https://github.com/hikari-py/hikari/issues/2551))
+- Slightly optimize buckets ratelimiting logic ([#2556](https://github.com/hikari-py/hikari/issues/2556))
+- Add pagination support for `fetch_thread_members` ([#2564](https://github.com/hikari-py/hikari/issues/2564))
+- Add `token_id` field to `hikari.GatewayBot` ([#2572](https://github.com/hikari-py/hikari/issues/2572))
+- Add LATAM Spanish locale ([#2577](https://github.com/hikari-py/hikari/issues/2577))
+
+---
+## 2.4.1 (2025-09-08)
+
+### Bugfixes
+
+- Properly release initial bucket lock. ([#2529](https://github.com/hikari-py/hikari/issues/2529))
+
+---
+## 2.4.0 (2025-09-08)
+
+### Breaking Changes
+
+- Remove `PREMIUM_REQUIRED` response support
+    - Use `PREMIUM` button components instead ([#2454](https://github.com/hikari-py/hikari/issues/2454))
+
+### Features
+
+- Add `parent_id` and `lock_permissions` to `rest.reposition_channels` ([#2238](https://github.com/hikari-py/hikari/issues/2238))
+- Add support for fetching and editing guild onboarding (`rest.fetch_guild_onboarding`, `rest.edit_guild_onboarding`) ([#2337](https://github.com/hikari-py/hikari/issues/2337))
+- Add `PREMIUM` button support ([#2454](https://github.com/hikari-py/hikari/issues/2454))
+- Add `primary_guild` user feature. ([#2469](https://github.com/hikari-py/hikari/issues/2469))
+- Add `InteractionCallbackResponse` object that gets returned in the initial response to an interaction ([#2479](https://github.com/hikari-py/hikari/issues/2479))
+- Add `PIN_MESSAGES` permission. ([#2498](https://github.com/hikari-py/hikari/issues/2498))
+- Add iterator pins feature. ([#2501](https://github.com/hikari-py/hikari/issues/2501))
+- Add `code_verifier` field to `authorize_access_token` for PKCE use-cases ([#2510](https://github.com/hikari-py/hikari/issues/2510))
+- Further improve ratelimiting to track in-flight requests ([#2515](https://github.com/hikari-py/hikari/issues/2515))
+
+### Bugfixes
+
+- Always send `allowed_mentions` when editing a message to match functionality that documentation mentions ([#2447](https://github.com/hikari-py/hikari/issues/2447))
+- Improve ratelimit handling when starting bot in the middle of a ratelimit window ([#2452](https://github.com/hikari-py/hikari/issues/2452))
+- Fix `OAuth2AuthorizationToken.refresh_token` typehint being `int` instead of `str` ([#2493](https://github.com/hikari-py/hikari/issues/2493))
+- Properly handle ratelimit buckets with fixed periods ([#2506](https://github.com/hikari-py/hikari/issues/2506))
+- `fetch_guild_invites` will now return a sequence of invites (no metadata) if you only have the `VIEW_AUDIT_LOG` permission ([#2509](https://github.com/hikari-py/hikari/issues/2509))
+
+### Documentation Improvements
+
+- Improve documentation for `GuildReactionDeleteEmojiEvent` and `DMReactionDeleteEmojiEvent` ([#2450](https://github.com/hikari-py/hikari/issues/2450))
+
+---
+## 2.3.5 (2025-06-25)
+
+### Bugfixes
+
+- Fix enum `__getitem__` not properly returning items with a falsy value ([#2434](https://github.com/hikari-py/hikari/issues/2434))
+- Fix deserializing message snapshots ([#2435](https://github.com/hikari-py/hikari/issues/2435))
+
+---
+## 2.3.4 (2025-06-24)
+
+### Features
+
+- Add `THREAD_CREATED`, `THREAD_STARTER_MESSAGE`, `INTERACTION_PREMIUM_UPSELL`, `STAGE_START`, `STAGE_END`, `STAGE_SPEAKER`, `STAGE_TOPIC`, `GUILD_APPLICATION_PREMIUM_SUBSCRIPTION`, and `PURCHASE_NOTIFICATION` to `MessageType` enum. ([#2382](https://github.com/hikari-py/hikari/issues/2382))
+- Add `SOUNDBOARD_SOUND_CREATE`, `SOUNDBOARD_SOUND_UPDATE`, and `SOUNDBOARD_SOUND_CREATE` to `AuditLogEventType` enum. ([#2384](https://github.com/hikari-py/hikari/issues/2384))
+- Re-export `hikari.impl.event_factory` as part of `hikari.impl` ([#2388](https://github.com/hikari-py/hikari/issues/2388))
+- Add naming to dispatch tasks to allow to identify them in the event loop ([#2394](https://github.com/hikari-py/hikari/issues/2394))
+- Allow setting HTTP concurrent connection limit through `HTTPSettings.connection_limit` ([#2395](https://github.com/hikari-py/hikari/issues/2395))
+- Add `HAS_THREAD` member to `MessageFlag`. ([#2398](https://github.com/hikari-py/hikari/issues/2398))
+- Add message forwarding support. ([#2399](https://github.com/hikari-py/hikari/issues/2399))
+- Add support for guild media channels. ([#2409](https://github.com/hikari-py/hikari/issues/2409))
+- Add reason to error log when hitting a subratelimit, if available ([#2416](https://github.com/hikari-py/hikari/issues/2416))
+
+### Optimizations
+
+- Optimize request flow ([#2393](https://github.com/hikari-py/hikari/issues/2393))
+- Sligly optimize memory usage when dispatching tasks ([#2394](https://github.com/hikari-py/hikari/issues/2394))
+- Switch ratelimiting logic to a sliding window implementation to better match Discord's side. This will allow maximum throughput that Discord would allow ([#2427](https://github.com/hikari-py/hikari/issues/2427))
+
+### Bugfixes
+
+- Fix typing inconsistency for `PartialInteraction.locale` ([#2401](https://github.com/hikari-py/hikari/issues/2401))
+
+### Documentation Improvements
+
+- Add items with missing docstrings (mainly enum values) ([#2381](https://github.com/hikari-py/hikari/issues/2381))
+- Document members of `ShardCloseCode` and `AuditLogEventType` enums. ([#2383](https://github.com/hikari-py/hikari/issues/2383))
+
+---
+## 2.3.4.dev1 (2025-06-24)
+
+### Features
+
+- Add `THREAD_CREATED`, `THREAD_STARTER_MESSAGE`, `INTERACTION_PREMIUM_UPSELL`, `STAGE_START`, `STAGE_END`, `STAGE_SPEAKER`, `STAGE_TOPIC`, `GUILD_APPLICATION_PREMIUM_SUBSCRIPTION`, and `PURCHASE_NOTIFICATION` to `MessageType` enum. ([#2382](https://github.com/hikari-py/hikari/issues/2382))
+- Add `SOUNDBOARD_SOUND_CREATE`, `SOUNDBOARD_SOUND_UPDATE`, and `SOUNDBOARD_SOUND_CREATE` to `AuditLogEventType` enum. ([#2384](https://github.com/hikari-py/hikari/issues/2384))
+- Re-export `hikari.impl.event_factory` as part of `hikari.impl` ([#2388](https://github.com/hikari-py/hikari/issues/2388))
+- Add naming to dispatch tasks to allow to identify them in the event loop ([#2394](https://github.com/hikari-py/hikari/issues/2394))
+- Allow setting HTTP concurrent connection limit through `HTTPSettings.connection_limit` ([#2395](https://github.com/hikari-py/hikari/issues/2395))
+- Add `HAS_THREAD` member to `MessageFlag`. ([#2398](https://github.com/hikari-py/hikari/issues/2398))
+- Add message forwarding support. ([#2399](https://github.com/hikari-py/hikari/issues/2399))
+- Add support for guild media channels. ([#2409](https://github.com/hikari-py/hikari/issues/2409))
+- Add reason to error log when hitting a subratelimit, if available ([#2416](https://github.com/hikari-py/hikari/issues/2416))
+
+### Optimizations
+
+- Optimize request flow ([#2393](https://github.com/hikari-py/hikari/issues/2393))
+- Sligly optimize memory usage when dispatching tasks ([#2394](https://github.com/hikari-py/hikari/issues/2394))
+- Switch ratelimiting logic to a sliding window implementation to better match Discord's side. This will allow maximum throughput that Discord would allow ([#2427](https://github.com/hikari-py/hikari/issues/2427))
+
+### Bugfixes
+
+- Fix typing inconsistency for `PartialInteraction.locale` ([#2401](https://github.com/hikari-py/hikari/issues/2401))
+
+### Documentation Improvements
+
+- Add items with missing docstrings (mainly enum values) ([#2381](https://github.com/hikari-py/hikari/issues/2381))
+- Document members of `ShardCloseCode` and `AuditLogEventType` enums. ([#2383](https://github.com/hikari-py/hikari/issues/2383))
+
+---
+## 2.3.3 (2025-05-18)
+
+### Features
+
+- Add `startup_window_delay` argument to `.run` and `.start` to customize the time in between startup windows for shards ([#2369](https://github.com/hikari-py/hikari/issues/2369))
+
+### Optimizations
+
+- Greatly optimize event managers memory management by avoiding unnecessary tasks creations and reducing lifetime of objects ([#2368](https://github.com/hikari-py/hikari/issues/2368))
+
+### Bugfixes
+
+- Fix error when attempting to stringify http request with a non-ascii character ([#2365](https://github.com/hikari-py/hikari/issues/2365))
+
+---
 ## 2.3.2 (2025-05-09)
 
 ### Deprecation

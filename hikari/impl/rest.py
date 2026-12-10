@@ -66,7 +66,7 @@ from hikari import stage_instances
 from hikari import traits
 from hikari import undefined
 from hikari import urls
-from hikari import users
+from hikari import users as users_
 from hikari.api import rest as rest_api
 from hikari.api import special_endpoints
 from hikari.impl import buckets as buckets_impl
@@ -75,7 +75,6 @@ from hikari.impl import entity_factory as entity_factory_impl
 from hikari.impl import rate_limits
 from hikari.impl import special_endpoints as special_endpoints_impl
 from hikari.interactions import base_interactions
-from hikari.internal import aio
 from hikari.internal import data_binding
 from hikari.internal import mentions
 from hikari.internal import net
@@ -87,8 +86,7 @@ from hikari.internal import ux
 if typing.TYPE_CHECKING:
     import concurrent.futures
     import types
-
-    from typing_extensions import Self
+    from typing import Self
 
     from hikari import audit_logs
     from hikari import auto_mod
@@ -115,21 +113,13 @@ _X_AUDIT_LOG_REASON_HEADER: typing.Final[str] = sys.intern("X-Audit-Log-Reason")
 _X_RATELIMIT_BUCKET_HEADER: typing.Final[str] = sys.intern("X-RateLimit-Bucket")
 _X_RATELIMIT_LIMIT_HEADER: typing.Final[str] = sys.intern("X-RateLimit-Limit")
 _X_RATELIMIT_REMAINING_HEADER: typing.Final[str] = sys.intern("X-RateLimit-Remaining")
+_X_RATELIMIT_RESET_HEADER: typing.Final[str] = sys.intern("X-RateLimit-Reset")
 _X_RATELIMIT_RESET_AFTER_HEADER: typing.Final[str] = sys.intern("X-RateLimit-Reset-After")
 _X_RATELIMIT_SCOPE_HEADER: typing.Final[str] = sys.intern("X-RateLimit-Scope")
 _RETRY_ERROR_CODES: typing.Final[frozenset[int]] = frozenset((500, 502, 503, 504))
 _MAX_BACKOFF_DURATION: typing.Final[int] = 16
-_V2_COMPONENT_TYPES: typing.Final[frozenset[components_.ComponentType]] = frozenset(
-    (
-        components_.ComponentType.SECTION,
-        components_.ComponentType.TEXT_DISPLAY,
-        components_.ComponentType.THUMBNAIL,
-        components_.ComponentType.MEDIA_GALLERY,
-        components_.ComponentType.FILE,
-        components_.ComponentType.SEPARATOR,
-        components_.ComponentType.CONTAINER,
-    )
-)
+# JSON error code returned with a 202 when the search index is not yet available.
+_SEARCH_NOT_INDEXED_ERROR_CODE: typing.Final[int] = 110000
 
 
 class ClientCredentialsStrategy(rest_api.TokenStrategy):
@@ -181,7 +171,7 @@ class ClientCredentialsStrategy(rest_api.TokenStrategy):
 
     @property
     def _is_expired(self) -> bool:
-        return time.monotonic() >= self._expire_at
+        return time.time() >= self._expire_at
 
     @property
     def scopes(self) -> typing.Sequence[applications.OAuth2Scope | str]:
@@ -219,7 +209,7 @@ class ClientCredentialsStrategy(rest_api.TokenStrategy):
                 raise
 
             # Expires in is lowered a bit in-order to lower the chance of a dead token being used.
-            self._expire_at = time.monotonic() + math.floor(response.expires_in.total_seconds() * 0.99)
+            self._expire_at = time.time() + math.floor(response.expires_in.total_seconds() * 0.99)
             self._token = f"{response.token_type} {response.access_token}"
             return self._token
 
@@ -470,9 +460,17 @@ def _stringify_http_message(headers: data_binding.Headers, body: bytes | None) -
 
     if body:
         string += "\n\n    "
-        string += body.decode("ascii")
+        string += body.decode()
 
     return string
+
+
+def _serialize_color_gradient(gradient: colors.ColorGradient, /) -> data_binding.JSONObject:
+    return {
+        "primary_color": int(gradient.primary_color),
+        "secondary_color": int(gradient.secondary_color) if gradient.secondary_color is not None else None,
+        "tertiary_color": int(gradient.tertiary_color) if gradient.tertiary_color is not None else None,
+    }
 
 
 def _transform_emoji_to_url_format(
@@ -489,6 +487,53 @@ def _transform_emoji_to_url_format(
         return f"{emoji}:{snowflakes.Snowflake(emoji_id)}"
 
     return emoji
+
+
+@typing.overload
+def _to_searchable_snowflake_str(value: undefined.UndefinedType, /) -> undefined.UndefinedType: ...
+
+
+@typing.overload
+def _to_searchable_snowflake_str(value: snowflakes.SearchableSnowflakeishOr[snowflakes.Unique], /) -> str: ...
+
+
+def _to_searchable_snowflake_str(
+    value: undefined.UndefinedOr[snowflakes.SearchableSnowflakeishOr[snowflakes.Unique]], /
+) -> undefined.UndefinedOr[str]:
+    if value is undefined.UNDEFINED:
+        return undefined.UNDEFINED
+
+    if isinstance(value, datetime.datetime):
+        return str(snowflakes.Snowflake.from_datetime(value))
+
+    return str(int(value))
+
+
+def _serialize_recurrence_rule(rule: scheduled_events.ScheduledEventRecurrenceRule, /) -> data_binding.JSONObject:
+    # count, end and by_year_day are deliberately not serialized as the API
+    # doesn't allow them to be set externally.
+    payload = data_binding.JSONObjectBuilder()
+    payload.put("start", rule.start, conversion=datetime.datetime.isoformat)
+    payload.put("frequency", int(rule.frequency))
+    payload.put("interval", rule.interval)
+    payload.put_array("by_weekday", rule.by_weekday, conversion=int)
+    payload.put_array(
+        "by_n_weekday", rule.by_n_weekday, conversion=lambda n_weekday: {"n": n_weekday.n, "day": int(n_weekday.day)}
+    )
+    payload.put_array("by_month", rule.by_month, conversion=int)
+    payload.put_array("by_month_day", rule.by_month_day)
+    return payload
+
+
+def _build_prompts(
+    prompts: typing.Sequence[special_endpoints.GuildOnboardingPromptBuilder],
+) -> list[typing.MutableMapping[str, typing.Any]]:
+    prompt_bodys: list[typing.MutableMapping[str, typing.Any]] = []
+    for index, prompt in enumerate(prompts):
+        if prompt.id is undefined.UNDEFINED:
+            prompt.set_id(index)
+        prompt_bodys.append(prompt.build())
+    return prompt_bodys
 
 
 class RESTClientImpl(rest_api.RESTClient):
@@ -564,7 +609,7 @@ class RESTClientImpl(rest_api.RESTClient):
         max_rate_limit: float = 300.0,
         max_retries: int = 3,
         proxy_settings: config_impl.ProxySettings,
-        token: str | None | rest_api.TokenStrategy,
+        token: str | rest_api.TokenStrategy | None,
         token_type: applications.TokenType | str | None,
         rest_url: str | None,
     ) -> None:
@@ -719,8 +764,9 @@ class RESTClientImpl(rest_api.RESTClient):
         ) -> None:
             return None
 
+    # We rather keep everything we can here inline.
     @typing.final
-    async def _request(
+    async def _request(  # noqa: C901, PLR0912, PLR0915
         self,
         compiled_route: routes.CompiledRoute,
         *,
@@ -729,44 +775,12 @@ class RESTClientImpl(rest_api.RESTClient):
         json: data_binding.JSONObjectBuilder | data_binding.JSONArray | None = None,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         auth: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
-    ) -> None | data_binding.JSONObject | data_binding.JSONArray:
+    ) -> data_binding.JSONObject | data_binding.JSONArray | None:
+        # Make a ratelimit-protected HTTP request to a JSON endpoint and expect some form
+        # of JSON response.
         if not self._close_event:
             msg = "Cannot use an inactive REST client"
             raise errors.ComponentStateConflictError(msg)
-
-        request_task = asyncio.create_task(
-            self._perform_request(
-                compiled_route=compiled_route,
-                query=query,
-                form_builder=form_builder,
-                json=json,
-                reason=reason,
-                auth=auth,
-            )
-        )
-
-        await aio.first_completed(request_task, self._close_event.wait())
-
-        if not request_task.cancelled():
-            return request_task.result()
-
-        msg = "The REST client was closed mid-request"
-        raise errors.ComponentStateConflictError(msg)
-
-    # We rather keep everything we can here inline.
-    @typing.final
-    async def _perform_request(  # noqa: C901, PLR0912, PLR0915
-        self,
-        compiled_route: routes.CompiledRoute,
-        *,
-        query: data_binding.StringMapBuilder | None = None,
-        form_builder: data_binding.URLEncodedFormBuilder | None = None,
-        json: data_binding.JSONObject | data_binding.JSONArray | None = None,
-        reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
-        auth: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
-    ) -> None | data_binding.JSONObject | data_binding.JSONArray:
-        # Make a ratelimit-protected HTTP request to a JSON endpoint and expect some form
-        # of JSON response.
 
         assert self._client_session is not None  # This will never be None here
 
@@ -787,7 +801,7 @@ class RESTClientImpl(rest_api.RESTClient):
         if auth:
             headers[_AUTHORIZATION_HEADER] = auth
 
-        data: None | aiohttp.BytesPayload | aiohttp.FormData = None
+        data: aiohttp.BytesPayload | aiohttp.FormData | None = None
         if json is not None:
             if form_builder:
                 msg = "Can only provide one of 'json' or 'form_builder', not both"
@@ -797,7 +811,8 @@ class RESTClientImpl(rest_api.RESTClient):
 
         url = compiled_route.create_url(self._rest_url)
 
-        stack = contextlib.AsyncExitStack()
+        request_stack = contextlib.AsyncExitStack()
+        response_stack = contextlib.AsyncExitStack()
         # This is initiated the first time we time out or hit a 5xx error to
         # save a little memory when nothing goes wrong
         backoff: rate_limits.ExponentialBackOff | None = None
@@ -805,122 +820,128 @@ class RESTClientImpl(rest_api.RESTClient):
         trace_logging_enabled = _LOGGER.isEnabledFor(ux.TRACE)
 
         while True:
-            try:
-                if form_builder:
-                    data = await form_builder.build(stack, executor=self._executor)
+            async with response_stack:
+                try:
+                    if form_builder:
+                        data = await form_builder.build(request_stack, executor=self._executor)
 
-                if compiled_route.route.has_ratelimits:
-                    await stack.enter_async_context(self._bucket_manager.acquire_bucket(compiled_route, auth))
+                    if compiled_route.route.has_ratelimits:
+                        await request_stack.enter_async_context(
+                            self._bucket_manager.acquire_bucket(compiled_route, auth)
+                        )
 
-                if trace_logging_enabled:
-                    uuid = time.uuid()
-                    _LOGGER.log(
-                        ux.TRACE,
-                        "%s %s %s\n%s",
-                        uuid,
-                        compiled_route.method,
-                        url,
-                        _stringify_http_message(headers, data_binding.default_json_dumps(json)) if json else None,
+                    if trace_logging_enabled:
+                        uuid = time.uuid()
+                        _LOGGER.log(
+                            ux.TRACE,
+                            "%s %s %s\n%s",
+                            uuid,
+                            compiled_route.method,
+                            url,
+                            _stringify_http_message(headers, data_binding.default_json_dumps(json)) if json else None,
+                        )
+                        start = time.time()
+
+                    # Make the request.
+                    response = await response_stack.enter_async_context(
+                        self._client_session.request(
+                            compiled_route.method,
+                            url,
+                            headers=headers,
+                            params=query,
+                            data=data,
+                            allow_redirects=self._http_settings.max_redirects is not None,
+                            # Ignored by aiohttp when redirects are disabled, but it must be an int
+                            max_redirects=self._http_settings.max_redirects or 0,
+                            proxy=self._proxy_settings.url,
+                            proxy_headers=self._proxy_settings.all_headers,
+                        )
                     )
-                    start = time.monotonic()
 
-                # Make the request.
-                response = await self._client_session.request(
-                    compiled_route.method,
-                    url,
-                    headers=headers,
-                    params=query,
-                    data=data,
-                    allow_redirects=self._http_settings.max_redirects is not None,
-                    max_redirects=self._http_settings.max_redirects,
-                    proxy=self._proxy_settings.url,
-                    proxy_headers=self._proxy_settings.all_headers,
-                )
+                    if trace_logging_enabled:
+                        time_taken = (time.time() - start) * 1_000  # pyright: ignore[reportUnboundVariable]
+                        _LOGGER.log(
+                            ux.TRACE,
+                            "%s %s %s in %sms\n%s",
+                            uuid,  # pyright: ignore[reportUnboundVariable]
+                            response.status,
+                            response.reason,
+                            time_taken,
+                            _stringify_http_message(response.headers, await response.read()),
+                        )
 
-                if trace_logging_enabled:
-                    time_taken = (time.monotonic() - start) * 1_000  # pyright: ignore[reportUnboundVariable]
-                    _LOGGER.log(
-                        ux.TRACE,
-                        "%s %s %s in %sms\n%s",
-                        uuid,  # pyright: ignore[reportUnboundVariable]
+                    # Ensure we are not rate limited, and update rate limiting headers where appropriate.
+                    time_before_retry = await self._parse_ratelimits(compiled_route, auth, response)
+
+                except (TimeoutError, aiohttp.ClientConnectionError) as ex:
+                    if retry_count >= self._max_retries:
+                        raise errors.HTTPError(message=str(ex)) from ex
+
+                    if backoff is None:
+                        backoff = rate_limits.ExponentialBackOff(maximum=_MAX_BACKOFF_DURATION)
+
+                    sleep_time = next(backoff)
+                    _LOGGER.warning(
+                        "Connection error (%s), backing off for %.2fs and retrying. Retries remaining: %s",
+                        type(ex).__name__,
+                        sleep_time,
+                        self._max_retries - retry_count,
+                    )
+                    retry_count += 1
+
+                    await asyncio.sleep(sleep_time)
+                    continue
+
+                finally:
+                    await request_stack.aclose()
+
+                if time_before_retry is not None:
+                    await asyncio.sleep(time_before_retry)
+                    continue
+
+                # Don't bother processing any further if we got NO CONTENT. There's not anything
+                # to check.
+                if response.status == http.HTTPStatus.NO_CONTENT:
+                    return None
+
+                # Handle the response when everything went good
+                if 200 <= response.status < 300:
+                    if response.content_type == _APPLICATION_JSON:
+                        # Only deserializing here stops Cloudflare shenanigans messing us around.
+                        return data_binding.default_json_loads(await response.read())
+
+                    real_url = str(response.real_url)
+                    msg = f"Expected JSON [{response.content_type=}, {real_url=}]"
+                    raise errors.HTTPError(msg)
+
+                # Handling 5xx errors
+                if response.status in _RETRY_ERROR_CODES and retry_count < self._max_retries:
+                    if not backoff:
+                        backoff = rate_limits.ExponentialBackOff(maximum=_MAX_BACKOFF_DURATION)
+
+                    sleep_time = next(backoff)
+                    retry_count += 1
+                    _LOGGER.warning(
+                        "Received status %s on request, backing off for %.2fs and retrying. Retries remaining: %s",
                         response.status,
-                        response.reason,
-                        time_taken,
-                        _stringify_http_message(response.headers, await response.read()),
+                        sleep_time,
+                        self._max_retries - retry_count,
                     )
 
-                # Ensure we are not rate limited, and update rate limiting headers where appropriate.
-                time_before_retry = await self._parse_ratelimits(compiled_route, auth, response)
+                    await asyncio.sleep(sleep_time)
+                    continue
 
-            except (asyncio.TimeoutError, aiohttp.ClientConnectionError) as ex:
-                if retry_count >= self._max_retries:
-                    raise errors.HTTPError(message=str(ex)) from ex
+                # Attempt to re-auth on UNAUTHORIZED if we are using a TokenStrategy
+                if can_re_auth and response.status == 401:
+                    # can_re_auth ensures that it is a token strategy
+                    assert isinstance(self._token, rest_api.TokenStrategy)
 
-                if backoff is None:
-                    backoff = rate_limits.ExponentialBackOff(maximum=_MAX_BACKOFF_DURATION)
+                    self._token.invalidate(auth)
+                    auth = headers[_AUTHORIZATION_HEADER] = await self._token.acquire(self)
+                    can_re_auth = False
+                    continue
 
-                sleep_time = next(backoff)
-                _LOGGER.warning(
-                    "Connection error (%s), backing off for %.2fs and retrying. Retries remaining: %s",
-                    type(ex).__name__,
-                    sleep_time,
-                    self._max_retries - retry_count,
-                )
-                retry_count += 1
-
-                await asyncio.sleep(sleep_time)
-                continue
-
-            finally:
-                await stack.aclose()
-
-            if time_before_retry is not None:
-                await asyncio.sleep(time_before_retry)
-                continue
-
-            # Don't bother processing any further if we got NO CONTENT. There's not anything
-            # to check.
-            if response.status == http.HTTPStatus.NO_CONTENT:
-                return None
-
-            # Handle the response when everything went good
-            if 200 <= response.status < 300:
-                if response.content_type == _APPLICATION_JSON:
-                    # Only deserializing here stops Cloudflare shenanigans messing us around.
-                    return data_binding.default_json_loads(await response.read())
-
-                real_url = str(response.real_url)
-                msg = f"Expected JSON [{response.content_type=}, {real_url=}]"
-                raise errors.HTTPError(msg)
-
-            # Handling 5xx errors
-            if response.status in _RETRY_ERROR_CODES and retry_count < self._max_retries:
-                if not backoff:
-                    backoff = rate_limits.ExponentialBackOff(maximum=_MAX_BACKOFF_DURATION)
-
-                sleep_time = next(backoff)
-                retry_count += 1
-                _LOGGER.warning(
-                    "Received status %s on request, backing off for %.2fs and retrying. Retries remaining: %s",
-                    response.status,
-                    sleep_time,
-                    self._max_retries - retry_count,
-                )
-
-                await asyncio.sleep(sleep_time)
-                continue
-
-            # Attempt to re-auth on UNAUTHORIZED if we are using a TokenStrategy
-            if can_re_auth and response.status == 401:
-                # can_re_auth ensures that it is a token strategy
-                assert isinstance(self._token, rest_api.TokenStrategy)
-
-                self._token.invalidate(auth)
-                auth = headers[_AUTHORIZATION_HEADER] = await self._token.acquire(self)
-                can_re_auth = False
-                continue
-
-            raise await net.generate_error_response(response)
+                raise await net.generate_error_response(response)
 
     @typing.final
     async def _parse_ratelimits(
@@ -931,12 +952,13 @@ class RESTClientImpl(rest_api.RESTClient):
         # If returns a `float`, the time to wait before retrying the request. If `None`, the request
         # does not need to be retried.
         resp_headers = response.headers
-        limit = int(resp_headers.get(_X_RATELIMIT_LIMIT_HEADER, "1"))
-        remaining = int(resp_headers.get(_X_RATELIMIT_REMAINING_HEADER, "1"))
         bucket = resp_headers.get(_X_RATELIMIT_BUCKET_HEADER)
-        reset_after = float(resp_headers.get(_X_RATELIMIT_RESET_AFTER_HEADER, "0"))
+        remaining = int(resp_headers.get(_X_RATELIMIT_REMAINING_HEADER, "1"))
 
         if bucket:
+            limit = int(resp_headers.get(_X_RATELIMIT_LIMIT_HEADER, "1"))
+            reset_at = float(resp_headers.get(_X_RATELIMIT_RESET_HEADER, "0"))
+            reset_after = float(resp_headers.get(_X_RATELIMIT_RESET_AFTER_HEADER, "0"))
             if not compiled_route.route.has_ratelimits:
                 # This should theoretically never see the light of day, but it scares me that Discord might
                 # pull a funny one and this may go unnoticed, so better safe to have it!
@@ -954,6 +976,7 @@ class RESTClientImpl(rest_api.RESTClient):
                 bucket_header=bucket,
                 remaining_header=remaining,
                 limit_header=limit,
+                reset_at=reset_at,
                 reset_after=reset_after,
             )
 
@@ -981,7 +1004,9 @@ class RESTClientImpl(rest_api.RESTClient):
         # isn't some weird edge case here somewhere in Discord's implementation.
         # We can safely retry if this happens as acquiring the bucket will handle
         # this.
-        if remaining <= 0:
+        scope = resp_headers.get(_X_RATELIMIT_SCOPE_HEADER, "route")
+
+        if scope == "user" and remaining <= 0:
             _LOGGER.warning(
                 "rate limited on bucket %s, maybe you are running more than one bot on this token? Retrying request...",
                 bucket,
@@ -1010,20 +1035,23 @@ class RESTClientImpl(rest_api.RESTClient):
             )
 
         body_retry_after = float(body["retry_after"])
+        reason = body.get("message", "none")
 
         if body.get("global", False) is True:
             _LOGGER.error(
-                "rate limited on the global bucket. You should consider lowering the number of requests you make or "
-                "contacting Discord to raise this limit. Backing off and retrying request..."
+                "rate limited on the global bucket (reason: '%s'). You should consider lowering the number of requests "
+                "you make or contacting Discord to raise this limit. Backing off and retrying request...",
+                reason,
             )
             self._bucket_manager.throttle(body_retry_after)
             return 0
 
-        _LOGGER.error(
-            "rate limited on a %s sub bucket on bucket %s. You should consider lowering the number of requests "
-            "you make to '%s'. Backing off and retrying request...",
-            resp_headers.get(_X_RATELIMIT_SCOPE_HEADER, "route"),
+        _LOGGER.warning(
+            "rate limited on a %s sub bucket on bucket %s (reason: '%s'). You should consider lowering the number "
+            "of requests you make to '%s'. Backing off and retrying request...",
+            scope,
             bucket,
+            reason,
             compiled_route.route,
         )
 
@@ -1033,7 +1061,7 @@ class RESTClientImpl(rest_api.RESTClient):
                 is_global=False,
                 retry_after=body_retry_after,
                 max_retry_after=self._bucket_manager.max_rate_limit,
-                reset_at=time.monotonic() + body_retry_after,
+                reset_at=time.time() + body_retry_after,
                 limit=None,
                 period=None,
             )
@@ -1057,10 +1085,11 @@ class RESTClientImpl(rest_api.RESTClient):
     @typing_extensions.override
     async def edit_channel(  # noqa: PLR0913
         self,
-        channel: snowflakes.SnowflakeishOr[channels_.GuildChannel],
+        channel: snowflakes.SnowflakeishOr[channels_.GuildChannel | channels_.GroupDMChannel],
         /,
         *,
         name: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        icon: undefined.UndefinedNoneOr[files.Resourceish] = undefined.UNDEFINED,
         flags: undefined.UndefinedOr[channels_.ChannelFlag] = undefined.UNDEFINED,
         position: undefined.UndefinedOr[int] = undefined.UNDEFINED,
         topic: undefined.UndefinedOr[str] = undefined.UNDEFINED,
@@ -1101,6 +1130,14 @@ class RESTClientImpl(rest_api.RESTClient):
         route = routes.PATCH_CHANNEL.compile(channel=channel)
         body = data_binding.JSONObjectBuilder()
         body.put("name", name)
+
+        if icon is None:
+            body.put("icon", None)
+        elif icon is not undefined.UNDEFINED:
+            icon_resource = files.ensure_resource(icon)
+            async with icon_resource.stream(executor=self._executor) as stream:
+                body.put("icon", await stream.data_uri())
+
         body.put("flags", flags)
         body.put("position", position)
         body.put("topic", topic)
@@ -1177,6 +1214,19 @@ class RESTClientImpl(rest_api.RESTClient):
         return self._entity_factory.deserialize_channel(response)
 
     @typing_extensions.override
+    async def set_voice_channel_status(
+        self,
+        channel: snowflakes.SnowflakeishOr[channels_.GuildVoiceChannel],
+        status: str | None,
+        *,
+        reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+    ) -> None:
+        route = routes.PUT_CHANNEL_VOICE_STATUS.compile(channel=channel)
+        body = data_binding.JSONObjectBuilder()
+        body.put("status", status)
+        await self._request(route, json=body, reason=reason)
+
+    @typing_extensions.override
     async def fetch_my_voice_state(self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild]) -> voices.VoiceState:
         route = routes.GET_MY_GUILD_VOICE_STATE.compile(guild=guild)
 
@@ -1187,7 +1237,7 @@ class RESTClientImpl(rest_api.RESTClient):
 
     @typing_extensions.override
     async def fetch_voice_state(
-        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], user: snowflakes.SnowflakeishOr[users.PartialUser]
+        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], user: snowflakes.SnowflakeishOr[users_.PartialUser]
     ) -> voices.VoiceState:
         route = routes.GET_GUILD_VOICE_STATE.compile(guild=guild, user=user)
 
@@ -1226,7 +1276,7 @@ class RESTClientImpl(rest_api.RESTClient):
         self,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
         channel: snowflakes.SnowflakeishOr[channels_.GuildStageChannel],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         *,
         suppress: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
     ) -> None:
@@ -1240,7 +1290,7 @@ class RESTClientImpl(rest_api.RESTClient):
     async def edit_permission_overwrite(
         self,
         channel: snowflakes.SnowflakeishOr[channels_.GuildChannel],
-        target: snowflakes.Snowflakeish | users.PartialUser | guilds.PartialRole | channels_.PermissionOverwrite,
+        target: snowflakes.Snowflakeish | users_.PartialUser | guilds.PartialRole | channels_.PermissionOverwrite,
         *,
         target_type: undefined.UndefinedOr[channels_.PermissionOverwriteType | int] = undefined.UNDEFINED,
         allow: undefined.UndefinedOr[permissions_.Permissions] = undefined.UNDEFINED,
@@ -1248,7 +1298,7 @@ class RESTClientImpl(rest_api.RESTClient):
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> None:
         if target_type is undefined.UNDEFINED:
-            if isinstance(target, users.PartialUser):
+            if isinstance(target, users_.PartialUser):
                 target_type = channels_.PermissionOverwriteType.MEMBER
             elif isinstance(target, guilds.Role):
                 target_type = channels_.PermissionOverwriteType.ROLE
@@ -1270,7 +1320,7 @@ class RESTClientImpl(rest_api.RESTClient):
     async def delete_permission_overwrite(
         self,
         channel: snowflakes.SnowflakeishOr[channels_.GuildChannel],
-        target: channels_.PermissionOverwrite | guilds.PartialRole | users.PartialUser | snowflakes.Snowflakeish,
+        target: channels_.PermissionOverwrite | guilds.PartialRole | users_.PartialUser | snowflakes.Snowflakeish,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> None:
         route = routes.DELETE_CHANNEL_PERMISSIONS.compile(channel=channel, overwrite=target)
@@ -1283,6 +1333,7 @@ class RESTClientImpl(rest_api.RESTClient):
         route = routes.GET_CHANNEL_INVITES.compile(channel=channel)
         response = await self._request(route)
         assert isinstance(response, list)
+
         return [self._entity_factory.deserialize_invite_with_metadata(invite_payload) for invite_payload in response]
 
     @typing_extensions.override
@@ -1295,10 +1346,11 @@ class RESTClientImpl(rest_api.RESTClient):
         temporary: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         unique: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         target_type: undefined.UndefinedOr[invites.TargetType] = undefined.UNDEFINED,
-        target_user: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users.PartialUser]] = undefined.UNDEFINED,
+        target_user: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users_.PartialUser]] = undefined.UNDEFINED,
         target_application: undefined.UndefinedOr[
             snowflakes.SnowflakeishOr[guilds.PartialApplication]
         ] = undefined.UNDEFINED,
+        role_ids: undefined.UndefinedOr[snowflakes.SnowflakeishSequence[guilds.PartialRole]] = undefined.UNDEFINED,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> invites.InviteWithMetadata:
         route = routes.POST_CHANNEL_INVITES.compile(channel=channel)
@@ -1310,6 +1362,7 @@ class RESTClientImpl(rest_api.RESTClient):
         body.put("target_type", target_type)
         body.put_snowflake("target_user_id", target_user)
         body.put_snowflake("target_application_id", target_application)
+        body.put_snowflake_array("role_ids", role_ids)
         response = await self._request(route, json=body, reason=reason)
         assert isinstance(response, dict)
         return self._entity_factory.deserialize_invite_with_metadata(response)
@@ -1327,13 +1380,17 @@ class RESTClientImpl(rest_api.RESTClient):
         )
 
     @typing_extensions.override
-    async def fetch_pins(
-        self, channel: snowflakes.SnowflakeishOr[channels_.TextableChannel]
-    ) -> typing.Sequence[messages_.Message]:
-        route = routes.GET_CHANNEL_PINS.compile(channel=channel)
-        response = await self._request(route)
-        assert isinstance(response, list)
-        return [self._entity_factory.deserialize_message(message_pl) for message_pl in response]
+    def fetch_pins(
+        self,
+        channel: snowflakes.SnowflakeishOr[channels_.TextableChannel],
+        *,
+        before: undefined.UndefinedOr[datetime.datetime] = undefined.UNDEFINED,
+    ) -> iterators.LazyIterator[messages_.PinnedMessage]:
+        first_id = str(int(before.timestamp())) if before is not undefined.UNDEFINED else undefined.UNDEFINED
+
+        return special_endpoints_impl.PinnedMessageIterator(
+            entity_factory=self._entity_factory, request_call=self._request, channel=channel, first_id=first_id
+        )
 
     @typing_extensions.override
     async def pin_message(
@@ -1370,22 +1427,13 @@ class RESTClientImpl(rest_api.RESTClient):
 
         if before is not undefined.UNDEFINED:
             direction = "before"
-            if isinstance(before, datetime.datetime):
-                timestamp = str(snowflakes.Snowflake.from_datetime(before))
-            else:
-                timestamp = str(int(before))
+            timestamp = _to_searchable_snowflake_str(before)
         elif after is not undefined.UNDEFINED:
             direction = "after"
-            if isinstance(after, datetime.datetime):
-                timestamp = str(snowflakes.Snowflake.from_datetime(after))
-            else:
-                timestamp = str(int(after))
+            timestamp = _to_searchable_snowflake_str(after)
         elif around is not undefined.UNDEFINED:
             direction = "around"
-            if isinstance(around, datetime.datetime):
-                timestamp = str(snowflakes.Snowflake.from_datetime(around))
-            else:
-                timestamp = str(int(around))
+            timestamp = _to_searchable_snowflake_str(around)
         else:
             direction = "before"
             timestamp = undefined.UNDEFINED
@@ -1409,11 +1457,16 @@ class RESTClientImpl(rest_api.RESTClient):
         assert isinstance(response, dict)
         return self._entity_factory.deserialize_message(response)
 
+    @staticmethod
+    def _filter_web_resources(resources: list[files.Resource[typing.Any]]) -> list[files.Resource[typing.Any]]:
+        return [r for r in resources if not isinstance(r, files.WebResource)]
+
     def _build_message_payload(  # noqa: C901, PLR0912, PLR0915
         self,
         /,
         *,
         content: undefined.UndefinedOr[typing.Any] = undefined.UNDEFINED,
+        nonce: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         attachment: undefined.UndefinedNoneOr[files.Resourceish | messages_.Attachment] = undefined.UNDEFINED,
         attachments: undefined.UndefinedNoneOr[
             typing.Sequence[files.Resourceish | messages_.Attachment]
@@ -1434,7 +1487,7 @@ class RESTClientImpl(rest_api.RESTClient):
         mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         mentions_reply: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         user_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[users.PartialUser] | bool
+            snowflakes.SnowflakeishSequence[users_.PartialUser] | bool
         ] = undefined.UNDEFINED,
         role_mentions: undefined.UndefinedOr[
             snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
@@ -1487,7 +1540,7 @@ class RESTClientImpl(rest_api.RESTClient):
                 serialized_components = [component_payload]
                 resources.extend(component_attachments)
 
-                if component.type in _V2_COMPONENT_TYPES:
+                if component.type in components_.COMPONENT_V2_TYPES:
                     if flags is undefined.UNDEFINED:
                         flags = 0
                     flags |= messages_.MessageFlag.IS_COMPONENTS_V2
@@ -1502,7 +1555,7 @@ class RESTClientImpl(rest_api.RESTClient):
                     serialized_components.append(component_payload)
                     resources.extend(component_attachments)
 
-                    if comp.type in _V2_COMPONENT_TYPES:
+                    if comp.type in components_.COMPONENT_V2_TYPES:
                         if flags is undefined.UNDEFINED:
                             flags = 0
                         flags |= messages_.MessageFlag.IS_COMPONENTS_V2
@@ -1527,19 +1580,20 @@ class RESTClientImpl(rest_api.RESTClient):
 
         body = data_binding.JSONObjectBuilder()
         body.put("content", content, conversion=lambda v: v if v is None else str(v))
+        body.put("nonce", nonce)
         body.put("tts", tts)
         body.put("flags", flags)
         body.put("embeds", serialized_embeds)
         body.put("components", serialized_components)
         body.put("poll", poll, conversion=lambda p: p.build())
-
+        body.put(
+            "allowed_mentions",
+            mentions.generate_allowed_mentions(mentions_everyone, mentions_reply, user_mentions, role_mentions),
+        )
         body.put_snowflake_array("sticker_ids", (sticker,) if sticker else stickers)
 
-        if not edit or not undefined.all_undefined(mentions_everyone, mentions_reply, user_mentions, role_mentions):
-            body.put(
-                "allowed_mentions",
-                mentions.generate_allowed_mentions(mentions_everyone, mentions_reply, user_mentions, role_mentions),
-            )
+        if nonce:
+            body.put("enforce_nonce", True)
 
         form_builder: data_binding.URLEncodedFormBuilder | None = None
         if resources or final_attachments:
@@ -1550,7 +1604,7 @@ class RESTClientImpl(rest_api.RESTClient):
             # is to always upload all attachments specified as `attachments=[]`, no
             # matter if they are the same, but for other resources spread across
             # all the other components/embeds, deduplicate them and only upload them once.
-            final_attachments.extend(list(dict.fromkeys(resources)))
+            final_attachments.extend(list(dict.fromkeys(self._filter_web_resources(resources))))
 
             for f in final_attachments:
                 if edit and isinstance(f, messages_.Attachment):
@@ -1638,12 +1692,13 @@ class RESTClientImpl(rest_api.RESTClient):
             snowflakes.SnowflakeishSequence[stickers_.PartialSticker]
         ] = undefined.UNDEFINED,
         tts: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        nonce: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         reply: undefined.UndefinedOr[snowflakes.SnowflakeishOr[messages_.PartialMessage]] = undefined.UNDEFINED,
         reply_must_exist: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         mentions_reply: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         user_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[users.PartialUser] | bool
+            snowflakes.SnowflakeishSequence[users_.PartialUser] | bool
         ] = undefined.UNDEFINED,
         role_mentions: undefined.UndefinedOr[
             snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
@@ -1662,6 +1717,7 @@ class RESTClientImpl(rest_api.RESTClient):
             poll=poll,
             sticker=sticker,
             stickers=stickers,
+            nonce=nonce,
             tts=tts,
             mentions_everyone=mentions_everyone,
             mentions_reply=mentions_reply,
@@ -1732,6 +1788,35 @@ class RESTClientImpl(rest_api.RESTClient):
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
+    async def forward_message(
+        self,
+        channel_to: snowflakes.SnowflakeishOr[channels_.TextableChannel],
+        message: snowflakes.SnowflakeishOr[messages_.PartialMessage],
+        channel_from: undefined.UndefinedOr[snowflakes.SnowflakeishOr[channels_.TextableChannel]] = undefined.UNDEFINED,
+    ) -> messages_.Message:
+        route = routes.POST_CHANNEL_MESSAGES.compile(channel=channel_to)
+
+        if isinstance(message, messages_.PartialMessage):
+            channel_from = message.channel_id
+
+        if channel_from is undefined.UNDEFINED:
+            msg = "The message's channel of origin was not provided and could not be obtained from the message."
+            raise ValueError(msg)
+
+        message_reference = data_binding.JSONObjectBuilder()
+        message_reference.put("type", messages_.MessageReferenceType.FORWARD)
+        message_reference.put_snowflake("message_id", message)
+        message_reference.put_snowflake("channel_id", channel_from)
+
+        body = data_binding.JSONObjectBuilder()
+        body.put("message_reference", message_reference)
+
+        response = await self._request(route, json=body)
+
+        assert isinstance(response, dict)
+        return self._entity_factory.deserialize_message(response)
+
+    @typing_extensions.override
     async def edit_message(
         self,
         channel: snowflakes.SnowflakeishOr[channels_.TextableChannel],
@@ -1751,7 +1836,7 @@ class RESTClientImpl(rest_api.RESTClient):
         mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         mentions_reply: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         user_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[users.PartialUser] | bool
+            snowflakes.SnowflakeishSequence[users_.PartialUser] | bool
         ] = undefined.UNDEFINED,
         role_mentions: undefined.UndefinedOr[
             snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
@@ -1791,11 +1876,9 @@ class RESTClientImpl(rest_api.RESTClient):
         self,
         channel: snowflakes.SnowflakeishOr[channels_.TextableChannel],
         message: snowflakes.SnowflakeishOr[messages_.PartialMessage],
-        *,
-        reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> None:
         route = routes.DELETE_CHANNEL_MESSAGE.compile(channel=channel, message=message)
-        await self._request(route, reason=reason)
+        await self._request(route)
 
     @typing_extensions.override
     async def delete_messages(
@@ -1842,7 +1925,7 @@ class RESTClientImpl(rest_api.RESTClient):
                 if len(chunk) == 1:
                     message = chunk[0]
                     try:
-                        await self.delete_message(channel, message, reason=reason)
+                        await self.delete_message(channel, message)
                     except errors.NotFoundError as ex:
                         # If the message is not found then this error should be suppressed
                         # to keep consistency with how the bulk delete endpoint functions.
@@ -1904,7 +1987,7 @@ class RESTClientImpl(rest_api.RESTClient):
         self,
         channel: snowflakes.SnowflakeishOr[channels_.TextableChannel],
         message: snowflakes.SnowflakeishOr[messages_.PartialMessage],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         emoji: str | emojis.Emoji,
         emoji_id: undefined.UndefinedOr[snowflakes.SnowflakeishOr[emojis.CustomEmoji]] = undefined.UNDEFINED,
     ) -> None:
@@ -1929,13 +2012,15 @@ class RESTClientImpl(rest_api.RESTClient):
         message: snowflakes.SnowflakeishOr[messages_.PartialMessage],
         emoji: str | emojis.Emoji,
         emoji_id: undefined.UndefinedOr[snowflakes.SnowflakeishOr[emojis.CustomEmoji]] = undefined.UNDEFINED,
-    ) -> iterators.LazyIterator[users.User]:
+        reaction_type: undefined.UndefinedOr[messages_.ReactionType] = undefined.UNDEFINED,
+    ) -> iterators.LazyIterator[users_.User]:
         return special_endpoints_impl.ReactorIterator(
             entity_factory=self._entity_factory,
             request_call=self._request,
             channel=channel,
             message=message,
             emoji=_transform_emoji_to_url_format(emoji, emoji_id),
+            reaction_type=reaction_type,
         )
 
     @typing_extensions.override
@@ -2099,7 +2184,7 @@ class RESTClientImpl(rest_api.RESTClient):
         tts: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         user_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[users.PartialUser] | bool
+            snowflakes.SnowflakeishSequence[users_.PartialUser] | bool
         ] = undefined.UNDEFINED,
         role_mentions: undefined.UndefinedOr[
             snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
@@ -2183,7 +2268,7 @@ class RESTClientImpl(rest_api.RESTClient):
         embeds: undefined.UndefinedNoneOr[typing.Sequence[embeds_.Embed]] = undefined.UNDEFINED,
         mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         user_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[users.PartialUser] | bool
+            snowflakes.SnowflakeishSequence[users_.PartialUser] | bool
         ] = undefined.UNDEFINED,
         role_mentions: undefined.UndefinedOr[
             snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
@@ -2255,10 +2340,19 @@ class RESTClientImpl(rest_api.RESTClient):
         return self._entity_factory.deserialize_gateway_bot_info(response)
 
     @typing_extensions.override
-    async def fetch_invite(self, invite: invites.InviteCode | str, *, with_counts: bool = True) -> invites.Invite:
+    async def fetch_invite(
+        self,
+        invite: invites.InviteCode | str,
+        *,
+        with_counts: bool = True,
+        scheduled_event: undefined.UndefinedOr[
+            snowflakes.SnowflakeishOr[scheduled_events.ScheduledEvent]
+        ] = undefined.UNDEFINED,
+    ) -> invites.Invite:
         route = routes.GET_INVITE.compile(invite_code=invite if isinstance(invite, str) else invite.code)
         query = data_binding.StringMapBuilder()
         query.put("with_counts", with_counts)
+        query.put("guild_scheduled_event_id", scheduled_event)
         response = await self._request(route, query=query)
         assert isinstance(response, dict)
         return self._entity_factory.deserialize_invite(response)
@@ -2273,7 +2367,7 @@ class RESTClientImpl(rest_api.RESTClient):
         return self._entity_factory.deserialize_invite(response)
 
     @typing_extensions.override
-    async def fetch_my_user(self) -> users.OwnUser:
+    async def fetch_my_user(self) -> users_.OwnUser:
         route = routes.GET_MY_USER.compile()
         response = await self._request(route)
         assert isinstance(response, dict)
@@ -2286,7 +2380,7 @@ class RESTClientImpl(rest_api.RESTClient):
         username: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         avatar: undefined.UndefinedNoneOr[files.Resourceish] = undefined.UNDEFINED,
         banner: undefined.UndefinedNoneOr[files.Resourceish] = undefined.UNDEFINED,
-    ) -> users.OwnUser:
+    ) -> users_.OwnUser:
         route = routes.PATCH_MY_USER.compile()
         body = data_binding.JSONObjectBuilder()
         body.put("username", username)
@@ -2322,19 +2416,17 @@ class RESTClientImpl(rest_api.RESTClient):
         *,
         newest_first: bool = False,
         start_at: undefined.UndefinedOr[snowflakes.SearchableSnowflakeishOr[guilds.PartialGuild]] = undefined.UNDEFINED,
+        shard: undefined.UndefinedOr[int] = undefined.UNDEFINED,
     ) -> iterators.LazyIterator[applications.OwnGuild]:
         if start_at is undefined.UNDEFINED:
             start_at = snowflakes.Snowflake.max() if newest_first else snowflakes.Snowflake.min()
-        elif isinstance(start_at, datetime.datetime):
-            start_at = snowflakes.Snowflake.from_datetime(start_at)
-        else:
-            start_at = int(start_at)
 
         return special_endpoints_impl.OwnGuildIterator(
             entity_factory=self._entity_factory,
             request_call=self._request,
             newest_first=newest_first,
-            first_id=str(start_at),
+            first_id=_to_searchable_snowflake_str(start_at),
+            shard=shard,
         )
 
     @typing_extensions.override
@@ -2384,7 +2476,14 @@ class RESTClientImpl(rest_api.RESTClient):
         return self._entity_factory.deserialize_own_application_role_connection(response)
 
     @typing_extensions.override
-    async def create_dm_channel(self, user: snowflakes.SnowflakeishOr[users.PartialUser], /) -> channels_.DMChannel:
+    async def delete_my_user_application_role_connection(
+        self, application: snowflakes.SnowflakeishOr[guilds.PartialApplication]
+    ) -> None:
+        route = routes.DELETE_MY_USER_APPLICATION_ROLE_CONNECTIONS.compile(application=application)
+        await self._request(route)
+
+    @typing_extensions.override
+    async def create_dm_channel(self, user: snowflakes.SnowflakeishOr[users_.PartialUser], /) -> channels_.DMChannel:
         route = routes.POST_MY_CHANNELS.compile()
         body = data_binding.JSONObjectBuilder()
         body.put_snowflake("recipient_id", user)
@@ -2398,9 +2497,126 @@ class RESTClientImpl(rest_api.RESTClient):
         return channel
 
     @typing_extensions.override
+    async def create_group_dm_channel(
+        self,
+        access_tokens: typing.Sequence[str],
+        /,
+        *,
+        nicknames: undefined.UndefinedOr[
+            typing.Mapping[snowflakes.SnowflakeishOr[users_.PartialUser], str]
+        ] = undefined.UNDEFINED,
+    ) -> channels_.GroupDMChannel:
+        route = routes.POST_MY_CHANNELS.compile()
+        body = data_binding.JSONObjectBuilder()
+        body.put_array("access_tokens", access_tokens)
+
+        if nicknames is not undefined.UNDEFINED:
+            body.put("nicks", {str(int(user)): nickname for user, nickname in nicknames.items()})
+
+        response = await self._request(route, json=body)
+        assert isinstance(response, dict)
+        return self._entity_factory.deserialize_group_dm(response)
+
+    @typing_extensions.override
+    async def add_recipient_to_group_dm(
+        self,
+        channel: snowflakes.SnowflakeishOr[channels_.GroupDMChannel],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
+        *,
+        access_token: str,
+        nickname: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+    ) -> None:
+        route = routes.PUT_CHANNEL_RECIPIENT.compile(channel=channel, user=user)
+        body = data_binding.JSONObjectBuilder()
+        body.put("access_token", access_token)
+        body.put("nick", nickname)
+        await self._request(route, json=body)
+
+    @typing_extensions.override
+    async def remove_recipient_from_group_dm(
+        self,
+        channel: snowflakes.SnowflakeishOr[channels_.GroupDMChannel],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
+    ) -> None:
+        route = routes.DELETE_CHANNEL_RECIPIENT.compile(channel=channel, user=user)
+        await self._request(route)
+
+    @typing_extensions.override
     async def fetch_application(self) -> applications.Application:
         route = routes.GET_MY_APPLICATION.compile()
         response = await self._request(route)
+        assert isinstance(response, dict)
+        return self._entity_factory.deserialize_application(response)
+
+    @typing_extensions.override
+    async def edit_application(
+        self,
+        *,
+        description: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        custom_install_url: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        role_connections_verification_url: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        install_params: undefined.UndefinedOr[applications.ApplicationInstallParameters] = undefined.UNDEFINED,
+        integration_types_config: undefined.UndefinedOr[
+            typing.Mapping[applications.ApplicationIntegrationType, applications.ApplicationIntegrationConfiguration]
+        ] = undefined.UNDEFINED,
+        flags: undefined.UndefinedOr[applications.ApplicationFlags] = undefined.UNDEFINED,
+        icon: undefined.UndefinedNoneOr[files.Resourceish] = undefined.UNDEFINED,
+        cover_image: undefined.UndefinedNoneOr[files.Resourceish] = undefined.UNDEFINED,
+        interactions_endpoint_url: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        tags: undefined.UndefinedOr[typing.Sequence[str]] = undefined.UNDEFINED,
+        event_webhooks_url: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        event_webhooks_status: undefined.UndefinedOr[applications.ApplicationEventWebhookStatus] = undefined.UNDEFINED,
+        event_webhooks_types: undefined.UndefinedOr[
+            typing.Sequence[applications.ApplicationEventWebhookType]
+        ] = undefined.UNDEFINED,
+    ) -> applications.Application:
+        route = routes.PATCH_MY_APPLICATION.compile()
+        body = data_binding.JSONObjectBuilder()
+        body.put("description", description)
+        body.put("custom_install_url", custom_install_url)
+        body.put("role_connections_verification_url", role_connections_verification_url)
+        body.put("flags", flags)
+        body.put("interactions_endpoint_url", interactions_endpoint_url)
+        body.put_array("tags", tags)
+        body.put("event_webhooks_url", event_webhooks_url)
+        body.put("event_webhooks_status", event_webhooks_status)
+        body.put_array("event_webhooks_types", event_webhooks_types, conversion=str)
+
+        if install_params is not undefined.UNDEFINED:
+            body.put(
+                "install_params",
+                {"scopes": list(install_params.scopes), "permissions": int(install_params.permissions)},
+            )
+
+        if integration_types_config is not undefined.UNDEFINED:
+            raw_config: dict[str, data_binding.JSONish] = {}
+            for integration_type, config in integration_types_config.items():
+                raw_integration_config: dict[str, data_binding.JSONish] = {}
+                if config.oauth2_install_parameters is not None:
+                    raw_integration_config["oauth2_install_params"] = {
+                        "scopes": list(config.oauth2_install_parameters.scopes),
+                        "permissions": int(config.oauth2_install_parameters.permissions),
+                    }
+
+                raw_config[str(int(integration_type))] = raw_integration_config
+
+            body.put("integration_types_config", raw_config)
+
+        if icon is None:
+            body.put("icon", None)
+        elif icon is not undefined.UNDEFINED:
+            icon_resource = files.ensure_resource(icon)
+            async with icon_resource.stream(executor=self._executor) as stream:
+                body.put("icon", await stream.data_uri())
+
+        if cover_image is None:
+            body.put("cover_image", None)
+        elif cover_image is not undefined.UNDEFINED:
+            cover_image_resource = files.ensure_resource(cover_image)
+            async with cover_image_resource.stream(executor=self._executor) as stream:
+                body.put("cover_image", await stream.data_uri())
+
+        response = await self._request(route, json=body)
         assert isinstance(response, dict)
         return self._entity_factory.deserialize_application(response)
 
@@ -2435,6 +2651,15 @@ class RESTClientImpl(rest_api.RESTClient):
         assert isinstance(response, list)
         return [self._entity_factory.deserialize_application_connection_metadata_record(r) for r in response]
 
+    @typing_extensions.override
+    async def fetch_activity_instance(
+        self, application: snowflakes.SnowflakeishOr[guilds.PartialApplication], instance_id: str
+    ) -> applications.ActivityInstance:
+        route = routes.GET_APPLICATION_ACTIVITY_INSTANCE.compile(application=application, instance=instance_id)
+        response = await self._request(route)
+        assert isinstance(response, dict)
+        return self._entity_factory.deserialize_activity_instance(response)
+
     @staticmethod
     def _gen_oauth2_token(client: snowflakes.SnowflakeishOr[guilds.PartialApplication], client_secret: str) -> str:
         token = base64.b64encode(f"{int(client)}:{client_secret}".encode()).decode("utf-8")
@@ -2465,12 +2690,17 @@ class RESTClientImpl(rest_api.RESTClient):
         client_secret: str,
         code: str,
         redirect_uri: str,
+        *,
+        code_verifier: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> applications.OAuth2AuthorizationToken:
         route = routes.POST_TOKEN.compile()
         form_builder = data_binding.URLEncodedFormBuilder()
         form_builder.add_field("grant_type", "authorization_code")
         form_builder.add_field("code", code)
         form_builder.add_field("redirect_uri", redirect_uri)
+
+        if code_verifier is not undefined.UNDEFINED:
+            form_builder.add_field("code_verifier", code_verifier)
 
         response = await self._request(
             route, form_builder=form_builder, auth=self._gen_oauth2_token(client, client_secret)
@@ -2518,7 +2748,7 @@ class RESTClientImpl(rest_api.RESTClient):
         self,
         access_token: str | applications.PartialOAuth2Token,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         *,
         nickname: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         roles: undefined.UndefinedOr[snowflakes.SnowflakeishSequence[guilds.PartialRole]] = undefined.UNDEFINED,
@@ -2549,7 +2779,7 @@ class RESTClientImpl(rest_api.RESTClient):
         ]
 
     @typing_extensions.override
-    async def fetch_user(self, user: snowflakes.SnowflakeishOr[users.PartialUser]) -> users.User:
+    async def fetch_user(self, user: snowflakes.SnowflakeishOr[users_.PartialUser]) -> users_.User:
         route = routes.GET_USER.compile(user=user)
         response = await self._request(route)
         assert isinstance(response, dict)
@@ -2561,22 +2791,20 @@ class RESTClientImpl(rest_api.RESTClient):
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
         *,
         before: undefined.UndefinedOr[snowflakes.SearchableSnowflakeishOr[snowflakes.Unique]] = undefined.UNDEFINED,
-        user: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users.PartialUser]] = undefined.UNDEFINED,
+        after: undefined.UndefinedOr[snowflakes.SearchableSnowflakeishOr[snowflakes.Unique]] = undefined.UNDEFINED,
+        user: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users_.PartialUser]] = undefined.UNDEFINED,
         event_type: undefined.UndefinedOr[audit_logs.AuditLogEventType | int] = undefined.UNDEFINED,
     ) -> iterators.LazyIterator[audit_logs.AuditLog]:
-        timestamp: undefined.UndefinedOr[str]
-        if before is undefined.UNDEFINED:
-            timestamp = undefined.UNDEFINED
-        elif isinstance(before, datetime.datetime):
-            timestamp = str(snowflakes.Snowflake.from_datetime(before))
-        else:
-            timestamp = str(int(before))
+        if not undefined.any_undefined(before, after):
+            msg = "Can not specify 'before' and 'after' together."
+            raise ValueError(msg)
 
         return special_endpoints_impl.AuditLogIterator(
             entity_factory=self._entity_factory,
             request_call=self._request,
             guild=guild,
-            before=timestamp,
+            before=_to_searchable_snowflake_str(before),
+            after=_to_searchable_snowflake_str(after),
             user=user,
             action_type=event_type,
         )
@@ -2730,6 +2958,15 @@ class RESTClientImpl(rest_api.RESTClient):
         ]
 
     @typing_extensions.override
+    async def fetch_sticker_pack(
+        self, sticker_pack: snowflakes.SnowflakeishOr[stickers_.StickerPack]
+    ) -> stickers_.StickerPack:
+        route = routes.GET_STICKER_PACK.compile(sticker_pack=sticker_pack)
+        response = await self._request(route)
+        assert isinstance(response, dict)
+        return self._entity_factory.deserialize_sticker_pack(response)
+
+    @typing_extensions.override
     async def fetch_sticker(
         self, sticker: snowflakes.SnowflakeishOr[stickers_.PartialSticker]
     ) -> stickers_.StandardSticker | stickers_.GuildSticker:
@@ -2835,7 +3072,7 @@ class RESTClientImpl(rest_api.RESTClient):
         return self._entity_factory.deserialize_guild_preview(response)
 
     @typing_extensions.override
-    async def edit_guild(
+    async def edit_guild(  # noqa: PLR0913, PLR0915 - Too many arguments and statements
         self,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
         *,
@@ -2852,20 +3089,27 @@ class RESTClientImpl(rest_api.RESTClient):
         ] = undefined.UNDEFINED,
         afk_timeout: undefined.UndefinedOr[time.Intervalish] = undefined.UNDEFINED,
         icon: undefined.UndefinedNoneOr[files.Resourceish] = undefined.UNDEFINED,
-        owner: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users.PartialUser]] = undefined.UNDEFINED,
+        owner: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users_.PartialUser]] = undefined.UNDEFINED,
         splash: undefined.UndefinedNoneOr[files.Resourceish] = undefined.UNDEFINED,
+        discovery_splash: undefined.UndefinedNoneOr[files.Resourceish] = undefined.UNDEFINED,
         banner: undefined.UndefinedNoneOr[files.Resourceish] = undefined.UNDEFINED,
         system_channel: undefined.UndefinedNoneOr[
             snowflakes.SnowflakeishOr[channels_.GuildTextChannel]
         ] = undefined.UNDEFINED,
+        system_channel_flags: undefined.UndefinedOr[guilds.GuildSystemChannelFlag] = undefined.UNDEFINED,
         rules_channel: undefined.UndefinedNoneOr[
             snowflakes.SnowflakeishOr[channels_.GuildTextChannel]
         ] = undefined.UNDEFINED,
         public_updates_channel: undefined.UndefinedNoneOr[
             snowflakes.SnowflakeishOr[channels_.GuildTextChannel]
         ] = undefined.UNDEFINED,
+        safety_alerts_channel: undefined.UndefinedNoneOr[
+            snowflakes.SnowflakeishOr[channels_.GuildTextChannel]
+        ] = undefined.UNDEFINED,
         preferred_locale: undefined.UndefinedOr[str | locales.Locale] = undefined.UNDEFINED,
         features: undefined.UndefinedOr[typing.Sequence[str | guilds.GuildFeature]] = undefined.UNDEFINED,
+        description: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
+        premium_progress_bar_enabled: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> guilds.RESTGuild:
         route = routes.PATCH_GUILD.compile(guild=guild)
@@ -2876,12 +3120,16 @@ class RESTClientImpl(rest_api.RESTClient):
         body.put("explicit_content_filter", explicit_content_filter_level)
         body.put("afk_timeout", afk_timeout, conversion=time.timespan_to_int)
         body.put("preferred_locale", preferred_locale, conversion=str)
+        body.put("system_channel_flags", system_channel_flags)
+        body.put("description", description)
+        body.put("premium_progress_bar_enabled", premium_progress_bar_enabled)
         body.put_array("features", features, conversion=str)
         body.put_snowflake("afk_channel_id", afk_channel)
         body.put_snowflake("owner_id", owner)
         body.put_snowflake("system_channel_id", system_channel)
         body.put_snowflake("rules_channel_id", rules_channel)
         body.put_snowflake("public_updates_channel_id", public_updates_channel)
+        body.put_snowflake("safety_alerts_channel_id", safety_alerts_channel)
 
         stack = contextlib.AsyncExitStack()
         tasks: list[asyncio.Task[str]] = []
@@ -2905,6 +3153,16 @@ class RESTClientImpl(rest_api.RESTClient):
 
                 task = asyncio.create_task(stream.data_uri())
                 task.add_done_callback(lambda future: body.put("splash", future.result()))
+                tasks.append(task)
+
+            if discovery_splash is None:
+                body.put("discovery_splash", None)
+            elif discovery_splash is not undefined.UNDEFINED:
+                discovery_splash_resource = files.ensure_resource(discovery_splash)
+                stream = await stack.enter_async_context(discovery_splash_resource.stream(executor=self._executor))
+
+                task = asyncio.create_task(stream.data_uri())
+                task.add_done_callback(lambda future: body.put("discovery_splash", future.result()))
                 tasks.append(task)
 
             if banner is None:
@@ -3065,6 +3323,48 @@ class RESTClientImpl(rest_api.RESTClient):
             reason=reason,
         )
         return self._entity_factory.deserialize_guild_forum_channel(response)
+
+    @typing_extensions.override
+    async def create_guild_media_channel(
+        self,
+        guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
+        name: str,
+        *,
+        position: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        category: undefined.UndefinedOr[snowflakes.SnowflakeishOr[channels_.GuildCategory]] = undefined.UNDEFINED,
+        permission_overwrites: undefined.UndefinedOr[
+            typing.Sequence[channels_.PermissionOverwrite]
+        ] = undefined.UNDEFINED,
+        topic: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        nsfw: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        rate_limit_per_user: undefined.UndefinedOr[time.Intervalish] = undefined.UNDEFINED,
+        default_auto_archive_duration: undefined.UndefinedOr[time.Intervalish] = undefined.UNDEFINED,
+        default_thread_rate_limit_per_user: undefined.UndefinedOr[time.Intervalish] = undefined.UNDEFINED,
+        default_forum_layout: undefined.UndefinedOr[channels_.ForumLayoutType | int] = undefined.UNDEFINED,
+        default_sort_order: undefined.UndefinedOr[channels_.ForumSortOrderType | int] = undefined.UNDEFINED,
+        available_tags: undefined.UndefinedOr[typing.Sequence[channels_.ForumTag]] = undefined.UNDEFINED,
+        default_reaction_emoji: undefined.UndefinedOr[str | emojis.Emoji | snowflakes.Snowflake] = undefined.UNDEFINED,
+        reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+    ) -> channels_.GuildMediaChannel:
+        response = await self._create_guild_channel(
+            guild,
+            name,
+            channels_.ChannelType.GUILD_MEDIA,
+            topic=topic,
+            nsfw=nsfw,
+            rate_limit_per_user=rate_limit_per_user,
+            default_auto_archive_duration=default_auto_archive_duration,
+            default_thread_rate_limit_per_user=default_thread_rate_limit_per_user,
+            default_forum_layout=default_forum_layout,
+            default_sort_order=default_sort_order,
+            position=position,
+            permission_overwrites=permission_overwrites,
+            category=category,
+            available_tags=available_tags,
+            default_reaction_emoji=default_reaction_emoji,
+            reason=reason,
+        )
+        return self._entity_factory.deserialize_guild_media_channel(response)
 
     @typing_extensions.override
     async def create_guild_voice_channel(
@@ -3303,7 +3603,7 @@ class RESTClientImpl(rest_api.RESTClient):
         mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         mentions_reply: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         user_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[users.PartialUser] | bool
+            snowflakes.SnowflakeishSequence[users_.PartialUser] | bool
         ] = undefined.UNDEFINED,
         role_mentions: undefined.UndefinedOr[
             snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
@@ -3370,7 +3670,7 @@ class RESTClientImpl(rest_api.RESTClient):
     async def add_thread_member(
         self,
         channel: snowflakes.SnowflakeishOr[channels_.GuildThreadChannel],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         /,
     ) -> None:
         route = routes.PUT_THREAD_MEMBER.compile(channel=channel, user=user)
@@ -3385,7 +3685,7 @@ class RESTClientImpl(rest_api.RESTClient):
     async def remove_thread_member(
         self,
         channel: snowflakes.SnowflakeishOr[channels_.GuildThreadChannel],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         /,
     ) -> None:
         route = routes.DELETE_THREAD_MEMBER.compile(channel=channel, user=user)
@@ -3395,7 +3695,7 @@ class RESTClientImpl(rest_api.RESTClient):
     async def fetch_thread_member(
         self,
         channel: snowflakes.SnowflakeishOr[channels_.GuildThreadChannel],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         /,
     ) -> channels_.ThreadMember:
         route = routes.GET_THREAD_MEMBER.compile(channel=channel, user=user)
@@ -3404,13 +3704,15 @@ class RESTClientImpl(rest_api.RESTClient):
         return self._entity_factory.deserialize_thread_member(response)
 
     @typing_extensions.override
-    async def fetch_thread_members(
-        self, channel: snowflakes.SnowflakeishOr[channels_.GuildThreadChannel], /
-    ) -> typing.Sequence[channels_.ThreadMember]:
-        route = routes.GET_THREAD_MEMBERS.compile(channel=channel)
-        response = await self._request(route)
-        assert isinstance(response, list)
-        return [self._entity_factory.deserialize_thread_member(member) for member in response]
+    def fetch_thread_members(
+        self,
+        channel: snowflakes.SnowflakeishOr[channels_.GuildThreadChannel],
+        /,
+        after: undefined.UndefinedOr[snowflakes.Snowflakeish] = undefined.UNDEFINED,
+    ) -> iterators.LazyIterator[channels_.ThreadMember]:
+        return special_endpoints_impl.ThreadMembersIterator(
+            entity_factory=self._entity_factory, request_call=self._request, channel=channel, last_id=after
+        )
 
     @typing_extensions.override
     async def fetch_active_threads(
@@ -3485,14 +3787,7 @@ class RESTClientImpl(rest_api.RESTClient):
             snowflakes.SearchableSnowflakeishOr[channels_.GuildThreadChannel]
         ] = undefined.UNDEFINED,
     ) -> iterators.LazyIterator[channels_.GuildPrivateThread]:
-        if before is undefined.UNDEFINED:
-            start: undefined.UndefinedOr[str] = undefined.UNDEFINED
-
-        elif isinstance(before, datetime.datetime):
-            start = str(snowflakes.Snowflake.from_datetime(before))
-
-        else:
-            start = str(snowflakes.Snowflake(before))
+        start = _to_searchable_snowflake_str(before)
 
         return special_endpoints_impl.GuildThreadIterator(
             deserialize=self._entity_factory.deserialize_guild_private_thread,
@@ -3504,19 +3799,23 @@ class RESTClientImpl(rest_api.RESTClient):
         )
 
     @typing_extensions.override
-    async def reposition_channels(
+    def reposition_channels(
         self,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
-        positions: typing.Mapping[int, snowflakes.SnowflakeishOr[channels_.GuildChannel]],
+        positions: undefined.UndefinedOr[
+            typing.Mapping[int, snowflakes.SnowflakeishOr[channels_.GuildChannel]]
+        ] = undefined.UNDEFINED,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
-    ) -> None:
-        route = routes.PATCH_GUILD_CHANNELS.compile(guild=guild)
-        body = [{"id": str(int(channel)), "position": pos} for pos, channel in positions.items()]
-        await self._request(route, json=body, reason=reason)
+    ) -> special_endpoints.ChannelRepositioner:
+        builder = special_endpoints_impl.ChannelRepositioner(guild=guild, request_call=self._request, reason=reason)
+        if positions is not undefined.UNDEFINED:
+            for pos, channel in positions.items():
+                builder.add_reposition_channel(channel, position=pos)
+        return builder
 
     @typing_extensions.override
     async def fetch_member(
-        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], user: snowflakes.SnowflakeishOr[users.PartialUser]
+        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], user: snowflakes.SnowflakeishOr[users_.PartialUser]
     ) -> guilds.Member:
         route = routes.GET_GUILD_MEMBER.compile(guild=guild, user=user)
         response = await self._request(route)
@@ -3525,10 +3824,17 @@ class RESTClientImpl(rest_api.RESTClient):
 
     @typing_extensions.override
     def fetch_members(
-        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild]
+        self,
+        guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
+        /,
+        *,
+        start_at: undefined.UndefinedOr[snowflakes.SearchableSnowflakeishOr[users_.PartialUser]] = undefined.UNDEFINED,
     ) -> iterators.LazyIterator[guilds.Member]:
         return special_endpoints_impl.MemberIterator(
-            entity_factory=self._entity_factory, request_call=self._request, guild=guild
+            entity_factory=self._entity_factory,
+            request_call=self._request,
+            guild=guild,
+            first_id=_to_searchable_snowflake_str(start_at),
         )
 
     @typing_extensions.override
@@ -3554,10 +3860,100 @@ class RESTClientImpl(rest_api.RESTClient):
         ]
 
     @typing_extensions.override
+    async def search_messages(  # noqa: PLR0913 - Too many arguments
+        self,
+        guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
+        *,
+        content: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        limit: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        offset: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        max_id: undefined.UndefinedOr[
+            snowflakes.SearchableSnowflakeishOr[messages_.PartialMessage]
+        ] = undefined.UNDEFINED,
+        min_id: undefined.UndefinedOr[
+            snowflakes.SearchableSnowflakeishOr[messages_.PartialMessage]
+        ] = undefined.UNDEFINED,
+        slop: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        channels: undefined.UndefinedOr[
+            snowflakes.SnowflakeishSequence[channels_.PartialChannel]
+        ] = undefined.UNDEFINED,
+        author_types: undefined.UndefinedOr[typing.Sequence[messages_.MessageSearchAuthorType]] = undefined.UNDEFINED,
+        authors: undefined.UndefinedOr[snowflakes.SnowflakeishSequence[users_.PartialUser]] = undefined.UNDEFINED,
+        mentioned_users: undefined.UndefinedOr[
+            snowflakes.SnowflakeishSequence[users_.PartialUser]
+        ] = undefined.UNDEFINED,
+        mentioned_roles: undefined.UndefinedOr[
+            snowflakes.SnowflakeishSequence[guilds.PartialRole]
+        ] = undefined.UNDEFINED,
+        mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        replied_to_users: undefined.UndefinedOr[
+            snowflakes.SnowflakeishSequence[users_.PartialUser]
+        ] = undefined.UNDEFINED,
+        replied_to_messages: undefined.UndefinedOr[
+            snowflakes.SnowflakeishSequence[messages_.PartialMessage]
+        ] = undefined.UNDEFINED,
+        pinned: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        has: undefined.UndefinedOr[typing.Sequence[messages_.MessageSearchHasType]] = undefined.UNDEFINED,
+        embed_types: undefined.UndefinedOr[typing.Sequence[messages_.MessageSearchEmbedType]] = undefined.UNDEFINED,
+        embed_providers: undefined.UndefinedOr[typing.Sequence[str]] = undefined.UNDEFINED,
+        link_hostnames: undefined.UndefinedOr[typing.Sequence[str]] = undefined.UNDEFINED,
+        attachment_filenames: undefined.UndefinedOr[typing.Sequence[str]] = undefined.UNDEFINED,
+        attachment_extensions: undefined.UndefinedOr[typing.Sequence[str]] = undefined.UNDEFINED,
+        sort_by: undefined.UndefinedOr[messages_.MessageSearchSortMode] = undefined.UNDEFINED,
+        sort_order: undefined.UndefinedOr[messages_.MessageSearchSortOrder] = undefined.UNDEFINED,
+        include_nsfw: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        wait_for_index: bool = True,
+    ) -> messages_.MessageSearchResult:
+        route = routes.GET_GUILD_MESSAGES_SEARCH.compile(guild=guild)
+        query = data_binding.StringMapBuilder()
+        query.put("content", content)
+        query.put("limit", limit)
+        query.put("offset", offset)
+        query.put("slop", slop)
+        query.put("mention_everyone", mentions_everyone)
+        query.put("pinned", pinned)
+        query.put("sort_by", sort_by)
+        query.put("sort_order", sort_order)
+        query.put("include_nsfw", include_nsfw)
+
+        query.put("max_id", _to_searchable_snowflake_str(max_id))
+        query.put("min_id", _to_searchable_snowflake_str(min_id))
+
+        query.put_array("channel_id", channels)
+        query.put_array("author_id", authors)
+        query.put_array("mentions", mentioned_users)
+        query.put_array("mentions_role_id", mentioned_roles)
+        query.put_array("replied_to_user_id", replied_to_users)
+        query.put_array("replied_to_message_id", replied_to_messages)
+        query.put_array("author_type", author_types)
+        query.put_array("has", has)
+        query.put_array("embed_type", embed_types)
+        query.put_array("embed_provider", embed_providers)
+        query.put_array("link_hostname", link_hostnames)
+        query.put_array("attachment_filename", attachment_filenames)
+        query.put_array("attachment_extension", attachment_extensions)
+
+        response = await self._request(route, query=query)
+        assert isinstance(response, dict)
+
+        if wait_for_index and response.get("code") == _SEARCH_NOT_INDEXED_ERROR_CODE:
+            # Discord asks for "a short delay" when it reports a retry_after of 0
+            await asyncio.sleep(float(response["retry_after"]) or 1.0)
+            response = await self._request(route, query=query)
+            assert isinstance(response, dict)
+
+        if response.get("code") == _SEARCH_NOT_INDEXED_ERROR_CODE:
+            raise errors.SearchNotIndexedError(
+                documents_indexed=int(response["documents_indexed"]), retry_after=float(response["retry_after"])
+            )
+
+        return self._entity_factory.deserialize_message_search_result(response)
+
+    @typing_extensions.override
     async def edit_member(
         self,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         *,
         nickname: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
         roles: undefined.UndefinedOr[snowflakes.SnowflakeishSequence[guilds.PartialRole]] = undefined.UNDEFINED,
@@ -3575,11 +3971,7 @@ class RESTClientImpl(rest_api.RESTClient):
         body.put("mute", mute)
         body.put("deaf", deaf)
         body.put_snowflake_array("roles", roles)
-
-        if voice_channel is None:
-            body.put("channel_id", None)
-        else:
-            body.put_snowflake("channel_id", voice_channel)
+        body.put_snowflake("channel_id", voice_channel)
 
         if isinstance(communication_disabled_until, datetime.datetime):
             body.put("communication_disabled_until", communication_disabled_until.isoformat())
@@ -3596,11 +3988,41 @@ class RESTClientImpl(rest_api.RESTClient):
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
         *,
         nickname: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
+        avatar: undefined.UndefinedNoneOr[files.Resourceish] = undefined.UNDEFINED,
+        banner: undefined.UndefinedNoneOr[files.Resourceish] = undefined.UNDEFINED,
+        bio: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> guilds.Member:
         route = routes.PATCH_MY_GUILD_MEMBER.compile(guild=guild)
         body = data_binding.JSONObjectBuilder()
         body.put("nick", nickname)
+        body.put("bio", bio)
+
+        stack = contextlib.AsyncExitStack()
+        tasks: list[asyncio.Task[str]] = []
+
+        async with stack:
+            if avatar is None:
+                body.put("avatar", None)
+            elif avatar is not undefined.UNDEFINED:
+                avatar_resource = files.ensure_resource(avatar)
+                stream = await stack.enter_async_context(avatar_resource.stream(executor=self._executor))
+
+                task = asyncio.create_task(stream.data_uri())
+                task.add_done_callback(lambda future: body.put("avatar", future.result()))
+                tasks.append(task)
+
+            if banner is None:
+                body.put("banner", None)
+            elif banner is not undefined.UNDEFINED:
+                banner_resource = files.ensure_resource(banner)
+                stream = await stack.enter_async_context(banner_resource.stream(executor=self._executor))
+
+                task = asyncio.create_task(stream.data_uri())
+                task.add_done_callback(lambda future: body.put("banner", future.result()))
+                tasks.append(task)
+
+            await asyncio.gather(*tasks)
 
         response = await self._request(route, json=body, reason=reason)
         assert isinstance(response, dict)
@@ -3610,7 +4032,7 @@ class RESTClientImpl(rest_api.RESTClient):
     async def add_role_to_member(
         self,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         role: snowflakes.SnowflakeishOr[guilds.PartialRole],
         *,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
@@ -3622,7 +4044,7 @@ class RESTClientImpl(rest_api.RESTClient):
     async def remove_role_from_member(
         self,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         role: snowflakes.SnowflakeishOr[guilds.PartialRole],
         *,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
@@ -3634,7 +4056,7 @@ class RESTClientImpl(rest_api.RESTClient):
     async def kick_user(
         self,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         *,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> None:
@@ -3645,7 +4067,7 @@ class RESTClientImpl(rest_api.RESTClient):
     def kick_member(
         self,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         *,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> typing.Coroutine[typing.Any, typing.Any, None]:
@@ -3655,7 +4077,7 @@ class RESTClientImpl(rest_api.RESTClient):
     async def ban_user(
         self,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         *,
         delete_message_seconds: undefined.UndefinedOr[time.Intervalish] = undefined.UNDEFINED,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
@@ -3672,7 +4094,7 @@ class RESTClientImpl(rest_api.RESTClient):
     def ban_member(
         self,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         *,
         delete_message_seconds: undefined.UndefinedOr[time.Intervalish] = undefined.UNDEFINED,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
@@ -3683,7 +4105,7 @@ class RESTClientImpl(rest_api.RESTClient):
     async def unban_user(
         self,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         *,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> None:
@@ -3694,15 +4116,36 @@ class RESTClientImpl(rest_api.RESTClient):
     def unban_member(
         self,
         guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
-        user: snowflakes.SnowflakeishOr[users.PartialUser],
+        user: snowflakes.SnowflakeishOr[users_.PartialUser],
         *,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> typing.Coroutine[typing.Any, typing.Any, None]:
         return self.unban_user(guild, user, reason=reason)
 
     @typing_extensions.override
+    async def bulk_ban_users(
+        self,
+        guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
+        users: snowflakes.SnowflakeishSequence[users_.PartialUser],
+        *,
+        delete_message_seconds: undefined.UndefinedOr[time.Intervalish] = undefined.UNDEFINED,
+        reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+    ) -> guilds.BulkBanResponse:
+        if isinstance(delete_message_seconds, datetime.timedelta):
+            delete_message_seconds = delete_message_seconds.total_seconds()
+
+        body = data_binding.JSONObjectBuilder()
+        body.put_snowflake_array("user_ids", users)
+        body.put("delete_message_seconds", delete_message_seconds)
+
+        route = routes.POST_GUILD_BULK_BAN.compile(guild=guild)
+        response = await self._request(route, json=body, reason=reason)
+        assert isinstance(response, dict)
+        return self._entity_factory.deserialize_bulk_ban_response(response)
+
+    @typing_extensions.override
     async def fetch_ban(
-        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], user: snowflakes.SnowflakeishOr[users.PartialUser]
+        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], user: snowflakes.SnowflakeishOr[users_.PartialUser]
     ) -> guilds.GuildBan:
         route = routes.GET_GUILD_BAN.compile(guild=guild, user=user)
         response = await self._request(route)
@@ -3716,17 +4159,17 @@ class RESTClientImpl(rest_api.RESTClient):
         /,
         *,
         newest_first: bool = False,
-        start_at: undefined.UndefinedOr[snowflakes.SearchableSnowflakeishOr[users.PartialUser]] = undefined.UNDEFINED,
+        start_at: undefined.UndefinedOr[snowflakes.SearchableSnowflakeishOr[users_.PartialUser]] = undefined.UNDEFINED,
     ) -> iterators.LazyIterator[guilds.GuildBan]:
         if start_at is undefined.UNDEFINED:
             start_at = snowflakes.Snowflake.max() if newest_first else snowflakes.Snowflake.min()
-        elif isinstance(start_at, datetime.datetime):
-            start_at = snowflakes.Snowflake.from_datetime(start_at)
-        else:
-            start_at = int(start_at)
 
         return special_endpoints_impl.GuildBanIterator(
-            self._entity_factory, self._request, guild, newest_first=newest_first, first_id=str(start_at)
+            self._entity_factory,
+            self._request,
+            guild,
+            newest_first=newest_first,
+            first_id=_to_searchable_snowflake_str(start_at),
         )
 
     @typing_extensions.override
@@ -3754,8 +4197,8 @@ class RESTClientImpl(rest_api.RESTClient):
         *,
         name: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         permissions: undefined.UndefinedOr[permissions_.Permissions] = permissions_.Permissions.NONE,
-        color: undefined.UndefinedOr[colors.Colorish] = undefined.UNDEFINED,
-        colour: undefined.UndefinedOr[colors.Colorish] = undefined.UNDEFINED,
+        color: undefined.UndefinedOr[colors.Colorish | colors.ColorGradient] = undefined.UNDEFINED,
+        colour: undefined.UndefinedOr[colors.Colorish | colors.ColorGradient] = undefined.UNDEFINED,
         hoist: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         icon: undefined.UndefinedOr[files.Resourceish] = undefined.UNDEFINED,
         unicode_emoji: undefined.UndefinedOr[str] = undefined.UNDEFINED,
@@ -3774,8 +4217,11 @@ class RESTClientImpl(rest_api.RESTClient):
         body = data_binding.JSONObjectBuilder()
         body.put("name", name)
         body.put("permissions", permissions)
-        body.put("color", color, conversion=colors.Color.of)
-        body.put("color", colour, conversion=colors.Color.of)
+        merged_color = colour if color is undefined.UNDEFINED else color
+        if isinstance(merged_color, colors.ColorGradient):
+            body.put("colors", merged_color, conversion=_serialize_color_gradient)
+        else:
+            body.put("color", merged_color, conversion=colors.Color.of)
         body.put("hoist", hoist)
         body.put("unicode_emoji", unicode_emoji)
         body.put("mentionable", mentionable)
@@ -3808,8 +4254,8 @@ class RESTClientImpl(rest_api.RESTClient):
         *,
         name: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         permissions: undefined.UndefinedOr[permissions_.Permissions] = undefined.UNDEFINED,
-        color: undefined.UndefinedOr[colors.Colorish] = undefined.UNDEFINED,
-        colour: undefined.UndefinedOr[colors.Colorish] = undefined.UNDEFINED,
+        color: undefined.UndefinedOr[colors.Colorish | colors.ColorGradient] = undefined.UNDEFINED,
+        colour: undefined.UndefinedOr[colors.Colorish | colors.ColorGradient] = undefined.UNDEFINED,
         hoist: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         icon: undefined.UndefinedNoneOr[files.Resourceish] = undefined.UNDEFINED,
         unicode_emoji: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
@@ -3829,8 +4275,11 @@ class RESTClientImpl(rest_api.RESTClient):
         body = data_binding.JSONObjectBuilder()
         body.put("name", name)
         body.put("permissions", permissions)
-        body.put("color", color, conversion=colors.Color.of)
-        body.put("color", colour, conversion=colors.Color.of)
+        merged_color = colour if color is undefined.UNDEFINED else color
+        if isinstance(merged_color, colors.ColorGradient):
+            body.put("colors", merged_color, conversion=_serialize_color_gradient)
+        else:
+            body.put("color", merged_color, conversion=colors.Color.of)
         body.put("hoist", hoist)
         body.put("unicode_emoji", unicode_emoji)
         body.put("mentionable", mentionable)
@@ -3855,6 +4304,16 @@ class RESTClientImpl(rest_api.RESTClient):
     ) -> None:
         route = routes.DELETE_GUILD_ROLE.compile(guild=guild, role=role)
         await self._request(route, reason=reason)
+
+    @typing_extensions.override
+    async def fetch_role_member_counts(
+        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild]
+    ) -> typing.Mapping[snowflakes.Snowflake, int]:
+        route = routes.GET_GUILD_ROLE_MEMBER_COUNTS.compile(guild=guild)
+        response = await self._request(route)
+        assert isinstance(response, dict)
+
+        return {snowflakes.Snowflake(role_id): int(count) for (role_id, count) in response.items()}
 
     @typing_extensions.override
     async def estimate_guild_prune_count(
@@ -3908,11 +4367,21 @@ class RESTClientImpl(rest_api.RESTClient):
     @typing_extensions.override
     async def fetch_guild_invites(
         self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild]
-    ) -> typing.Sequence[invites.InviteWithMetadata]:
+    ) -> typing.Sequence[invites.InviteWithMetadata] | typing.Sequence[invites.Invite]:
         route = routes.GET_GUILD_INVITES.compile(guild=guild)
         response = await self._request(route)
         assert isinstance(response, list)
-        return [self._entity_factory.deserialize_invite_with_metadata(invite_payload) for invite_payload in response]
+
+        # If we are missing MANAGE_GUILD, we will only get normal invites (no metadata)
+        if not response:
+            return []
+
+        if "created_at" in response[0]:
+            return [
+                self._entity_factory.deserialize_invite_with_metadata(invite_payload) for invite_payload in response
+            ]
+
+        return [self._entity_factory.deserialize_invite(invite_payload) for invite_payload in response]
 
     @typing_extensions.override
     async def fetch_integrations(
@@ -3947,10 +4416,7 @@ class RESTClientImpl(rest_api.RESTClient):
 
         body = data_binding.JSONObjectBuilder()
         body.put("enabled", enabled)
-        if channel is None:
-            body.put("channel", None)
-        elif channel is not undefined.UNDEFINED:
-            body.put_snowflake("channel", channel)
+        body.put_snowflake("channel", channel)
 
         response = await self._request(route, json=body, reason=reason)
         assert isinstance(response, dict)
@@ -3978,16 +4444,47 @@ class RESTClientImpl(rest_api.RESTClient):
 
         body.put("description", description)
         body.put("enabled", enabled)
-
-        if channels is not None:
-            body.put_array("welcome_channels", channels, conversion=self._entity_factory.serialize_welcome_channel)
-
-        else:
-            body.put("welcome_channels", None)
+        body.put_array("welcome_channels", channels, conversion=self._entity_factory.serialize_welcome_channel)
 
         response = await self._request(route, json=body)
         assert isinstance(response, dict)
         return self._entity_factory.deserialize_welcome_screen(response)
+
+    @typing_extensions.override
+    async def fetch_guild_onboarding(
+        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild]
+    ) -> guilds.GuildOnboarding:
+        route = routes.GET_GUILD_ONBOARDING.compile(guild=guild)
+        response = await self._request(route)
+        assert isinstance(response, dict)
+        return self._entity_factory.deserialize_guild_onboarding(response)
+
+    @typing_extensions.override
+    async def edit_guild_onboarding(
+        self,
+        guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
+        *,
+        default_channel_ids: undefined.UndefinedOr[
+            snowflakes.SnowflakeishSequence[channels_.GuildChannel]
+        ] = undefined.UNDEFINED,
+        enabled: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        mode: undefined.UndefinedOr[guilds.GuildOnboardingMode] = undefined.UNDEFINED,
+        prompts: undefined.UndefinedOr[
+            typing.Sequence[special_endpoints.GuildOnboardingPromptBuilder]
+        ] = undefined.UNDEFINED,
+        reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+    ) -> guilds.GuildOnboarding:
+        route = routes.PUT_GUILD_ONBOARDING.compile(guild=guild)
+        body = data_binding.JSONObjectBuilder()
+        body.put_snowflake_array("default_channel_ids", default_channel_ids)
+        body.put("enabled", enabled)
+        body.put("mode", mode, conversion=int)
+        if prompts is not undefined.UNDEFINED:
+            body.put("prompts", _build_prompts(prompts))
+
+        response = await self._request(route, json=body, reason=reason)
+        assert isinstance(response, dict)
+        return self._entity_factory.deserialize_guild_onboarding(response)
 
     @typing_extensions.override
     async def fetch_vanity_url(self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild]) -> invites.VanityURL:
@@ -4105,7 +4602,7 @@ class RESTClientImpl(rest_api.RESTClient):
             try:
                 command_objs.append(self._entity_factory.deserialize_command(payload, guild_id=guild_id))
 
-            except errors.UnrecognisedEntityError:  # noqa: PERF203 - Usage of try-except inside a loop
+            except errors.UnrecognisedEntityError:
                 pass
 
         return command_objs
@@ -4363,10 +4860,6 @@ class RESTClientImpl(rest_api.RESTClient):
         return special_endpoints_impl.InteractionModalBuilder(title=title, custom_id=custom_id)
 
     @typing_extensions.override
-    def interaction_premium_required_builder(self) -> special_endpoints.InteractionPremiumRequiredBuilder:
-        return special_endpoints_impl.InteractionPremiumRequiredBuilder()
-
-    @typing_extensions.override
     async def fetch_interaction_response(
         self, application: snowflakes.SnowflakeishOr[guilds.PartialApplication], token: str
     ) -> messages_.Message:
@@ -4396,12 +4889,12 @@ class RESTClientImpl(rest_api.RESTClient):
         poll: undefined.UndefinedOr[special_endpoints.PollBuilder] = undefined.UNDEFINED,
         mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         user_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[users.PartialUser] | bool
+            snowflakes.SnowflakeishSequence[users_.PartialUser] | bool
         ] = undefined.UNDEFINED,
         role_mentions: undefined.UndefinedOr[
             snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
         ] = undefined.UNDEFINED,
-    ) -> None:
+    ) -> base_interactions.InteractionCallbackResponse:
         route = routes.POST_INTERACTION_RESPONSE.compile(interaction=interaction, token=token)
 
         data, form = self._build_message_payload(
@@ -4423,11 +4916,17 @@ class RESTClientImpl(rest_api.RESTClient):
         body.put("type", response_type)
         body.put("data", data)
 
+        query = data_binding.StringMapBuilder()
+        query.put("with_response", True)
+
         if form is not None:
             form.add_field("payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON)
-            await self._request(route, form_builder=form, auth=None)
+            response = await self._request(route, form_builder=form, query=query, auth=None)
         else:
-            await self._request(route, json=body, auth=None)
+            response = await self._request(route, json=body, query=query, auth=None)
+
+        assert isinstance(response, dict)
+        return self._entity_factory.deserialize_interaction_callback_response(response)
 
     @typing_extensions.override
     async def create_interaction_voice_message_response(
@@ -4439,7 +4938,7 @@ class RESTClientImpl(rest_api.RESTClient):
         duration: float,
         *,
         flags: int | messages_.MessageFlag | undefined.UndefinedType = undefined.UNDEFINED,
-    ) -> None:
+    ) -> base_interactions.InteractionCallbackResponse:
         route = routes.POST_INTERACTION_RESPONSE.compile(interaction=interaction, token=token)
 
         data, form_builder = self._build_voice_message_payload(
@@ -4452,7 +4951,13 @@ class RESTClientImpl(rest_api.RESTClient):
 
         form_builder.add_field("payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON)
 
-        await self._request(route, form_builder=form_builder, auth=None)
+        query = data_binding.StringMapBuilder()
+        query.put("with_response", True)
+
+        response = await self._request(route, form_builder=form_builder, query=query, auth=None)
+
+        assert isinstance(response, dict)
+        return self._entity_factory.deserialize_interaction_callback_response(response)
 
     @typing_extensions.override
     async def edit_interaction_response(
@@ -4473,7 +4978,7 @@ class RESTClientImpl(rest_api.RESTClient):
         embeds: undefined.UndefinedNoneOr[typing.Sequence[embeds_.Embed]] = undefined.UNDEFINED,
         mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         user_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[users.PartialUser] | bool
+            snowflakes.SnowflakeishSequence[users_.PartialUser] | bool
         ] = undefined.UNDEFINED,
         role_mentions: undefined.UndefinedOr[
             snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
@@ -4539,8 +5044,11 @@ class RESTClientImpl(rest_api.RESTClient):
         interaction: snowflakes.SnowflakeishOr[base_interactions.PartialInteraction],
         token: str,
         choices: typing.Sequence[special_endpoints.AutocompleteChoiceBuilder],
-    ) -> None:
+    ) -> base_interactions.InteractionCallbackResponse:
         route = routes.POST_INTERACTION_RESPONSE.compile(interaction=interaction, token=token)
+
+        query = data_binding.StringMapBuilder()
+        query.put("with_response", True)
 
         body = data_binding.JSONObjectBuilder()
         body.put("type", base_interactions.ResponseType.AUTOCOMPLETE)
@@ -4549,7 +5057,10 @@ class RESTClientImpl(rest_api.RESTClient):
         data.put("choices", [{"name": choice.name, "value": choice.value} for choice in choices])
 
         body.put("data", data)
-        await self._request(route, json=body, auth=None)
+        response = await self._request(route, json=body, query=query, auth=None)
+
+        assert isinstance(response, dict)
+        return self._entity_factory.deserialize_interaction_callback_response(response)
 
     @typing_extensions.override
     async def create_modal_response(
@@ -4561,7 +5072,7 @@ class RESTClientImpl(rest_api.RESTClient):
         custom_id: str,
         component: undefined.UndefinedOr[special_endpoints.ComponentBuilder] = undefined.UNDEFINED,
         components: undefined.UndefinedOr[typing.Sequence[special_endpoints.ComponentBuilder]] = undefined.UNDEFINED,
-    ) -> None:
+    ) -> base_interactions.InteractionCallbackResponse:
         if undefined.all_undefined(component, components) or not undefined.any_undefined(component, components):
             msg = "Must specify exactly only one of 'component' or 'components'"
             raise ValueError(msg)
@@ -4582,7 +5093,13 @@ class RESTClientImpl(rest_api.RESTClient):
         body.put("type", base_interactions.ResponseType.MODAL)
         body.put("data", data)
 
-        await self._request(route, json=body, auth=None)
+        query = data_binding.StringMapBuilder()
+        query.put("with_response", True)
+
+        response = await self._request(route, json=body, query=query, auth=None)
+
+        assert isinstance(response, dict)
+        return self._entity_factory.deserialize_interaction_callback_response(response)
 
     @typing_extensions.override
     def build_message_action_row(self) -> special_endpoints.MessageActionRowBuilder:
@@ -4591,18 +5108,6 @@ class RESTClientImpl(rest_api.RESTClient):
     @typing_extensions.override
     def build_modal_action_row(self) -> special_endpoints.ModalActionRowBuilder:
         return special_endpoints_impl.ModalActionRowBuilder()
-
-    @typing_extensions.override
-    async def create_premium_required_response(
-        self, interaction: snowflakes.SnowflakeishOr[base_interactions.PartialInteraction], token: str
-    ) -> None:
-        route = routes.POST_INTERACTION_RESPONSE.compile(interaction=interaction, token=token)
-
-        body = data_binding.JSONObjectBuilder()
-        body.put("type", base_interactions.ResponseType.PREMIUM_REQUIRED)
-        body.put("data", {})
-
-        await self._request(route, json=body, auth=None)
 
     @typing_extensions.override
     async def fetch_scheduled_event(
@@ -4647,6 +5152,7 @@ class RESTClientImpl(rest_api.RESTClient):
         image: undefined.UndefinedOr[files.Resourceish] = undefined.UNDEFINED,
         privacy_level: undefined.UndefinedOr[int | scheduled_events.EventPrivacyLevel] = undefined.UNDEFINED,
         status: undefined.UndefinedOr[int | scheduled_events.ScheduledEventStatus] = undefined.UNDEFINED,
+        recurrence_rule: undefined.UndefinedNoneOr[scheduled_events.ScheduledEventRecurrenceRule] = undefined.UNDEFINED,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> data_binding.JSONObject:
         body = data_binding.JSONObjectBuilder()
@@ -4658,6 +5164,7 @@ class RESTClientImpl(rest_api.RESTClient):
         body.put("description", description)
         body.put("entity_type", entity_type)
         body.put("status", status)
+        body.put("recurrence_rule", recurrence_rule, conversion=_serialize_recurrence_rule)
 
         if image is not undefined.UNDEFINED:
             image_resource = files.ensure_resource(image)
@@ -4684,6 +5191,7 @@ class RESTClientImpl(rest_api.RESTClient):
         description: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         image: undefined.UndefinedOr[files.Resourceish] = undefined.UNDEFINED,
         privacy_level: int | scheduled_events.EventPrivacyLevel = scheduled_events.EventPrivacyLevel.GUILD_ONLY,
+        recurrence_rule: undefined.UndefinedOr[scheduled_events.ScheduledEventRecurrenceRule] = undefined.UNDEFINED,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> scheduled_events.ScheduledExternalEvent:
         route = routes.POST_GUILD_SCHEDULED_EVENT.compile(guild=guild)
@@ -4697,6 +5205,7 @@ class RESTClientImpl(rest_api.RESTClient):
             end_time=end_time,
             image=image,
             privacy_level=privacy_level,
+            recurrence_rule=recurrence_rule,
             reason=reason,
         )
         return self._entity_factory.deserialize_scheduled_external_event(response)
@@ -4714,6 +5223,7 @@ class RESTClientImpl(rest_api.RESTClient):
         end_time: undefined.UndefinedOr[datetime.datetime] = undefined.UNDEFINED,
         image: undefined.UndefinedOr[files.Resourceish] = undefined.UNDEFINED,
         privacy_level: int | scheduled_events.EventPrivacyLevel = scheduled_events.EventPrivacyLevel.GUILD_ONLY,
+        recurrence_rule: undefined.UndefinedOr[scheduled_events.ScheduledEventRecurrenceRule] = undefined.UNDEFINED,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> scheduled_events.ScheduledStageEvent:
         route = routes.POST_GUILD_SCHEDULED_EVENT.compile(guild=guild)
@@ -4727,6 +5237,7 @@ class RESTClientImpl(rest_api.RESTClient):
             end_time=end_time,
             image=image,
             privacy_level=privacy_level,
+            recurrence_rule=recurrence_rule,
             reason=reason,
         )
         return self._entity_factory.deserialize_scheduled_stage_event(response)
@@ -4744,6 +5255,7 @@ class RESTClientImpl(rest_api.RESTClient):
         end_time: undefined.UndefinedOr[datetime.datetime] = undefined.UNDEFINED,
         image: undefined.UndefinedOr[files.Resourceish] = undefined.UNDEFINED,
         privacy_level: int | scheduled_events.EventPrivacyLevel = scheduled_events.EventPrivacyLevel.GUILD_ONLY,
+        recurrence_rule: undefined.UndefinedOr[scheduled_events.ScheduledEventRecurrenceRule] = undefined.UNDEFINED,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> scheduled_events.ScheduledVoiceEvent:
         route = routes.POST_GUILD_SCHEDULED_EVENT.compile(guild=guild)
@@ -4757,6 +5269,7 @@ class RESTClientImpl(rest_api.RESTClient):
             end_time=end_time,
             image=image,
             privacy_level=privacy_level,
+            recurrence_rule=recurrence_rule,
             reason=reason,
         )
         return self._entity_factory.deserialize_scheduled_voice_event(response)
@@ -4778,6 +5291,7 @@ class RESTClientImpl(rest_api.RESTClient):
         start_time: undefined.UndefinedOr[datetime.datetime] = undefined.UNDEFINED,
         end_time: undefined.UndefinedNoneOr[datetime.datetime] = undefined.UNDEFINED,
         status: undefined.UndefinedOr[int | scheduled_events.ScheduledEventStatus] = undefined.UNDEFINED,
+        recurrence_rule: undefined.UndefinedNoneOr[scheduled_events.ScheduledEventRecurrenceRule] = undefined.UNDEFINED,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
     ) -> scheduled_events.ScheduledEvent:
         route = routes.PATCH_GUILD_SCHEDULED_EVENT.compile(guild=guild, scheduled_event=event)
@@ -4801,6 +5315,7 @@ class RESTClientImpl(rest_api.RESTClient):
             location=location,
             privacy_level=privacy_level,
             status=status,
+            recurrence_rule=recurrence_rule,
             reason=reason,
         )
         return self._entity_factory.deserialize_scheduled_event(response)
@@ -4824,17 +5339,18 @@ class RESTClientImpl(rest_api.RESTClient):
         /,
         *,
         newest_first: bool = False,
-        start_at: undefined.UndefinedOr[snowflakes.SearchableSnowflakeishOr[users.PartialUser]] = undefined.UNDEFINED,
+        start_at: undefined.UndefinedOr[snowflakes.SearchableSnowflakeishOr[users_.PartialUser]] = undefined.UNDEFINED,
     ) -> iterators.LazyIterator[scheduled_events.ScheduledEventUser]:
         if start_at is undefined.UNDEFINED:
             start_at = snowflakes.Snowflake.max() if newest_first else snowflakes.Snowflake.min()
-        elif isinstance(start_at, datetime.datetime):
-            start_at = snowflakes.Snowflake.from_datetime(start_at)
-        else:
-            start_at = int(start_at)
 
         return special_endpoints_impl.ScheduledEventUserIterator(
-            self._entity_factory, self._request, guild, event, first_id=str(start_at), newest_first=newest_first
+            self._entity_factory,
+            self._request,
+            guild,
+            event,
+            first_id=_to_searchable_snowflake_str(start_at),
+            newest_first=newest_first,
         )
 
     @typing_extensions.override
@@ -4853,19 +5369,24 @@ class RESTClientImpl(rest_api.RESTClient):
         application: snowflakes.SnowflakeishOr[guilds.PartialApplication],
         /,
         *,
-        user: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users.PartialUser]] = undefined.UNDEFINED,
+        user: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users_.PartialUser]] = undefined.UNDEFINED,
         guild: undefined.UndefinedOr[snowflakes.SnowflakeishOr[guilds.PartialGuild]] = undefined.UNDEFINED,
+        skus: undefined.UndefinedOr[snowflakes.SnowflakeishSequence[monetization.SKU]] = undefined.UNDEFINED,
         before: undefined.UndefinedOr[snowflakes.SearchableSnowflakeish] = undefined.UNDEFINED,
         after: undefined.UndefinedOr[snowflakes.SearchableSnowflakeish] = undefined.UNDEFINED,
         limit: undefined.UndefinedOr[int] = undefined.UNDEFINED,
         exclude_ended: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        exclude_deleted: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
     ) -> typing.Sequence[monetization.Entitlement]:
         query = data_binding.StringMapBuilder()
 
         query.put("user_id", user)
         query.put("guild_id", guild)
+        if skus is not undefined.UNDEFINED:
+            query.put("sku_ids", ",".join(str(int(sku)) for sku in skus))
         query.put("limit", limit)
         query.put("exclude_ended", exclude_ended)
+        query.put("exclude_deleted", exclude_deleted)
         query.put("before", before)
         query.put("after", after)
 
@@ -4876,13 +5397,34 @@ class RESTClientImpl(rest_api.RESTClient):
         return [self._entity_factory.deserialize_entitlement(payload) for payload in response]
 
     @typing_extensions.override
+    async def fetch_entitlement(
+        self,
+        application: snowflakes.SnowflakeishOr[guilds.PartialApplication],
+        entitlement: snowflakes.SnowflakeishOr[monetization.Entitlement],
+    ) -> monetization.Entitlement:
+        route = routes.GET_APPLICATION_ENTITLEMENT.compile(application=application, entitlement=entitlement)
+        response = await self._request(route)
+        assert isinstance(response, dict)
+
+        return self._entity_factory.deserialize_entitlement(response)
+
+    @typing_extensions.override
+    async def consume_entitlement(
+        self,
+        application: snowflakes.SnowflakeishOr[guilds.PartialApplication],
+        entitlement: snowflakes.SnowflakeishOr[monetization.Entitlement],
+    ) -> None:
+        route = routes.POST_APPLICATION_ENTITLEMENT_CONSUME.compile(application=application, entitlement=entitlement)
+        await self._request(route)
+
+    @typing_extensions.override
     async def create_test_entitlement(
         self,
         application: snowflakes.SnowflakeishOr[guilds.PartialApplication],
         /,
         *,
         sku: snowflakes.SnowflakeishOr[monetization.SKU],
-        owner_id: guilds.PartialGuild | users.PartialUser | snowflakes.Snowflakeish,
+        owner_id: guilds.PartialGuild | users_.PartialUser | snowflakes.Snowflakeish,
         owner_type: int | monetization.EntitlementOwnerType,
     ) -> monetization.Entitlement:
         body = data_binding.JSONObjectBuilder()
@@ -4975,9 +5517,9 @@ class RESTClientImpl(rest_api.RESTClient):
         answer_id: int,
         /,
         *,
-        after: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users.PartialUser]] = undefined.UNDEFINED,
+        after: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users_.PartialUser]] = undefined.UNDEFINED,
         limit: undefined.UndefinedOr[int] = undefined.UNDEFINED,
-    ) -> typing.Sequence[users.User]:
+    ) -> typing.Sequence[users_.User]:
         route = routes.GET_POLL_ANSWER.compile(channel=channel, message=message, answer=answer_id)
 
         query = data_binding.StringMapBuilder()
@@ -4986,9 +5528,9 @@ class RESTClientImpl(rest_api.RESTClient):
 
         response = await self._request(route, query=query)
 
-        assert isinstance(response, list)
+        assert isinstance(response, dict)
 
-        return [self._entity_factory.deserialize_user(payload) for payload in response]
+        return [self._entity_factory.deserialize_user(payload) for payload in response["users"]]
 
     @typing_extensions.override
     async def end_poll(

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 __all__: typing.Sequence[str] = ("GatewayShardImpl",)
 
+import abc
 import asyncio
 import contextlib
 import logging
@@ -36,6 +37,7 @@ import zlib
 import aiohttp
 
 from hikari import _about as about
+from hikari import capabilities as capabilities_
 from hikari import errors
 from hikari import intents as intents_
 from hikari import presences
@@ -61,6 +63,22 @@ if typing.TYPE_CHECKING:
     from hikari.api import event_manager as event_manager_
     from hikari.impl import config
 
+    # TODO: drop when removing backports.zstd
+    class _ZstdDecompressor(typing.Protocol):
+        def decompress(self, data: bytes, max_length: int = ...) -> bytes:
+            raise NotImplementedError
+
+
+if sys.version_info >= (3, 14):
+    _DEFAULT_COMPRESS_TYPE = shard.GatewayCompression.TRANSPORT_ZSTD_STREAM
+else:
+    try:
+        import backports.zstd  # noqa: F401
+    except ModuleNotFoundError:
+        _DEFAULT_COMPRESS_TYPE = shard.GatewayCompression.TRANSPORT_ZLIB_STREAM
+    else:
+        _DEFAULT_COMPRESS_TYPE = shard.GatewayCompression.TRANSPORT_ZSTD_STREAM
+
 # Important attributes
 _D: typing.Final[str] = sys.intern("d")
 _T: typing.Final[str] = sys.intern("t")
@@ -79,9 +97,11 @@ _REQUEST_GUILD_MEMBERS: typing.Final[int] = 8
 _INVALID_SESSION: typing.Final[int] = 9
 _HELLO: typing.Final[int] = 10
 _HEARTBEAT_ACK: typing.Final[int] = 11
+_REQUEST_CHANNEL_INFO: typing.Final[int] = 43
 # Special dispatches
 _READY: typing.Final[str] = sys.intern("READY")
 _RESUMED: typing.Final[str] = sys.intern("RESUMED")
+_RATE_LIMITED: typing.Final[str] = sys.intern("RATE_LIMITED")
 # If we disconnect within this period of time after starting, we should
 # use an exponential backoff before restarting.
 _BACKOFF_WINDOW: typing.Final[float] = 30.0
@@ -98,7 +118,7 @@ _TOTAL_RATELIMIT: typing.Final[tuple[float, int]] = (60.0, 120)
 # to get around (leaving 3 slots for it).
 _NON_PRIORITY_RATELIMIT: typing.Final[tuple[float, int]] = (60.0, 117)
 # Used to identify the end of a ZLIB payload
-_ZLIB_SUFFIX: typing.Final[bytes] = b"\x00\x00\xff\xff"
+_ZLIB_SYNC_FLUSH: typing.Final[bytes] = b"\x00\x00\xff\xff"
 # Close codes which don't invalidate the current session.
 _RECONNECTABLE_CLOSE_CODES: frozenset[errors.ShardCloseCode] = frozenset(
     (
@@ -120,8 +140,7 @@ def _log_filterer(token: bytes) -> typing.Callable[[bytes], bytes]:
     return filterer
 
 
-@typing.final
-class _GatewayTransport:
+class _GatewayTransport(abc.ABC):
     """Internal component to handle lower-level communication logic.
 
     This includes translating aiohttp error conditions to hikari ones,
@@ -131,13 +150,12 @@ class _GatewayTransport:
     Payload logging is also performed here.
     """
 
-    __slots__ = ("_exit_stack", "_log_filterer", "_logger", "_receive_and_check", "_sent_close", "_ws", "_zlib")
+    __slots__ = ("_exit_stack", "_log_filterer", "_logger", "_sent_close", "_ws")
 
     def __init__(
         self,
         *,
-        ws: aiohttp.ClientWebSocketResponse,
-        transport_compression: bool,
+        ws: aiohttp.ClientWebSocketResponse[typing.Literal[False]],
         exit_stack: contextlib.AsyncExitStack,
         logger: logging.Logger,
         log_filterer: typing.Callable[[bytes], bytes],
@@ -147,12 +165,6 @@ class _GatewayTransport:
         self._exit_stack = exit_stack
         self._sent_close = False
         self._ws = ws
-        self._zlib = zlib.decompressobj()
-
-        if transport_compression:
-            self._receive_and_check = self._receive_and_check_zlib
-        else:
-            self._receive_and_check = self._receive_and_check_text
 
     async def send_close(self, *, code: int, message: bytes) -> None:
         if self._sent_close:
@@ -161,22 +173,24 @@ class _GatewayTransport:
         self._sent_close = True
         self._logger.debug("sending close frame with code %s and message %s", code, message)
         try:
-            await asyncio.wait_for(self._ws.close(code=code, message=message), timeout=5)
+            async with asyncio.timeout(5):
+                await self._ws.close(code=code, message=message)
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             self._logger.debug("failed to send close frame in time, probably connection issues")
 
         finally:
             await self._exit_stack.aclose()
 
             # We have to sleep to allow aiohttp time to close SSL transports...
-            # This code can be removed in aiohttp v4.0.0
+            # This code can be once aiohttp 3.12.6 is the minimum required version
             # https://github.com/aio-libs/aiohttp/issues/1925
             # https://docs.aiohttp.org/en/stable/client_advanced.html#graceful-shutdown
             await asyncio.sleep(0.25)
 
     async def receive_json(self) -> data_binding.JSONObject:
         pl = await self._receive_and_check()
+
         if self._logger.isEnabledFor(ux.TRACE):
             filtered = self._log_filterer(pl)
             self._logger.log(ux.TRACE, "received payload with size %s\n    %s", len(pl), filtered)
@@ -220,40 +234,8 @@ class _GatewayTransport:
         reason = f"{message.data!r} [extra={message.extra!r}, type={message.type}]"
         raise errors.GatewayTransportError(reason) from self._ws.exception()
 
-    async def _receive_and_check_text(self) -> bytes:
-        message = await self._ws.receive()
-
-        if message.type == aiohttp.WSMsgType.TEXT:
-            assert isinstance(message.data, str)
-            return message.data.encode()
-
-        self._handle_other_message(message)  # noqa: RET503 - Missing `return None`
-
-    async def _receive_and_check_zlib(self) -> bytes:
-        message = await self._ws.receive()
-
-        if message.type == aiohttp.WSMsgType.BINARY:
-            if message.data.endswith(_ZLIB_SUFFIX):
-                # Hot and fast path: we already have the full message
-                # in a single frame
-                return self._zlib.decompress(message.data)
-
-            # Cold and slow path: we need to keep receiving frames to complete
-            # the whole message. Only then do we create a buffer
-            buff = bytearray(message.data)
-
-            while not buff.endswith(_ZLIB_SUFFIX):
-                message = await self._ws.receive()
-
-                if message.type == aiohttp.WSMsgType.BINARY:
-                    buff.extend(message.data)
-                    continue
-
-                self._handle_other_message(message)
-
-            return self._zlib.decompress(buff)
-
-        self._handle_other_message(message)  # noqa: RET503 - Missing `return None`
+    @abc.abstractmethod
+    async def _receive_and_check(self) -> bytes: ...
 
     @classmethod
     async def connect(
@@ -263,7 +245,7 @@ class _GatewayTransport:
         logger: logging.Logger,
         proxy_settings: config.ProxySettings,
         log_filterer: typing.Callable[[bytes], bytes],
-        transport_compression: bool,
+        compression: shard.GatewayCompression | None,
         url: str,
     ) -> _GatewayTransport:
         """Generate a single-use websocket connection.
@@ -275,7 +257,7 @@ class _GatewayTransport:
 
         try:
             try:
-                connector = net.create_tcp_connector(http_settings=http_settings, dns_cache=False, limit=1)
+                connector = net.create_tcp_connector(http_settings=http_settings, dns_cache=False)
                 client_session = await exit_stack.enter_async_context(
                     net.create_client_session(
                         connector=connector,
@@ -286,33 +268,41 @@ class _GatewayTransport:
                     )
                 )
 
+                web_socket: aiohttp.ClientWebSocketResponse[typing.Literal[False]]
                 web_socket = await exit_stack.enter_async_context(
                     client_session.ws_connect(
                         max_msg_size=0,
                         proxy=proxy_settings.url,
                         proxy_headers=proxy_settings.headers,
                         url=url,
+                        decode_text=False,
                         # We manage this ourselves
                         autoclose=False,
                     )
                 )
 
-                return cls(
-                    ws=web_socket,
-                    transport_compression=transport_compression,
-                    exit_stack=exit_stack,
-                    logger=logger,
-                    log_filterer=log_filterer,
-                )
+                transport_cls: type[_GatewayTransport]
+                if compression == shard.GatewayCompression.TRANSPORT_ZSTD_STREAM:
+                    transport_cls = _GatewayZstdStreamTransport
+                elif compression == shard.GatewayCompression.TRANSPORT_ZLIB_STREAM:
+                    transport_cls = _GatewayZlibStreamTransport
+                elif compression == shard.GatewayCompression.PAYLOAD_ZLIB_STREAM:
+                    transport_cls = _GatewayZlibMessageTransport
+                else:
+                    transport_cls = _GatewayBasicTransport
 
-            except (aiohttp.ClientConnectionError, aiohttp.ClientResponseError, asyncio.TimeoutError) as ex:
+                logger.debug("Using '%s' compression", compression)
+
+                return transport_cls(ws=web_socket, exit_stack=exit_stack, logger=logger, log_filterer=log_filterer)
+
+            except (TimeoutError, aiohttp.ClientConnectionError, aiohttp.ClientResponseError) as ex:
                 # If we cannot do DNS lookup, this will fail with an aiohttp.ClientConnectionError
-                # usually, but it might also fail with asyncio.TimeoutError if its gets stuck in a weird way
+                # usually, but it might also fail with TimeoutError if its gets stuck in a weird way
                 #
                 # aiohttp.ClientResponseError has a really bad str, so we use the repr instead
                 if isinstance(ex, aiohttp.ClientResponseError):
                     reason = repr(ex)
-                elif isinstance(ex, asyncio.TimeoutError):
+                elif isinstance(ex, TimeoutError):
                     reason = "Timeout exceeded"
                 else:
                     reason = str(ex)
@@ -322,12 +312,109 @@ class _GatewayTransport:
             await exit_stack.aclose()
 
             # We have to sleep to allow aiohttp time to close SSL transports...
-            # This code can be removed in aiohttp v4.0.0
+            # This code can be once aiohttp 3.12.6 is the minimum required version
             # https://github.com/aio-libs/aiohttp/issues/1925
             # https://docs.aiohttp.org/en/stable/client_advanced.html#graceful-shutdown
             await asyncio.sleep(0.25)
 
             raise
+
+
+class _GatewayZlibStreamTransport(_GatewayTransport):
+    __slots__ = ("_inflator",)
+
+    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:  # noqa: ANN401
+        super().__init__(*args, **kwargs)
+        self._inflator = zlib.decompressobj()
+
+    @typing_extensions.override  # noqa: RET503 - ruff doesn't understand `typing.NoReturn`
+    async def _receive_and_check(self) -> bytes:
+        message = await self._ws.receive()
+
+        if message.type == aiohttp.WSMsgType.BINARY:
+            assert isinstance(message.data, bytes)
+            if message.data.endswith(_ZLIB_SYNC_FLUSH):
+                # Hot and fast path: we already have the full message
+                # in a single frame
+                return self._inflator.decompress(message.data)
+
+            # Cold and slow path: we need to keep receiving frames to complete
+            # the whole message. Only then do we create a buffer
+            buff = bytearray(message.data)
+
+            while not buff.endswith(_ZLIB_SYNC_FLUSH):
+                message = await self._ws.receive()
+
+                if message.type == aiohttp.WSMsgType.BINARY:
+                    assert isinstance(message.data, bytes)
+                    buff.extend(message.data)
+                    continue
+
+                self._handle_other_message(message)  # type: ignore[arg-type]
+
+            return self._inflator.decompress(buff)
+
+        self._handle_other_message(message)  # type: ignore[arg-type]
+
+
+class _GatewayZstdStreamTransport(_GatewayTransport):
+    __slots__ = ("_inflator",)
+
+    def __init__(self, *args: typing.Any, **kwargs: typing.Any) -> None:  # noqa: ANN401
+        super().__init__(*args, **kwargs)
+        self._inflator: _ZstdDecompressor
+
+        if sys.version_info >= (3, 14):
+            from compression import zstd  # noqa: PLC0415
+        else:
+            try:
+                from backports import zstd  # noqa: PLC0415
+            except (ModuleNotFoundError, ImportError) as exc:
+                msg = "You must install the optional `hikari[zstd]` dependencies to use the zstd stream compression."
+                raise RuntimeError(msg) from exc
+
+        self._inflator = zstd.ZstdDecompressor()
+
+    @typing_extensions.override  # noqa: RET503 - ruff doesn't understand `typing.NoReturn`
+    async def _receive_and_check(self) -> bytes:
+        message = await self._ws.receive()
+
+        if message.type == aiohttp.WSMsgType.BINARY:
+            assert isinstance(message.data, bytes)
+            return self._inflator.decompress(message.data)
+
+        self._handle_other_message(message)  # type: ignore[arg-type]
+
+
+class _GatewayZlibMessageTransport(_GatewayTransport):
+    __slots__ = ()
+
+    @typing_extensions.override  # noqa: RET503 - ruff doesn't understand `typing.NoReturn`
+    async def _receive_and_check(self) -> bytes:
+        message = await self._ws.receive()
+
+        if message.type == aiohttp.WSMsgType.BINARY:
+            assert isinstance(message.data, bytes)
+            return zlib.decompress(message.data)
+        if message.type == aiohttp.WSMsgType.TEXT:
+            assert isinstance(message.data, bytes)
+            return message.data
+
+        self._handle_other_message(message)  # type: ignore[arg-type]
+
+
+class _GatewayBasicTransport(_GatewayTransport):
+    __slots__ = ()
+
+    @typing_extensions.override  # noqa: RET503 - ruff doesn't understand `typing.NoReturn`
+    async def _receive_and_check(self) -> bytes:
+        message = await self._ws.receive()
+
+        if message.type == aiohttp.WSMsgType.TEXT:
+            assert isinstance(message.data, bytes)
+            return message.data
+
+        self._handle_other_message(message)  # type: ignore[arg-type]
 
 
 def _serialize_datetime(dt: datetime.datetime | None) -> int | None:
@@ -398,6 +485,11 @@ class GatewayShardImpl(shard.GatewayShard):
         The initial status to set on login for the shard.
     intents
         Collection of intents to use.
+    capabilities
+        Collection of capabilities to declare.
+
+        These opt the application into gateway behaviors such as
+        [`hikari.capabilities.GatewayCapabilities.CHANNEL_OBFUSCATION`][].
     large_threshold
         The number of members to have in a guild for it to be considered large.
     shard_id
@@ -414,6 +506,8 @@ class GatewayShardImpl(shard.GatewayShard):
 
     __slots__: typing.Sequence[str] = (
         "_activity",
+        "_capabilities",
+        "_compression",
         "_event_factory",
         "_event_manager",
         "_gateway_url",
@@ -439,7 +533,6 @@ class GatewayShardImpl(shard.GatewayShard):
         "_status",
         "_token",
         "_total_rate_limit",
-        "_transport_compression",
         "_user_id",
         "_ws",
     )
@@ -447,12 +540,13 @@ class GatewayShardImpl(shard.GatewayShard):
     def __init__(
         self,
         *,
-        compression: str | None = shard.GatewayCompression.TRANSPORT_ZLIB_STREAM,
+        compression: shard.GatewayCompression | None = _DEFAULT_COMPRESS_TYPE,
         initial_activity: presences.Activity | None = None,
         initial_idle_since: datetime.datetime | None = None,
         initial_is_afk: bool = False,
         initial_status: presences.Status = presences.Status.ONLINE,
         intents: intents_.Intents,
+        capabilities: capabilities_.GatewayCapabilities = capabilities_.GatewayCapabilities.NONE,
         large_threshold: int = 250,
         shard_id: int = 0,
         shard_count: int = 1,
@@ -468,11 +562,8 @@ class GatewayShardImpl(shard.GatewayShard):
             msg = f"Unsupported gateway data format: {data_format}"
             raise NotImplementedError(msg)
 
-        if compression and compression != shard.GatewayCompression.TRANSPORT_ZLIB_STREAM:
-            msg = f"Unsupported compression format {compression}"
-            raise NotImplementedError(msg)
-
         self._activity = initial_activity
+        self._capabilities = capabilities
         self._event_manager = event_manager
         self._event_factory = event_factory
         self._gateway_url = url
@@ -502,9 +593,14 @@ class GatewayShardImpl(shard.GatewayShard):
         self._total_rate_limit = rate_limits.WindowedBurstRateLimiter(
             f"shard {shard_id} total rate limit", *_TOTAL_RATELIMIT
         )
-        self._transport_compression = compression is not None
+        self._compression = compression
         self._user_id: snowflakes.Snowflake | None = None
         self._ws: _GatewayTransport | None = None
+
+    @property
+    @typing_extensions.override
+    def capabilities(self) -> capabilities_.GatewayCapabilities:
+        return self._capabilities
 
     @property
     @typing_extensions.override
@@ -573,7 +669,7 @@ class GatewayShardImpl(shard.GatewayShard):
             msg = "Cannot join an inactive shard"
             raise errors.ComponentStateConflictError(msg)
 
-        await asyncio.wait_for(asyncio.shield(self._keep_alive_task), timeout=None)
+        await asyncio.shield(self._keep_alive_task)
 
     async def _send_json(self, data: data_binding.JSONObject, *, priority: bool = False) -> None:
         if not priority:
@@ -634,6 +730,18 @@ class GatewayShardImpl(shard.GatewayShard):
         await self._send_json({_OP: _REQUEST_GUILD_MEMBERS, _D: payload})
 
     @typing_extensions.override
+    async def request_channel_info(
+        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], *, fields: typing.Sequence[shard.ChannelInfoField]
+    ) -> None:
+        self._check_if_connected()
+
+        payload = data_binding.JSONObjectBuilder()
+        payload.put_snowflake("guild_id", guild)
+        payload.put("fields", [str(field) for field in fields])
+
+        await self._send_json({_OP: _REQUEST_CHANNEL_INFO, _D: payload})
+
+    @typing_extensions.override
     async def start(self) -> None:
         if self._keep_alive_task or self._handshake_event:
             msg = "Cannot run more than one instance of one shard concurrently"
@@ -691,11 +799,11 @@ class GatewayShardImpl(shard.GatewayShard):
     async def _send_heartbeat(self) -> None:
         self._logger.log(ux.TRACE, "sending HEARTBEAT [s:%s]", self._seq)
         await self._send_json({_OP: _HEARTBEAT, _D: self._seq}, priority=True)
-        self._last_heartbeat_sent = time.monotonic()
+        self._last_heartbeat_sent = time.time()
 
     async def _heartbeat(self, heartbeat_interval: float) -> None:
         # Prevent immediately zombie-ing.
-        self._last_heartbeat_ack_received = time.monotonic()
+        self._last_heartbeat_ack_received = time.time()
         self._logger.debug("starting heartbeat with interval %ss", heartbeat_interval)
 
         while True:
@@ -704,7 +812,7 @@ class GatewayShardImpl(shard.GatewayShard):
                 self._logger.error(
                     "connection has not received a HEARTBEAT_ACK for approx %.1fs and is being disconnected; "
                     "will attempt to reconnect",
-                    time.monotonic() - self._last_heartbeat_ack_received,
+                    time.time() - self._last_heartbeat_ack_received,
                 )
                 return
 
@@ -712,7 +820,7 @@ class GatewayShardImpl(shard.GatewayShard):
 
             await asyncio.sleep(heartbeat_interval)
 
-    async def _poll_events(self) -> None:
+    async def _poll_events(self) -> None:  # noqa: PLR0912 - Too many branches
         assert self._ws is not None
         assert self._handshake_event is not None
 
@@ -751,6 +859,14 @@ class GatewayShardImpl(shard.GatewayShard):
                 elif name == _RESUMED:
                     self._logger.info("resumed session [session:%s, seq:%s]", self._session_id, self._seq)
                     self._handshake_event.set()
+                elif name == _RATE_LIMITED:
+                    self._logger.warning(
+                        "rate-limited on opcode %d for %.1fs [session:%s, metadata:%s]",
+                        data["opcode"],
+                        data["retry_after"],
+                        self._session_id,
+                        data["meta"],
+                    )
 
                 try:
                     self._event_manager.consume_raw_event(name, self, data)
@@ -758,7 +874,7 @@ class GatewayShardImpl(shard.GatewayShard):
                     self._logger.debug("ignoring unknown event %s:\n    %r", name, data)
 
             elif op == _HEARTBEAT_ACK:
-                now = time.monotonic()
+                now = time.time()
                 self._last_heartbeat_ack_received = now
                 self._heartbeat_latency = now - self._last_heartbeat_sent
                 self._logger.log(ux.TRACE, "received HEARTBEAT ACK in %.1fms", self._heartbeat_latency * 1_000)
@@ -799,8 +915,10 @@ class GatewayShardImpl(shard.GatewayShard):
         query["v"] = str(urls.VERSION)
         query["encoding"] = "json"
 
-        if self._transport_compression:
+        if self._compression == shard.GatewayCompression.TRANSPORT_ZLIB_STREAM:
             query["compress"] = "zlib-stream"
+        elif self._compression == shard.GatewayCompression.TRANSPORT_ZSTD_STREAM:
+            query["compress"] = "zstd-stream"
 
         url = urllib.parse.urlunparse(
             (url_parts.scheme, url_parts.netloc, url_parts.path, url_parts.params, urllib.parse.urlencode(query), "")
@@ -811,7 +929,7 @@ class GatewayShardImpl(shard.GatewayShard):
             log_filterer=_log_filterer(self._token.encode()),
             logger=self._logger,
             proxy_settings=self._proxy_settings,
-            transport_compression=self._transport_compression,
+            compression=self._compression,
             url=url,
         )
 
@@ -859,7 +977,7 @@ class GatewayShardImpl(shard.GatewayShard):
                     _OP: _IDENTIFY,
                     _D: {
                         "token": self._token,
-                        "compress": False,
+                        "compress": self._compression == shard.GatewayCompression.PAYLOAD_ZLIB_STREAM,
                         "large_threshold": self._large_threshold,
                         "properties": {
                             "os": f"{platform.system()} {platform.architecture()[0]}",
@@ -868,6 +986,7 @@ class GatewayShardImpl(shard.GatewayShard):
                         },
                         "shard": [self._shard_id, self._shard_count],
                         "intents": self._intents,
+                        "capabilities": self._capabilities,
                         "presence": self._serialize_and_store_presence_payload(),
                     },
                 }
@@ -895,19 +1014,21 @@ class GatewayShardImpl(shard.GatewayShard):
         while True:
             self._handshake_event.clear()
 
-            if time.monotonic() - last_started_at < _BACKOFF_WINDOW:
+            if time.time() - last_started_at < _BACKOFF_WINDOW:
                 backoff_time = next(backoff)
                 self._logger.info("backing off reconnecting for %.2fs", backoff_time)
                 await asyncio.sleep(backoff_time)
 
             try:
-                last_started_at = time.monotonic()
+                last_started_at = time.time()
                 lifetime_tasks = await self._connect()
 
                 if not self._handshake_event.is_set():
                     continue
 
-                await self._event_manager.dispatch(self._event_factory.deserialize_connected_event(self))
+                await self._event_manager.dispatch(
+                    self._event_factory.deserialize_connected_event(self), return_tasks=True
+                )
                 await aio.first_completed(*lifetime_tasks)
 
                 # Since nothing went wrong, we can reset the backoff and try again
@@ -977,7 +1098,9 @@ class GatewayShardImpl(shard.GatewayShard):
 
                     if self._handshake_event.is_set():
                         # We dispatched the connected event, so we can dispatch the disconnected one too
-                        await self._event_manager.dispatch(self._event_factory.deserialize_disconnected_event(self))
+                        await self._event_manager.dispatch(
+                            self._event_factory.deserialize_disconnected_event(self), return_tasks=True
+                        )
 
     def _serialize_and_store_presence_payload(
         self,

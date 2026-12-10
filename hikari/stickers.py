@@ -39,7 +39,6 @@ from hikari import snowflakes
 from hikari import undefined
 from hikari import urls
 from hikari.internal import attrs_extensions
-from hikari.internal import deprecation
 from hikari.internal import enums
 from hikari.internal import routes
 
@@ -104,22 +103,12 @@ class StickerPack(snowflakes.Unique):
     banner_asset_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
     """ID of the sticker pack's banner image, if set."""
 
-    @property
-    @deprecation.deprecated("Use 'make_banner_url' instead.")
-    def banner_url(self) -> files.URL | None:
-        """Banner URL for the pack, if set."""
-        deprecation.warn_deprecated(
-            "banner_url", removal_version="2.5.0", additional_info="Use 'make_banner_url' instead."
-        )
-        return self.make_banner_url()
-
     def make_banner_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the pack's banner image URL, if set.
 
@@ -130,7 +119,7 @@ class StickerPack(snowflakes.Unique):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -139,12 +128,6 @@ class StickerPack(snowflakes.Unique):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg` and `webp`.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -160,12 +143,6 @@ class StickerPack(snowflakes.Unique):
         """
         if self.banner_asset_id is None:
             return None
-
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
 
         return routes.CDN_STICKER_PACK_BANNER.compile_to_file(
             urls.CDN_URL, hash=self.banner_asset_id, size=size, file_format=file_format, lossless=lossless
@@ -186,28 +163,11 @@ class PartialSticker(snowflakes.Unique):
     format_type: StickerFormatType | int = attrs.field(eq=False, hash=False, repr=True)
     """The format of this sticker's asset."""
 
-    @property
-    @deprecation.deprecated("Use 'make_url' instead.")
-    def image_url(self) -> files.URL:
-        """Default image URL for this sticker.
-
-        The extension will be based on `format_type`.
-
-        If `format_type` is [`hikari.stickers.StickerFormatType.LOTTIE`][],
-        then the extension will be `.json`.
-
-        If it's [`hikari.stickers.StickerFormatType.APNG`][], then it will be `.png`.
-
-        Otherwise, it will be follow the format type as `.gif` or `.png`.
-        """
-        deprecation.warn_deprecated("image_url", removal_version="2.5.0", additional_info="Use 'make_url' instead.")
-        return self.make_url()
-
     def make_url(  # noqa: PLR0912 - Too many branches
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["LOTTIE", "PNG", "JPEG", "JPG", "WEBP", "APNG", "AWEBP", "GIF"]
+            typing.Literal["LOTTIE", "PNG", "JPEG", "JPG", "WEBP", "APNG", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -219,7 +179,7 @@ class PartialSticker(snowflakes.Unique):
         file_format
             The format to use for this URL.
 
-            Supports `LOTTIE`, `PNG`, `JPEG`, `JPG`, `WEBP`, `APNG`, `AWEBP` and `GIF`.
+            Supports `LOTTIE`, `PNG`, `JPEG`, `JPG`, `WEBP`, `APNG`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             LOTTIE is only available for [`hikari.stickers.StickerFormatType.LOTTIE`][] stickers;
             If not specified, the format will be based on the format type.
@@ -241,7 +201,7 @@ class PartialSticker(snowflakes.Unique):
         TypeError
             If an invalid format is passed for `file_format`;
             If an animated format is requested for a static sticker;
-            If an APNG sticker is requested as AWEBP or GIF;
+            If an APNG sticker is requested as AWEBP, AAVIF or GIF;
             If a GIF sticker is requested as an APNG;
             If a LOTTIE sticker is requested as anything other than LOTTIE;
             If a non-LOTTIE sticker is requested in the LOTTIE format.
@@ -266,11 +226,11 @@ class PartialSticker(snowflakes.Unique):
                 msg = "This asset is a GIF, which is not available as APNG."
                 raise TypeError(msg)
         elif sticker_format == StickerFormatType.APNG:
-            if file_format in ("AWEBP", "GIF"):
-                msg = "This asset is an APNG, which is not available as AWEBP or GIF."
+            if file_format in ("AWEBP", "AAVIF", "GIF"):
+                msg = "This asset is an APNG, which is not available as AWEBP, AAVIF or GIF."
                 raise TypeError(msg)
         elif sticker_format == StickerFormatType.PNG:
-            if file_format in {"APNG", "AWEBP", "GIF"}:
+            if file_format in {"APNG", "AWEBP", "AAVIF", "GIF"}:
                 msg = f"This asset is not animated, so it cannot be retrieved as {file_format}."
                 raise TypeError(msg)
         elif sticker_format == StickerFormatType.LOTTIE and file_format != "LOTTIE":

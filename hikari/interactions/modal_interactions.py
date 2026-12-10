@@ -22,12 +22,7 @@
 
 from __future__ import annotations
 
-__all__: typing.Sequence[str] = (
-    "ModalInteraction",
-    "ModalInteraction",
-    "ModalInteractionMetadata",
-    "ModalResponseTypesT",
-)
+__all__: typing.Sequence[str] = ("ModalInteraction", "ModalInteractionMetadata", "ModalResponseTypesT")
 
 import typing
 
@@ -65,9 +60,7 @@ The following types are valid for this:
 
 @attrs_extensions.with_copy
 @attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ModalInteraction(
-    base_interactions.MessageResponseMixin[ModalResponseTypesT], base_interactions.PremiumResponseMixin
-):
+class ModalInteraction(base_interactions.MessageResponseMixin[ModalResponseTypesT]):
     """Represents a modal interaction on Discord."""
 
     custom_id: str = attrs.field(eq=False, hash=False, repr=True)

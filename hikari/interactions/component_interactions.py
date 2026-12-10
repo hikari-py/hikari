@@ -69,7 +69,7 @@ This includes:
 * [`hikari.interactions.base_interactions.ResponseType.MESSAGE_UPDATE`][]
 """
 
-ComponentResponseTypesT = typing.Union[_ImmediateTypesT, _DeferredTypesT]
+ComponentResponseTypesT = _ImmediateTypesT | _DeferredTypesT
 """Type-hint of the response types which are valid for a component interaction.
 
 The following types are valid for this:
@@ -83,9 +83,7 @@ The following types are valid for this:
 
 @attrs.define(unsafe_hash=True, weakref_slot=False)
 class ComponentInteraction(
-    base_interactions.MessageResponseMixin[ComponentResponseTypesT],
-    base_interactions.ModalResponseMixin,
-    base_interactions.PremiumResponseMixin,
+    base_interactions.MessageResponseMixin[ComponentResponseTypesT], base_interactions.ModalResponseMixin
 ):
     """Represents a component interaction on Discord."""
 

@@ -302,6 +302,9 @@ class Permissions(enums.Flag):
     SEND_VOICE_MESSAGES = 1 << 46
     """Allows sending voice messages."""
 
+    SET_VOICE_CHANNEL_STATUS = 1 << 48
+    """Allows setting voice channel status."""
+
     SEND_POLLS = 1 << 49
     """Allows sending polls."""
 
@@ -312,6 +315,12 @@ class Permissions(enums.Flag):
 
     This only applies to apps not also installed to the server.
     """
+
+    PIN_MESSAGES = 1 << 51
+    """Allows for pinning a message to a channel."""
+
+    BYPASS_SLOWMODE = 1 << 52
+    """Allows a user to bypass slowmode restrictions in a channel."""
 
     @classmethod
     def all_permissions(cls) -> Permissions:

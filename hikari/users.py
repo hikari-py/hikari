@@ -22,7 +22,7 @@
 
 from __future__ import annotations
 
-__all__: typing.Sequence[str] = ("OwnUser", "PartialUser", "PremiumType", "User", "UserFlag")
+__all__: typing.Sequence[str] = ("OwnUser", "PartialUser", "PremiumType", "PrimaryGuild", "User", "UserFlag")
 
 import abc
 import typing
@@ -34,7 +34,6 @@ from hikari import traits
 from hikari import undefined
 from hikari import urls
 from hikari.internal import attrs_extensions
-from hikari.internal import deprecation
 from hikari.internal import enums
 from hikari.internal import routes
 
@@ -155,17 +154,12 @@ class AvatarDecoration:
     expires_at: datetime.datetime | None = attrs.field(repr=True)
     """The datetime at which the user will no longer have access to the avatar decoration."""
 
-    @property
-    @deprecation.deprecated("Use 'make_url' instead.")
-    def url(self) -> files.URL:
-        """Default image URL for this avatar decoration."""
-        deprecation.warn_deprecated("url", removal_version="2.5.0", additional_info="Use 'make_url' instead.")
-        return self.make_url()
-
     def make_url(
         self,
         *,
-        file_format: undefined.UndefinedOr[typing.Literal["PNG", "JPEG", "JPG", "WEBP", "APNG"]] = undefined.UNDEFINED,
+        file_format: undefined.UndefinedOr[
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF", "APNG"]
+        ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL:
@@ -176,7 +170,7 @@ class AvatarDecoration:
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `APNG`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AVIF`, and `APNG`.
 
             If not specified, the format will be `PNG` or `APNG` based on
             whether the decoration is animated or not.
@@ -208,6 +202,77 @@ class AvatarDecoration:
 
         return routes.CDN_AVATAR_DECORATION.compile_to_file(
             urls.MEDIA_PROXY_URL, hash=self.asset_hash, size=size, file_format=file_format, lossless=lossless
+        )
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
+class PrimaryGuild:
+    """Data for the users primary guild."""
+
+    identity_guild_id: snowflakes.Snowflake | None = attrs.field(repr=True)
+    """The users identity guild's ID."""
+
+    identity_enabled: bool | None = attrs.field(repr=True)
+    """Whether the identity is enabled."""
+
+    tag: str | None = attrs.field(repr=True)
+    """The text for the guild tag."""
+
+    badge_hash: str | None = attrs.field(repr=True)
+    """The guild tag badge hash."""
+
+    def make_url(
+        self,
+        *,
+        file_format: undefined.UndefinedOr[typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"]] = undefined.UNDEFINED,
+        size: int = 4096,
+        lossless: bool = True,
+    ) -> files.URL:
+        """Generate the image URL for this primary guild badge.
+
+        Parameters
+        ----------
+        file_format
+            The format to use for this URL.
+
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
+
+            If not specified, the format will be `PNG`.
+        size
+            The size to set for the URL;
+            This is ignored for the `APNG` format;
+            Can be any power of two between `16` and `4096`.
+        lossless
+            Whether to return a lossless or compressed WEBP image;
+            This is ignored if `file_format` is not `WEBP`.
+
+        Returns
+        -------
+        hikari.files.URL
+            The URL to the avatar decoration.
+
+        Raises
+        ------
+        TypeError
+            If an invalid format is passed for `file_format`;
+        ValueError
+            If `size` is specified but is not a power of two or not between 16 and 4096.
+            If `identity_guild_id` or `badge_hash` is missing.
+        """
+        if not file_format:
+            file_format = "PNG"
+
+        if self.identity_guild_id is None or self.badge_hash is None:
+            error = "Missing identity guild ID and/or badge hash."
+            raise ValueError(error)
+
+        return routes.CDN_PRIMARY_GUILD_BADGE.compile_to_file(
+            urls.CDN_URL,
+            guild_id=self.identity_guild_id,
+            hash=self.badge_hash,
+            size=size,
+            file_format=file_format,
+            lossless=lossless,
         )
 
 
@@ -316,6 +381,11 @@ class PartialUser(snowflakes.Unique, abc.ABC):
         ```
         """
 
+    @property
+    @abc.abstractmethod
+    def primary_guild(self) -> undefined.UndefinedNoneOr[PrimaryGuild]:
+        """The users primary guild tag."""
+
     async def fetch_dm_channel(self) -> channels.DMChannel:
         """Fetch the DM channel for this user.
 
@@ -368,6 +438,7 @@ class PartialUser(snowflakes.Unique, abc.ABC):
         components: undefined.UndefinedOr[typing.Sequence[special_endpoints.ComponentBuilder]] = undefined.UNDEFINED,
         embed: undefined.UndefinedOr[embeds_.Embed] = undefined.UNDEFINED,
         embeds: undefined.UndefinedOr[typing.Sequence[embeds_.Embed]] = undefined.UNDEFINED,
+        nonce: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         tts: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         reply: undefined.UndefinedOr[snowflakes.SnowflakeishOr[messages.PartialMessage]] = undefined.UNDEFINED,
         reply_must_exist: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
@@ -440,6 +511,12 @@ class PartialUser(snowflakes.Unique, abc.ABC):
         tts
             If provided, whether the message will be read out by a screen
             reader using Discord's TTS (text-to-speech) system.
+        nonce
+            An arbitrary identifier to associate with the message. This
+            can be used to identify it later in received events. If provided,
+            this must be less than 32 bytes. If not provided, then
+            a null value is placed on the message instead. All users can
+            see this value.
         reply
             If provided, the message to reply to.
         reply_must_exist
@@ -527,6 +604,7 @@ class PartialUser(snowflakes.Unique, abc.ABC):
             components=components,
             embed=embed,
             embeds=embeds,
+            nonce=nonce,
             tts=tts,
             reply=reply,
             reply_must_exist=reply_must_exist,
@@ -580,35 +658,10 @@ class User(PartialUser, abc.ABC):
         """Avatar hash for the user, if they have one, otherwise [`None`][]."""
 
     @property
-    @deprecation.deprecated("Use 'make_avatar_url' instead.")
-    def avatar_url(self) -> files.URL | None:
-        """Avatar URL for the user, if they have one set.
-
-        Will be [`None`][] if no avatar is set. In this case, you
-        should use [`hikari.User.default_avatar_url`][] instead.
-        """
-        deprecation.warn_deprecated(
-            "avatar_url", removal_version="2.5.0", additional_info="Use 'make_avatar_url' instead."
-        )
-        return self.make_avatar_url()
-
-    @property
     @abc.abstractmethod
     @typing_extensions.override
     def banner_hash(self) -> str | None:
         """Banner hash for the user, if they have one, otherwise [`None`][]."""
-
-    @property
-    @deprecation.deprecated("Use 'make_banner_url' instead.")
-    def banner_url(self) -> files.URL | None:
-        """Banner URL for the user, if they have one set.
-
-        Will be [`None`][] if no banner is set.
-        """
-        deprecation.warn_deprecated(
-            "banner_url", removal_version="2.5.0", additional_info="Use 'make_banner_url' instead."
-        )
-        return self.make_banner_url()
 
     @property
     def default_avatar_url(self) -> files.URL:
@@ -699,15 +752,20 @@ class User(PartialUser, abc.ABC):
     def global_name(self) -> str | None:
         """Global name for the user, if they have one, otherwise [`None`][]."""
 
+    @property
+    @abc.abstractmethod
+    @typing_extensions.override
+    def primary_guild(self) -> PrimaryGuild | None:
+        """The users primary guild tag."""
+
     def make_avatar_url(
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the avatar URL for this user, if set.
 
@@ -718,7 +776,7 @@ class User(PartialUser, abc.ABC):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the avatar is animated or not.
@@ -728,16 +786,6 @@ class User(PartialUser, abc.ABC):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP` or `AWEBP`.
-        ext
-            The ext to use for this URL.
-            Supports `png`, `jpeg`, `jpg`, `webp` and `gif` (when
-            animated).
-
-            If [`None`][], then the correct default extension is
-            determined based on whether the avatar is animated or not.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -755,12 +803,6 @@ class User(PartialUser, abc.ABC):
         if self.avatar_hash is None:
             return None
 
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
-
         if not file_format:
             file_format = "GIF" if self.avatar_hash.startswith("a_") else "PNG"
 
@@ -772,11 +814,10 @@ class User(PartialUser, abc.ABC):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the banner URL for this user, if set.
 
@@ -787,7 +828,7 @@ class User(PartialUser, abc.ABC):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the banner is animated or not.
@@ -797,16 +838,6 @@ class User(PartialUser, abc.ABC):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP` or `AWEBP`.
-        ext
-            The ext to use for this URL.
-            Supports `png`, `jpeg`, `jpg`, `webp` and `gif` (when
-            animated).
-
-            If [`None`][], then the correct default extension is
-            determined based on whether the banner is animated or not.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -823,12 +854,6 @@ class User(PartialUser, abc.ABC):
         """
         if self.banner_hash is None:
             return None
-
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
 
         if not file_format:
             file_format = "GIF" if self.banner_hash.startswith("a_") else "PNG"
@@ -893,6 +918,9 @@ class PartialUserImpl(PartialUser):
 
     flags: undefined.UndefinedOr[UserFlag] = attrs.field(eq=False, hash=False, repr=True)
     """Public flags for this user."""
+
+    primary_guild: undefined.UndefinedNoneOr[PrimaryGuild] = attrs.field(eq=False, hash=False, repr=True)
+    """The users primary guild tag."""
 
     @property
     @typing_extensions.override
@@ -959,6 +987,9 @@ class UserImpl(PartialUserImpl, User):
 
     flags: UserFlag = attrs.field(eq=False, hash=False, repr=True)
     """The public flags for this user."""
+
+    primary_guild: PrimaryGuild | None = attrs.field(eq=False, hash=False, repr=True)
+    """The users primary guild tag."""
 
 
 @attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)

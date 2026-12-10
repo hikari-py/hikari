@@ -24,14 +24,24 @@ from __future__ import annotations
 
 __all__: typing.Sequence[str] = (
     "Attachment",
+    "AttachmentFlag",
     "Message",
     "MessageActivity",
     "MessageActivityType",
     "MessageFlag",
     "MessageReference",
+    "MessageSearchAuthorType",
+    "MessageSearchEmbedType",
+    "MessageSearchHasType",
+    "MessageSearchResult",
+    "MessageSearchSortMode",
+    "MessageSearchSortOrder",
     "MessageType",
     "PartialMessage",
+    "PinnedMessage",
     "Reaction",
+    "ReactionCountDetails",
+    "ReactionType",
 )
 
 import typing
@@ -46,7 +56,6 @@ from hikari import traits
 from hikari import undefined
 from hikari import urls
 from hikari.internal import attrs_extensions
-from hikari.internal import deprecation
 from hikari.internal import enums
 from hikari.internal import routes
 from hikari.internal import typing_extensions
@@ -55,6 +64,8 @@ if typing.TYPE_CHECKING:
     import datetime
 
     from hikari import channels as channels_
+    from hikari import colors as colors_
+    from hikari import colours
     from hikari import embeds as embeds_
     from hikari import emojis as emojis_
     from hikari import polls as polls_
@@ -121,11 +132,17 @@ class MessageType(int, enums.Enum):
     GUILD_DISCOVERY_GRACE_PERIOD_FINAL_WARNING = 17
     """A message to indicate the final warning before removal from discovery."""
 
+    THREAD_CREATED = 18
+    """A message to denote that a thread was created."""
+
     REPLY = 19
     """A message that replies to another message."""
 
     CHAT_INPUT = 20
     """A message sent to indicate a chat input application command has been executed."""
+
+    THREAD_STARTER_MESSAGE = 21
+    """A message send when a thread starter message is added to a thread."""
 
     GUILD_INVITE_REMINDER = 22
     """A message sent to remind to invite people to the guild."""
@@ -139,6 +156,24 @@ class MessageType(int, enums.Enum):
     ROLE_SUBSCRIPTION_PURCHASE = 25
     """A message sent to indicate a role subscription has been purchased."""
 
+    INTERACTION_PREMIUM_UPSELL = 26
+    """A message sent when a user is upsold to a premium interaction."""
+
+    STAGE_START = 27
+    """A message to denote that a stage channel started."""
+
+    STAGE_END = 28
+    """A message to denote that a stage channel ended."""
+
+    STAGE_SPEAKER = 29
+    """"A message sent when a user starts speaking in a stage channel."""
+
+    STAGE_TOPIC = 31
+    """A message to denote that a stage channel's topic has changed."""
+
+    GUILD_APPLICATION_PREMIUM_SUBSCRIPTION = 32
+    """A message to denote a user has purchased an application premium subscription."""
+
     GUILD_INCIDENT_ALERT_MODE_ENABLED = 36
     """A message sent to indicate that a guild incident action has been enabled."""
 
@@ -151,8 +186,22 @@ class MessageType(int, enums.Enum):
     GUILD_INCIDENT_REPORT_FALSE_ALARM = 39
     """A message sent to indicate that the raid has been reported as a false alarm."""
 
+    PURCHASE_NOTIFICATION = 44
+    """A message to denote a user purchased a guild product."""
+
     POLL_RESULT = 46
     """A message sent to indicate a poll has finished."""
+
+
+@typing.final
+class MessageReferenceType(int, enums.Enum):
+    """The type of a [`hikari.messages.MessageReference`][]."""
+
+    DEFAULT = 0
+    """Indicates a replied to message."""
+
+    FORWARD = 1
+    """Indicates a forwarded message."""
 
 
 @typing.final
@@ -177,6 +226,9 @@ class MessageFlag(enums.Flag):
     URGENT = 1 << 4
     """This message came from the urgent message system."""
 
+    HAS_THREAD = 1 << 5
+    """This message has an associated thread with the same ID."""
+
     EPHEMERAL = 1 << 6
     """This message is only visible to the user that invoked the interaction."""
 
@@ -191,6 +243,9 @@ class MessageFlag(enums.Flag):
 
     IS_VOICE_MESSAGE = 1 << 13
     """This message is a voice message."""
+
+    HAS_SNAPSHOT = 1 << 14
+    """This message has a snapshot (via Message Forwarding)."""
 
     IS_COMPONENTS_V2 = 1 << 15
     """This message uses the new components system."""
@@ -214,6 +269,41 @@ class MessageActivityType(int, enums.Enum):
 
     JOIN_REQUEST = 5
     """Request to join an activity."""
+
+    STREAM_REQUEST = 6
+    """Request to stream an activity."""
+
+
+@typing.final
+class AttachmentFlag(enums.Flag):
+    """Additional flags for attachments."""
+
+    NONE = 0
+    """None."""
+
+    IS_CLIP = 1 << 0
+    """This attachment is a clip from a stream."""
+
+    IS_THUMBNAIL = 1 << 1
+    """This attachment is the thumbnail of a thread in a media channel."""
+
+    IS_REMIX = 1 << 2
+    """This attachment has been edited using the remix feature on mobile."""
+
+    IS_SPOILER = 1 << 3
+    """This attachment was marked as a spoiler and is blurred until clicked."""
+
+    CONTAINS_EXPLICIT_CONTENT = 1 << 4
+    """This attachment was flagged as explicit by Discord's content scanning."""
+
+    IS_ANIMATED = 1 << 5
+    """This attachment is an animated image."""
+
+    CONTAINS_GORE_CONTENT = 1 << 6
+    """This attachment was flagged as gore by Discord's content scanning."""
+
+    CONTAINS_SELF_HARM_CONTENT = 1 << 7
+    """This attachment was flagged as self-harm by Discord's content scanning."""
 
 
 @attrs_extensions.with_copy
@@ -275,9 +365,45 @@ class Attachment(snowflakes.Unique, files.WebResource):
     waveform: str | None = attrs.field(hash=False, eq=False, repr=False)
     """A base64 encoded representation of the sampled waveform for the voice message."""
 
+    placeholder: str | None = attrs.field(hash=False, eq=False, repr=False)
+    """A thumbhash placeholder of the attachment, if it is an image or video."""
+
+    placeholder_version: int | None = attrs.field(hash=False, eq=False, repr=False)
+    """The version of the placeholder, if present."""
+
+    flags: AttachmentFlag = attrs.field(hash=False, eq=False, repr=False)
+    """The flags of this attachment.
+
+    Content scanning can finish after the message was sent, so the
+    `CONTAINS_*` flags may only show up in a later message update.
+    """
+
     @typing_extensions.override
     def __str__(self) -> str:
         return self.filename
+
+
+@typing.final
+class ReactionType(int, enums.Enum):
+    """The type of a reaction."""
+
+    NORMAL = 0
+    """A normal reaction."""
+
+    BURST = 1
+    """A super (burst) reaction."""
+
+
+@attrs_extensions.with_copy
+@attrs.define(kw_only=True, weakref_slot=False)
+class ReactionCountDetails:
+    """A breakdown of a reaction's count per reaction type."""
+
+    burst: int = attrs.field(repr=True)
+    """The number of super reactions."""
+
+    normal: int = attrs.field(repr=True)
+    """The number of normal reactions."""
 
 
 @attrs_extensions.with_copy
@@ -286,13 +412,27 @@ class Reaction:
     """Represents a reaction in a message."""
 
     count: int = attrs.field(eq=False, hash=False, repr=True)
-    """The number of times the emoji has been used to react."""
+    """The total number of times the emoji has been used to react, including super reactions."""
+
+    count_details: ReactionCountDetails = attrs.field(eq=False, hash=False, repr=False)
+    """A breakdown of the reaction count per reaction type."""
 
     emoji: emojis_.UnicodeEmoji | emojis_.CustomEmoji = attrs.field(hash=True, repr=True)
     """The emoji used to react."""
 
     is_me: bool = attrs.field(eq=False, hash=False, repr=False)
     """Whether the current user reacted using this emoji."""
+
+    is_me_burst: bool = attrs.field(eq=False, hash=False, repr=False)
+    """Whether the current user super-reacted using this emoji."""
+
+    burst_colors: typing.Sequence[colors_.Color] = attrs.field(eq=False, hash=False, repr=False)
+    """The colours used for the super reaction animation, empty if this reaction has no super reactions."""
+
+    @property
+    def burst_colours(self) -> typing.Sequence[colours.Colour]:
+        """Alias for the `burst_colors` field."""
+        return self.burst_colors
 
     @typing_extensions.override
     def __str__(self) -> str:
@@ -324,6 +464,11 @@ class MessageReference:
         repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
     )
     """Client application that models may use for procedures."""
+
+    type: MessageReferenceType | int = attrs.field(
+        hash=False, eq=False, repr=False, default=MessageReferenceType.DEFAULT
+    )
+    """The type of the reference."""
 
     id: snowflakes.Snowflake | None = attrs.field(repr=True)
     """The ID of the original message.
@@ -373,22 +518,12 @@ class MessageApplication(guilds.PartialApplication):
     cover_image_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
     """The CDN's hash of this application's default rich presence invite cover image."""
 
-    @property
-    @deprecation.deprecated("Use 'make_cover_image_url' instead.")
-    def cover_image_url(self) -> files.URL | None:
-        """Rich presence cover image URL for this application, if set."""
-        deprecation.warn_deprecated(
-            "cover_image_url", removal_version="2.5.0", additional_info="Use 'make_cover_image_url' instead."
-        )
-        return self.make_cover_image_url()
-
     def make_cover_image_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the rich presence cover image URL for this application, if set.
 
@@ -399,7 +534,7 @@ class MessageApplication(guilds.PartialApplication):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -408,12 +543,6 @@ class MessageApplication(guilds.PartialApplication):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg` and `webp`.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -429,12 +558,6 @@ class MessageApplication(guilds.PartialApplication):
         """
         if self.cover_image_hash is None:
             return None
-
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
 
         return routes.CDN_APPLICATION_COVER.compile_to_file(
             urls.CDN_URL,
@@ -455,6 +578,62 @@ def _map_cache_maybe_discover(
         if obj is not None:
             results[id_] = obj
     return results
+
+
+@attrs_extensions.with_copy
+@attrs.define(kw_only=True, repr=True, eq=False, weakref_slot=False)
+class MessageSnapshot:
+    type: MessageType | int = attrs.field(hash=False, eq=False, repr=False)
+    """The message type."""
+
+    content: str | None = attrs.field(hash=False, eq=False, repr=False)
+    """The content of the message."""
+
+    embeds: typing.Sequence[embeds_.Embed] = attrs.field(hash=False, eq=False, repr=False)
+    """The message embeds."""
+
+    attachments: typing.Sequence[Attachment] = attrs.field(hash=False, eq=False, repr=False)
+    """The message attachments."""
+
+    timestamp: undefined.UndefinedOr[datetime.datetime] = attrs.field(hash=False, eq=False, repr=False)
+    """The timestamp that the message was sent at."""
+
+    edited_timestamp: datetime.datetime | None = attrs.field(hash=False, eq=False, repr=False)
+    """The timestamp that the message was last edited at."""
+
+    flags: undefined.UndefinedOr[MessageFlag] = attrs.field(hash=False, eq=False, repr=False)
+    """The message flags."""
+
+    stickers: typing.Sequence[stickers_.PartialSticker] = attrs.field(hash=False, eq=False, repr=False)
+    """The stickers sent with this message."""
+
+    user_mentions: typing.Mapping[snowflakes.Snowflake, users_.User] = attrs.field(hash=False, eq=False, repr=False)
+    """Users who were notified by their mention in the message."""
+
+    role_mention_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(hash=False, eq=False, repr=False)
+    """IDs of roles that were notified by their mention in the message."""
+
+    components: typing.Sequence[component_models.TopLevelComponentTypesT] = attrs.field(
+        hash=False, eq=False, repr=False
+    )
+    """Sequence of the components attached to this message."""
+
+    @property
+    def user_mentions_ids(self) -> typing.Sequence[snowflakes.Snowflake] | None:
+        """Ids of the users who were notified by their mention in the message."""
+        return list(self.user_mentions.keys())
+
+
+@attrs_extensions.with_copy
+@attrs.define(kw_only=True, repr=True, eq=False, weakref_slot=False)
+class PinnedMessage:
+    """The representation of a pinned message object."""
+
+    pinned_at: datetime.datetime = attrs.field(hash=False, eq=False, repr=False)
+    """The time at which the message was pinned at."""
+
+    message: Message = attrs.field(hash=False, eq=False, repr=False)
+    """The pinned message."""
 
 
 @attrs_extensions.with_copy
@@ -496,6 +675,12 @@ class PartialMessage(snowflakes.Unique):
 
     This will also be [`hikari.undefined.UNDEFINED`][] in some cases such as when Discord
     updates a message with an embed URL preview or in messages fetched from the REST API.
+    """
+
+    actor: undefined.UndefinedNoneOr[users_.User] = attrs.field(hash=False, eq=False, repr=False)
+    """The user who triggered this message if not the author, if applicable.
+
+    For example, this will be the user who added the bot for a bot join message.
     """
 
     member: undefined.UndefinedNoneOr[guilds.Member] = attrs.field(hash=False, eq=False, repr=False)
@@ -636,6 +821,9 @@ class PartialMessage(snowflakes.Unique):
     backend didn't attempt to fetch the message, so the status is unknown. If
     `type` is [`hikari.messages.MessageType.REPLY`][] and [`None`][], the message was deleted.
     """
+
+    message_snapshots: typing.Sequence[MessageSnapshot] = attrs.field(hash=False, eq=False, repr=False)
+    """The partial message snapshot associated with the message_reference"""
 
     application_id: undefined.UndefinedNoneOr[snowflakes.Snowflake] = attrs.field(hash=False, eq=False, repr=False)
     """ID of the application this message was sent by.
@@ -987,6 +1175,7 @@ class PartialMessage(snowflakes.Unique):
         stickers: undefined.UndefinedOr[
             snowflakes.SnowflakeishSequence[stickers_.PartialSticker]
         ] = undefined.UNDEFINED,
+        nonce: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         tts: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         reply: undefined.UndefinedType | snowflakes.SnowflakeishOr[PartialMessage] | bool = undefined.UNDEFINED,
         reply_must_exist: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
@@ -1070,6 +1259,9 @@ class PartialMessage(snowflakes.Unique):
             As of writing, bots can only send custom stickers from the current guild.
         tts
             If provided, whether the message will be TTS (Text To Speech).
+        nonce
+            If provided, a nonce that can be used for optimistic message
+            sending.
         reply
             If provided and [`True`][], reply to this message.
             If provided and not [`bool`][], the message to reply to.
@@ -1153,6 +1345,7 @@ class PartialMessage(snowflakes.Unique):
             poll=poll,
             sticker=sticker,
             stickers=stickers,
+            nonce=nonce,
             tts=tts,
             reply=reply,
             reply_must_exist=reply_must_exist,
@@ -1396,8 +1589,21 @@ class Message(PartialMessage):
     author: users_.User = attrs.field(hash=False, eq=False, repr=True)
     """The author of this message."""
 
+    actor: users_.User | None = attrs.field(hash=False, eq=False, repr=False)
+    """The user who triggered this message if not the author, if applicable.
+
+    For example, this will be the user who added the bot for a bot join message.
+    """
+
     member: guilds.Member | None = attrs.field(hash=False, eq=False, repr=False)
     """The member properties for the message's author."""
+
+    channel_type: channels_.ChannelType | int | None = attrs.field(hash=False, eq=False, repr=False)
+    """The type of the channel the message was sent in.
+
+    This is only provided for messages received over the gateway's message
+    create event and will be [`None`][] otherwise.
+    """
 
     content: str | None = attrs.field(hash=False, eq=False, repr=False)
     """The content of the message."""
@@ -1469,6 +1675,9 @@ class Message(PartialMessage):
     If `type` is [`hikari.messages.MessageType.REPLY`][] and [`None`][], the message was deleted.
     """
 
+    message_snapshots: typing.Sequence[MessageSnapshot] = attrs.field(hash=False, eq=False, repr=False)
+    """The partial message snapshot associated with the message_reference."""
+
     application_id: snowflakes.Snowflake | None = attrs.field(hash=False, eq=False, repr=False)
     """ID of the application this message was sent by.
 
@@ -1486,3 +1695,191 @@ class Message(PartialMessage):
 
     Will be [`None`][] if the message was not used to start a thread.
     """
+
+
+@typing.final
+class MessageSearchAuthorType(str, enums.Enum):
+    """The type of message author to filter a message search by.
+
+    The negated variants exclude messages matching the author type instead.
+    """
+
+    USER = "user"
+    """Match messages sent by user accounts."""
+
+    BOT = "bot"
+    """Match messages sent by bot accounts."""
+
+    WEBHOOK = "webhook"
+    """Match messages sent by webhooks."""
+
+    NOT_USER = "-user"
+    """Exclude messages sent by user accounts."""
+
+    NOT_BOT = "-bot"
+    """Exclude messages sent by bot accounts."""
+
+    NOT_WEBHOOK = "-webhook"
+    """Exclude messages sent by webhooks."""
+
+
+@typing.final
+class MessageSearchHasType(str, enums.Enum):
+    """The type of content to filter a message search by.
+
+    The negated variants exclude messages matching the content type instead.
+    """
+
+    IMAGE = "image"
+    """Match messages that have an image."""
+
+    SOUND = "sound"
+    """Match messages that have a sound attachment."""
+
+    VIDEO = "video"
+    """Match messages that have a video."""
+
+    FILE = "file"
+    """Match messages that have an attachment."""
+
+    STICKER = "sticker"
+    """Match messages that have a sent sticker."""
+
+    EMBED = "embed"
+    """Match messages that have an embed."""
+
+    LINK = "link"
+    """Match messages that have a link."""
+
+    POLL = "poll"
+    """Match messages that have a poll."""
+
+    SNAPSHOT = "snapshot"
+    """Match messages that have a forwarded message."""
+
+    NOT_IMAGE = "-image"
+    """Exclude messages that have an image."""
+
+    NOT_SOUND = "-sound"
+    """Exclude messages that have a sound attachment."""
+
+    NOT_VIDEO = "-video"
+    """Exclude messages that have a video."""
+
+    NOT_FILE = "-file"
+    """Exclude messages that have an attachment."""
+
+    NOT_STICKER = "-sticker"
+    """Exclude messages that have a sent sticker."""
+
+    NOT_EMBED = "-embed"
+    """Exclude messages that have an embed."""
+
+    NOT_LINK = "-link"
+    """Exclude messages that have a link."""
+
+    NOT_POLL = "-poll"
+    """Exclude messages that have a poll."""
+
+    NOT_SNAPSHOT = "-snapshot"
+    """Exclude messages that have a forwarded message."""
+
+
+@typing.final
+class MessageSearchEmbedType(str, enums.Enum):
+    """The type of embed to filter a message search by.
+
+    These do not correspond 1:1 to actual embed types and encompass a wider
+    range of actual types.
+    """
+
+    IMAGE = "image"
+    """Match messages that have an image embed."""
+
+    VIDEO = "video"
+    """Match messages that have a video embed."""
+
+    GIF = "gif"
+    """Match messages that have a gifv embed.
+
+    !!! note
+        Messages sent before February 24, 2026 may not be properly indexed
+        under this embed type.
+    """
+
+    SOUND = "sound"
+    """Match messages that have a sound embed."""
+
+    ARTICLE = "article"
+    """Match messages that have an article embed."""
+
+
+@typing.final
+class MessageSearchSortMode(str, enums.Enum):
+    """The sorting algorithm to use for a message search."""
+
+    TIMESTAMP = "timestamp"
+    """Sort by the message creation time. This is the default."""
+
+    RELEVANCE = "relevance"
+    """Sort by the relevance of the message to the search query."""
+
+
+@typing.final
+class MessageSearchSortOrder(str, enums.Enum):
+    """The direction to sort the messages of a message search in.
+
+    The sort order is not respected when sorting by
+    [`hikari.messages.MessageSearchSortMode.RELEVANCE`][].
+    """
+
+    ASCENDING = "asc"
+    """Sort the messages in ascending order."""
+
+    DESCENDING = "desc"
+    """Sort the messages in descending order. This is the default."""
+
+
+@attrs_extensions.with_copy
+@attrs.define(kw_only=True, weakref_slot=False)
+class MessageSearchResult:
+    """The result of a guild message search."""
+
+    doing_deep_historical_index: bool = attrs.field(repr=True)
+    """Whether the guild is undergoing a deep historical indexing operation."""
+
+    documents_indexed: int | None = attrs.field(repr=False)
+    """The number of documents indexed during the current index operation.
+
+    This will be [`None`][] if no index operation is ongoing.
+    """
+
+    total_results: int = attrs.field(repr=True)
+    """The total number of results that match the query.
+
+    !!! note
+        When messages are actively being created or deleted, this may
+        not be accurate.
+    """
+
+    messages: typing.Sequence[Message] = attrs.field(repr=False)
+    """The messages that match the query.
+
+    !!! note
+        Due to speed optimizations, this may contain slightly fewer messages
+        than requested. Do not rely on its length to paginate the results;
+        use the requested offset and
+        [`hikari.messages.MessageSearchResult.total_results`][] instead.
+
+    !!! note
+        Discord omits the reaction data from search results, so
+        [`hikari.messages.Message.reactions`][] will always be empty for
+        these messages. Fetch the message individually if the reactions
+        are needed.
+    """
+
+    threads: typing.Sequence[channels_.GuildThreadChannel] = attrs.field(repr=False)
+    """The threads that contain the returned messages."""
+
+    members: typing.Sequence[channels_.ThreadMember] = attrs.field(repr=False)
+    """A thread member object for each returned thread the current user has joined."""

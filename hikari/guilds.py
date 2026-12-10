@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 __all__: typing.Sequence[str] = (
+    "BulkBanResponse",
     "GatewayGuild",
     "Guild",
     "GuildBan",
@@ -66,7 +67,6 @@ from hikari import undefined
 from hikari import urls
 from hikari import users
 from hikari.internal import attrs_extensions
-from hikari.internal import deprecation
 from hikari.internal import enums
 from hikari.internal import routes
 from hikari.internal import time
@@ -75,8 +75,8 @@ from hikari.internal import typing_extensions
 if typing.TYPE_CHECKING:
     import datetime
 
-    from hikari import colors
-    from hikari import colours
+    from hikari import colors as colors_
+    from hikari import colours as colours_
     from hikari import emojis as emojis_
     from hikari import files
     from hikari import locales
@@ -97,6 +97,28 @@ class GuildExplicitContentFilterLevel(int, enums.Enum):
 
     ALL_MEMBERS = 2
     """Filter all posts."""
+
+
+@typing.final
+class GuildOnboardingMode(int, enums.Enum):
+    """Defines the criteria used to satisfy Onboarding constraints that are required for enabling."""
+
+    ONBOARDING_DEFAULT = 0
+    """Counts only Default Channels towards constraints."""
+
+    ONBOARDING_ADVANCED = 1
+    """Counts Default Channels and Questions towards constraints."""
+
+
+@typing.final
+class GuildOnboardingPromptType(int, enums.Enum):
+    """Guild Onboarding Prompt Type. This is automatically decided by discord."""
+
+    MULTIPLE_CHOICE = 0
+    """Multiple fields you can click at."""
+
+    DROPDOWN = 1
+    """Similar to a select menu component."""
 
 
 @typing.final
@@ -190,6 +212,30 @@ class GuildFeature(str, enums.Enum):
 
     RAID_ALERTS_DISABLED = "RAID_ALERTS_DISABLED"
     """Guild has disabled alerts for join raids in the configured safety alerts channel."""
+
+    ENHANCED_ROLE_COLORS = "ENHANCED_ROLE_COLORS"
+    """Guild is able to set gradient and holographic role colors."""
+
+    PRUNE_REQUIRES_ADMIN = "PRUNE_REQUIRES_ADMIN"
+    """Guild requires the [`hikari.permissions.Permissions.ADMINISTRATOR`][] permission to prune members."""
+
+    ANIMATED_BANNER = "ANIMATED_BANNER"
+    """Guild has access to set an animated guild banner image."""
+
+    AUTO_MODERATION = "AUTO_MODERATION"
+    """Guild has set up auto moderation rules."""
+
+    DEVELOPER_SUPPORT_SERVER = "DEVELOPER_SUPPORT_SERVER"
+    """Guild has been set as a support server on the App Directory."""
+
+    GUESTS_ENABLED = "GUESTS_ENABLED"
+    """Guild has access to guest invites."""
+
+    GUILD_TAGS = "GUILD_TAGS"
+    """Guild has access to set guild tags."""
+
+    ROLE_ICONS = "ROLE_ICONS"
+    """Guild is able to set role icons."""
 
 
 @typing.final
@@ -359,6 +405,24 @@ class GuildMemberFlags(enums.Flag):
     STARTED_ONBOARDING = 1 << 3
     """Member has started onboarding."""
 
+    IS_GUEST = 1 << 4
+    """Member is a guest and can only access the voice channel they were invited to."""
+
+    STARTED_HOME_ACTIONS = 1 << 5
+    """Member has started the Server Guide new member actions."""
+
+    COMPLETED_HOME_ACTIONS = 1 << 6
+    """Member has completed the Server Guide new member actions."""
+
+    AUTOMOD_QUARANTINED_USERNAME = 1 << 7
+    """Member's username, display name or nickname is blocked by auto moderation."""
+
+    DM_SETTINGS_UPSELL_ACKNOWLEDGED = 1 << 9
+    """Member has dismissed the DM settings upsell."""
+
+    AUTOMOD_QUARANTINED_GUILD_TAG = 1 << 10
+    """Member's guild tag is blocked by auto moderation."""
+
 
 @attrs.define(kw_only=True, weakref_slot=False)
 class GuildIncidents:
@@ -442,13 +506,13 @@ class Member(users.User):
     raw_communication_disabled_until: datetime.datetime | None = attrs.field(repr=False)
     """The datetime when this member's timeout will expire.
 
-     Will be [`None`][] if the member is not timed out.
+    Will be [`None`][] if the member is not timed out.
 
-     !!! note
+    !!! note
         The datetime might be in the past, so it is recommended to use
         [`hikari.guilds.Member.communication_disabled_until`][] method to check if the member is timed
         out at the time of the call.
-     """
+    """
 
     role_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(repr=False)
     """A sequence of the IDs of the member's current roles."""
@@ -494,6 +558,12 @@ class Member(users.User):
 
     @property
     @typing_extensions.override
+    def primary_guild(self) -> users.PrimaryGuild | None:
+        """The primary guild of the member."""
+        return self.user.primary_guild
+
+    @property
+    @typing_extensions.override
     def avatar_decoration(self) -> users.AvatarDecoration | None:
         return self.user.avatar_decoration
 
@@ -501,23 +571,6 @@ class Member(users.User):
     @typing_extensions.override
     def avatar_hash(self) -> str | None:
         return self.user.avatar_hash
-
-    @property
-    @typing_extensions.override
-    @deprecation.deprecated("Use 'make_avatar_url' instead.")
-    def avatar_url(self) -> files.URL | None:
-        deprecation.warn_deprecated(
-            "avatar_url", removal_version="2.5.0", additional_info="Use 'make_avatar_url' instead."
-        )
-        return self.user.make_avatar_url()
-
-    @property
-    def guild_avatar_url(self) -> files.URL | None:
-        """Guild Avatar URL for the user, if they have one set."""
-        deprecation.warn_deprecated(
-            "guild_avatar_url", removal_version="2.5.0", additional_info="Use 'make_guild_avatar_url' instead."
-        )
-        return self.make_guild_avatar_url()
 
     @property
     @typing_extensions.override
@@ -541,29 +594,12 @@ class Member(users.User):
 
     @property
     @typing_extensions.override
-    @deprecation.deprecated("Use 'make_banner_url' instead.")
-    def banner_url(self) -> files.URL | None:
-        deprecation.warn_deprecated(
-            "banner_url", removal_version="2.5.0", additional_info="Use 'make_banner_url' instead."
-        )
-        return self.user.make_banner_url()
-
-    @property
-    def guild_banner_url(self) -> files.URL | None:
-        """Guild Banner URL for the user, if they have one set."""
-        deprecation.warn_deprecated(
-            "guild_banner_url", removal_version="2.5.0", additional_info="Use 'make_guild_banner_url' instead."
-        )
-        return self.make_guild_banner_url()
-
-    @property
-    @typing_extensions.override
     def display_banner_url(self) -> files.URL | None:
         return self.make_guild_banner_url() or self.user.display_banner_url
 
     @property
     @typing_extensions.override
-    def accent_color(self) -> colors.Color | None:
+    def accent_color(self) -> colors_.Color | None:
         return self.user.accent_color
 
     @property
@@ -706,23 +742,21 @@ class Member(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
-        return self.user.make_avatar_url(file_format=file_format, size=size, lossless=lossless, ext=ext)
+        return self.user.make_avatar_url(file_format=file_format, size=size, lossless=lossless)
 
     def make_guild_avatar_url(
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the guild-specific avatar URL for this member, if set.
 
@@ -733,7 +767,7 @@ class Member(users.User):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the avatar is animated or not.
@@ -743,16 +777,6 @@ class Member(users.User):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP` or `AWEBP`.
-        ext
-            The ext to use for this URL.
-            Supports `png`, `jpeg`, `jpg`, `webp` and `gif` (when
-            animated).
-
-            If [`None`][], then the correct default extension is
-            determined based on whether the avatar is animated or not.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -769,12 +793,6 @@ class Member(users.User):
         """
         if self.guild_avatar_hash is None:
             return None
-
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
 
         if not file_format:
             file_format = "GIF" if self.guild_avatar_hash.startswith("a_") else "PNG"
@@ -794,23 +812,21 @@ class Member(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
-        return self.user.make_banner_url(file_format=file_format, size=size, lossless=lossless, ext=ext)
+        return self.user.make_banner_url(file_format=file_format, size=size, lossless=lossless)
 
     def make_guild_banner_url(
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the guild-specific banner URL for this member, if set.
 
@@ -821,7 +837,7 @@ class Member(users.User):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the banner is animated or not.
@@ -831,16 +847,6 @@ class Member(users.User):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP` or `AWEBP`.
-        ext
-            The ext to use for this URL.
-            Supports `png`, `jpeg`, `jpg`, `webp` and `gif` (when
-            animated).
-
-            If [`None`][], then the correct default extension is
-            determined based on whether the banner is animated or not.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -857,12 +863,6 @@ class Member(users.User):
         """
         if self.guild_banner_hash is None:
             return None
-
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
 
         if not file_format:
             file_format = "GIF" if self.guild_banner_hash.startswith("a_") else "PNG"
@@ -1211,10 +1211,17 @@ class PartialRole(snowflakes.Unique):
 class Role(PartialRole):
     """Represents a guild bound role object."""
 
-    color: colors.Color = attrs.field(eq=False, hash=False, repr=True)
+    color: colors_.Color = attrs.field(eq=False, hash=False, repr=True)
     """The colour of this role.
 
     This will be applied to a member's name in chat if it's their top coloured role.
+    """
+
+    colors: colors_.ColorGradient = attrs.field(eq=False, hash=False, repr=True)
+    """The colors of this role.
+
+    Unlike the [`color`][hikari.guilds.Role.color] field, this can also hold
+    the role's gradient or holographic colors if set.
     """
 
     guild_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
@@ -1279,16 +1286,14 @@ class Role(PartialRole):
     """Whether this role is a linked role in the guild."""
 
     @property
-    def colour(self) -> colours.Colour:
+    def colour(self) -> colours_.Colour:
         """Alias for the `color` field."""
         return self.color
 
     @property
-    @deprecation.deprecated("Use 'make_icon_url' instead.")
-    def icon_url(self) -> files.URL | None:
-        """Role icon URL, if there is one."""
-        deprecation.warn_deprecated("icon_url", removal_version="2.5.0", additional_info="Use 'make_icon_url' instead.")
-        return self.make_icon_url()
+    def colours(self) -> colours_.ColourGradient:
+        """Alias for the `colors` field."""
+        return self.colors
 
     @property
     @typing_extensions.override
@@ -1306,10 +1311,9 @@ class Role(PartialRole):
     def make_icon_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the icon URL for this role, if set.
 
@@ -1320,7 +1324,7 @@ class Role(PartialRole):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -1329,12 +1333,6 @@ class Role(PartialRole):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg` and `webp`.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -1350,12 +1348,6 @@ class Role(PartialRole):
         """
         if self.icon_hash is None:
             return None
-
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
 
         return routes.CDN_ROLE_ICON.compile_to_file(
             urls.CDN_URL, role_id=self.id, hash=self.icon_hash, size=size, file_format=file_format, lossless=lossless
@@ -1428,20 +1420,12 @@ class PartialApplication(snowflakes.Unique):
     def __str__(self) -> str:
         return self.name
 
-    @property
-    @deprecation.deprecated("Use 'make_icon_url' instead.")
-    def icon_url(self) -> files.URL | None:
-        """App icon URL, if there is one."""
-        deprecation.warn_deprecated("icon_url", removal_version="2.5.0", additional_info="Use 'make_icon_url' instead")
-        return self.make_icon_url()
-
     def make_icon_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the icon URL for this application, if set.
 
@@ -1452,7 +1436,7 @@ class PartialApplication(snowflakes.Unique):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -1461,12 +1445,6 @@ class PartialApplication(snowflakes.Unique):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg` and `webp`.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -1482,12 +1460,6 @@ class PartialApplication(snowflakes.Unique):
         """
         if self.icon_hash is None:
             return None
-
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
 
         return routes.CDN_APPLICATION_ICON.compile_to_file(
             urls.CDN_URL,
@@ -1623,6 +1595,81 @@ class WelcomeScreen:
 
 @attrs_extensions.with_copy
 @attrs.define(kw_only=True, weakref_slot=False)
+class GuildOnboarding:
+    """Used to represent the Guild Onboarding Object."""
+
+    guild_id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    """The ID of the Guild this Onboarding belongs to."""
+
+    default_channel_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(hash=False, repr=True)
+    """Channel IDs that members get opted into automatically."""
+
+    enabled: bool = attrs.field(hash=False, repr=True)
+    """Whether onboarding is enabled in the guild."""
+
+    mode: GuildOnboardingMode = attrs.field(hash=False, repr=True)
+    """Current mode of onboarding."""
+
+    prompts: typing.Sequence[GuildOnboardingPrompt] = attrs.field(hash=False, repr=True)
+    """Prompts shown during onboarding and in customize community."""
+
+
+@attrs_extensions.with_copy
+@attrs.define(kw_only=True, weakref_slot=False)
+class GuildOnboardingPromptOption(snowflakes.Unique):
+    """Used to represent a Guild Onboarding Prompt Option."""
+
+    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    """The ID of the option"""
+
+    channel_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(hash=False, repr=True)
+    """The IDs of the channels a user is opted into when selecting this option."""
+
+    role_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(hash=False, repr=True)
+    """The IDs of the roles a user will get assigned when selecting this option."""
+
+    title: str = attrs.field(hash=False, repr=True)
+    """The title of the option."""
+
+    description: str | None = attrs.field(hash=False, repr=True)
+    """The description of the option."""
+
+    emoji: emojis_.Emoji = attrs.field(hash=False, repr=False)
+    """Emoji of the option."""
+
+
+@attrs_extensions.with_copy
+@attrs.define(kw_only=True, weakref_slot=False)
+class GuildOnboardingPrompt(snowflakes.Unique):
+    """Used to represent a Guild Onboarding Prompt."""
+
+    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    """The ID of the prompt."""
+
+    type: GuildOnboardingPromptType = attrs.field(hash=False, repr=True)
+    """The type of the prompt."""
+
+    options: typing.Sequence[GuildOnboardingPromptOption] = attrs.field(hash=False, repr=True)
+    """The options of the prompt."""
+
+    title: str = attrs.field(hash=False, repr=True)
+    """The title of the prompt."""
+
+    single_select: bool = attrs.field(hash=False, repr=True)
+    """Indicates whether users are limited to selecting one option for the prompt."""
+
+    required: bool = attrs.field(hash=False, repr=True)
+    """Indicates whether the prompt is required before a user completes the onboarding flow."""
+
+    in_onboarding: bool = attrs.field(hash=False, repr=True)
+    """Indicates whether the prompt is present in the onboarding flow.
+
+    If [`False`][], the prompt will only appear in the Channels & Roles tab
+    """
+
+
+@attrs_extensions.with_copy
+@attrs.define(kw_only=True, weakref_slot=False)
 class GuildBan:
     """Used to represent guild bans."""
 
@@ -1631,6 +1678,21 @@ class GuildBan:
 
     user: users.User = attrs.field(repr=True)
     """The object of the user this ban targets."""
+
+
+@attrs_extensions.with_copy
+@attrs.define(kw_only=True, weakref_slot=False)
+class BulkBanResponse:
+    """The result of a bulk ban."""
+
+    banned_users: typing.Sequence[snowflakes.Snowflake] = attrs.field(repr=True)
+    """IDs of the users which were successfully banned."""
+
+    failed_users: typing.Sequence[snowflakes.Snowflake] = attrs.field(repr=True)
+    """IDs of the users which could not be banned.
+
+    A user ends up here when they could not be banned or were already banned.
+    """
 
 
 @attrs_extensions.with_copy
@@ -1670,22 +1732,14 @@ class PartialGuild(snowflakes.Unique):
         assert isinstance(shard_count, int)
         return snowflakes.calculate_shard_id(shard_count, self.id)
 
-    @property
-    @deprecation.deprecated("Use 'make_icon_url' instead.")
-    def icon_url(self) -> files.URL | None:
-        """Icon URL for the guild, if set; otherwise [`None`][]."""
-        deprecation.warn_deprecated("icon_url", removal_version="2.5.0", additional_info="Use 'make_icon_url' instead.")
-        return self.make_icon_url()
-
     def make_icon_url(
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the guild's icon URL, if set.
 
@@ -1696,7 +1750,7 @@ class PartialGuild(snowflakes.Unique):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the icon is animated or not.
@@ -1706,12 +1760,6 @@ class PartialGuild(snowflakes.Unique):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg`, `webp`, and `gif` (when animated).
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -1728,12 +1776,6 @@ class PartialGuild(snowflakes.Unique):
         """
         if self.icon_hash is None:
             return None
-
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
 
         if not file_format:
             file_format = "GIF" if self.icon_hash.startswith("a_") else "PNG"
@@ -2841,31 +2883,12 @@ class GuildPreview(PartialGuild):
     description: str | None = attrs.field(eq=False, hash=False, repr=False)
     """The guild's description, if set."""
 
-    @property
-    @deprecation.deprecated("Use 'make_discovery_splash_url' instead")
-    def discovery_splash_url(self) -> files.URL | None:
-        """Discovery URL splash for the guild, if set."""
-        deprecation.warn_deprecated(
-            "discovery_splash_url", removal_version="2.5.0", additional_info="Use 'make_discovery_splash_url' instead"
-        )
-        return self.make_discovery_splash_url()
-
-    @property
-    @deprecation.deprecated("Use 'make_splash_url' instead")
-    def splash_url(self) -> files.URL | None:
-        """Splash URL for the guild, if set."""
-        deprecation.warn_deprecated(
-            "splash_url", removal_version="2.5.0", additional_info="Use 'make_splash_url' instead"
-        )
-        return self.make_splash_url()
-
     def make_discovery_splash_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the discovery splash URL for this guild, if set.
 
@@ -2876,7 +2899,7 @@ class GuildPreview(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -2885,12 +2908,6 @@ class GuildPreview(PartialGuild):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg` and `webp`.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -2907,12 +2924,6 @@ class GuildPreview(PartialGuild):
         if self.discovery_splash_hash is None:
             return None
 
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
-
         return routes.CDN_GUILD_DISCOVERY_SPLASH.compile_to_file(
             urls.CDN_URL,
             guild_id=self.id,
@@ -2925,10 +2936,9 @@ class GuildPreview(PartialGuild):
     def make_splash_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the splash URL for this guild, if set.
 
@@ -2939,7 +2949,7 @@ class GuildPreview(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -2948,12 +2958,6 @@ class GuildPreview(PartialGuild):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg` and `webp`.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -2969,12 +2973,6 @@ class GuildPreview(PartialGuild):
         """
         if self.splash_hash is None:
             return None
-
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
 
         return routes.CDN_GUILD_SPLASH.compile_to_file(
             urls.CDN_URL, guild_id=self.id, hash=self.splash_hash, size=size, file_format=file_format, lossless=lossless
@@ -3116,33 +3114,6 @@ class Guild(PartialGuild):
     """The NSFW level of the guild."""
 
     @property
-    @deprecation.deprecated("Use 'make_banner_url' instead")
-    def banner_url(self) -> files.URL | None:
-        """Banner URL for the guild, if set."""
-        deprecation.warn_deprecated(
-            "banner_url", removal_version="2.5.0", additional_info="Use 'make_banner_url' instead"
-        )
-        return self.make_banner_url()
-
-    @property
-    @deprecation.deprecated("Use 'make_discovery_splash_url' instead")
-    def discovery_splash_url(self) -> files.URL | None:
-        """Discovery splash URL for the guild, if set."""
-        deprecation.warn_deprecated(
-            "discovery_splash_url", removal_version="2.5.0", additional_info="Use 'make_discovery_splash_url' instead"
-        )
-        return self.make_discovery_splash_url()
-
-    @property
-    @deprecation.deprecated("Use 'make_splash_url' instead")
-    def splash_url(self) -> files.URL | None:
-        """Splash URL for the guild, if set."""
-        deprecation.warn_deprecated(
-            "splash_url", removal_version="2.5.0", additional_info="Use 'make_splash_url' instead"
-        )
-        return self.make_splash_url()
-
-    @property
     def invites_disabled(self) -> bool:
         """Return whether the guild has invites disabled.
 
@@ -3253,11 +3224,10 @@ class Guild(PartialGuild):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the banner URL for this guild, if set.
 
@@ -3268,7 +3238,7 @@ class Guild(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the banner is animated or not.
@@ -3278,16 +3248,6 @@ class Guild(PartialGuild):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP` or `AWEBP`.
-        ext
-            The ext to use for this URL.
-            Supports `png`, `jpeg`, `jpg`, `webp` and `gif` (when
-            animated).
-
-            If [`None`][], then the correct default extension is
-            determined based on whether the banner is animated or not.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -3305,12 +3265,6 @@ class Guild(PartialGuild):
         if self.banner_hash is None:
             return None
 
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
-
         if not file_format:
             file_format = "GIF" if self.banner_hash.startswith("a_") else "PNG"
 
@@ -3321,10 +3275,9 @@ class Guild(PartialGuild):
     def make_discovery_splash_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the discovery splash URL for this guild, if set.
 
@@ -3335,7 +3288,7 @@ class Guild(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -3344,12 +3297,6 @@ class Guild(PartialGuild):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg` and `webp`.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -3366,12 +3313,6 @@ class Guild(PartialGuild):
         if self.discovery_splash_hash is None:
             return None
 
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
-
         return routes.CDN_GUILD_DISCOVERY_SPLASH.compile_to_file(
             urls.CDN_URL,
             guild_id=self.id,
@@ -3384,10 +3325,9 @@ class Guild(PartialGuild):
     def make_splash_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the splash URL for this guild, if set.
 
@@ -3398,7 +3338,7 @@ class Guild(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -3407,12 +3347,6 @@ class Guild(PartialGuild):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg` and `webp`.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -3428,12 +3362,6 @@ class Guild(PartialGuild):
         """
         if self.splash_hash is None:
             return None
-
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
 
         return routes.CDN_GUILD_SPLASH.compile_to_file(
             urls.CDN_URL, guild_id=self.id, hash=self.splash_hash, size=size, file_format=file_format, lossless=lossless

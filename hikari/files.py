@@ -87,7 +87,7 @@ This may be one of:
 
 RAWISH_TYPES = (bytes, bytearray, memoryview, io.BytesIO, io.StringIO)
 
-Rawish = typing.Union[bytes, bytearray, memoryview, io.BytesIO, io.StringIO]
+Rawish = bytes | bytearray | memoryview | io.BytesIO | io.StringIO
 """Type hint representing valid raw data types.
 
 This may be one of:
@@ -99,22 +99,22 @@ This may be one of:
 - [`io.StringIO`][] (assuming UTF-8 encoding).
 """
 
-LazyByteIteratorish = typing.Union[
-    typing.AsyncIterator[bytes],
-    typing.AsyncIterable[bytes],
-    typing.Iterator[bytes],
-    typing.Iterable[bytes],
-    typing.AsyncIterator[str],
-    typing.AsyncIterable[str],
-    typing.Iterator[str],
-    typing.Iterable[str],
-    typing.AsyncGenerator[bytes, typing.Any],
-    typing.Generator[bytes, typing.Any, typing.Any],
-    typing.AsyncGenerator[str, typing.Any],
-    typing.Generator[str, typing.Any, typing.Any],
-    asyncio.StreamReader,
-    aiohttp.StreamReader,
-]
+LazyByteIteratorish = (
+    typing.AsyncIterator[bytes]
+    | typing.AsyncIterable[bytes]
+    | typing.Iterator[bytes]
+    | typing.Iterable[bytes]
+    | typing.AsyncIterator[str]
+    | typing.AsyncIterable[str]
+    | typing.Iterator[str]
+    | typing.Iterable[str]
+    | typing.AsyncGenerator[bytes, typing.Any]
+    | typing.Generator[bytes, typing.Any, typing.Any]
+    | typing.AsyncGenerator[str, typing.Any]
+    | typing.Generator[str, typing.Any, typing.Any]
+    | asyncio.StreamReader
+    | aiohttp.StreamReader
+)
 """Type hint representing an iterator/iterable of bytes.
 
 This may be one of:
@@ -360,7 +360,7 @@ class AsyncReader(typing.AsyncIterable[bytes], abc.ABC):
         buff = bytearray()
         async for chunk in self:
             buff.extend(chunk)
-        return buff
+        return bytes(buff)
 
 
 class AsyncReaderContextManager(abc.ABC, typing.Generic[ReaderImplT]):
@@ -422,7 +422,7 @@ def _open_write_path(path: Pathish, default_filename: str, force: bool) -> typin
     return path.open("wb")
 
 
-class Resource(typing.Generic[ReaderImplT], abc.ABC):
+class Resource(abc.ABC, typing.Generic[ReaderImplT]):
     """Base for any uploadable or downloadable representation of information.
 
     These representations can be streamed using bit inception for performance,
@@ -913,7 +913,7 @@ class File(Resource[ThreadedFileReader]):
     @property
     @typing_extensions.override
     def filename(self) -> str:
-        filename = self._filename if self._filename else self.path.name
+        filename = self._filename or self.path.name
 
         if self.is_spoiler:
             return SPOILER_TAG + filename
@@ -1011,17 +1011,10 @@ class IteratorReader(AsyncReader):
             except StopAsyncIteration:
                 pass
 
-        elif isinstance(self.data, typing.Iterator):
+        elif isinstance(self.data, typing.Iterator) or inspect.isgenerator(self.data):
             try:
                 while True:
                     yield self._assert_bytes(next(self.data))
-            except StopIteration:
-                pass
-
-        elif inspect.isgenerator(self.data):
-            try:
-                while True:
-                    yield self._assert_bytes(self.data.send(None))
             except StopIteration:
                 pass
 
@@ -1185,7 +1178,7 @@ class Bytes(Resource[IteratorReader]):
         # This will not block for a data URI; if it was a URL, it would block, so
         # we guard against this with the check above.
         try:
-            with urllib.request.urlopen(data_uri) as response:  # noqa: S310   audit url open for permitted schemes
+            with urllib.request.urlopen(data_uri) as response:  # noqa: S310 - audit url open for permitted schemes
                 mimetype, _ = mimetypes.guess_type(data_uri)
                 data = response.read()
         except Exception as ex:

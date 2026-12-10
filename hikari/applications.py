@@ -23,8 +23,13 @@
 from __future__ import annotations
 
 __all__: typing.Sequence[str] = (
+    "ActivityInstance",
+    "ActivityLocation",
+    "ActivityLocationKind",
     "Application",
     "ApplicationContextType",
+    "ApplicationEventWebhookStatus",
+    "ApplicationEventWebhookType",
     "ApplicationFlags",
     "ApplicationIntegrationConfiguration",
     "ApplicationIntegrationType",
@@ -61,7 +66,6 @@ from hikari import undefined
 from hikari import urls
 from hikari import users
 from hikari.internal import attrs_extensions
-from hikari.internal import deprecation
 from hikari.internal import enums
 from hikari.internal import routes
 from hikari.internal import typing_extensions
@@ -106,6 +110,61 @@ class ApplicationFlags(enums.Flag):
 
     APPLICATION_COMMAND_BADGE = 1 << 23
     """Denotes that the application has at least one global application command."""
+
+
+@typing.final
+class ApplicationEventWebhookStatus(int, enums.Enum):
+    """The status of an application's event webhooks."""
+
+    DISABLED = 1
+    """Webhook events are disabled by the developer."""
+
+    ENABLED = 2
+    """Webhook events are enabled by the developer."""
+
+    DISABLED_BY_DISCORD = 3
+    """Webhook events are disabled by Discord, usually due to inactivity."""
+
+
+@typing.final
+class ApplicationEventWebhookType(str, enums.Enum):
+    """The type of an application event webhook."""
+
+    APPLICATION_AUTHORIZED = "APPLICATION_AUTHORIZED"
+    """Sent when an app was authorized by a user to a server or their account."""
+
+    APPLICATION_DEAUTHORIZED = "APPLICATION_DEAUTHORIZED"
+    """Sent when an app was deauthorized by a user."""
+
+    ENTITLEMENT_CREATE = "ENTITLEMENT_CREATE"
+    """Sent when an entitlement was created."""
+
+    ENTITLEMENT_UPDATE = "ENTITLEMENT_UPDATE"
+    """Sent when an entitlement was updated."""
+
+    ENTITLEMENT_DELETE = "ENTITLEMENT_DELETE"
+    """Sent when an entitlement was deleted."""
+
+    QUEST_USER_ENROLLMENT = "QUEST_USER_ENROLLMENT"
+    """Sent when a user was added to a Quest."""
+
+    LOBBY_MESSAGE_CREATE = "LOBBY_MESSAGE_CREATE"
+    """Sent when a message is created in a lobby."""
+
+    LOBBY_MESSAGE_UPDATE = "LOBBY_MESSAGE_UPDATE"
+    """Sent when a message is updated in a lobby."""
+
+    LOBBY_MESSAGE_DELETE = "LOBBY_MESSAGE_DELETE"
+    """Sent when a message is deleted from a lobby."""
+
+    GAME_DIRECT_MESSAGE_CREATE = "GAME_DIRECT_MESSAGE_CREATE"
+    """Sent when a direct message is created during an active Social SDK session."""
+
+    GAME_DIRECT_MESSAGE_UPDATE = "GAME_DIRECT_MESSAGE_UPDATE"
+    """Sent when a direct message is updated during an active Social SDK session."""
+
+    GAME_DIRECT_MESSAGE_DELETE = "GAME_DIRECT_MESSAGE_DELETE"
+    """Sent when a direct message is deleted during an active Social SDK session."""
 
 
 @typing.final
@@ -184,6 +243,13 @@ class OAuth2Scope(str, enums.Enum):
     CONNECTIONS = "connections"
     """Enables viewing third-party linked accounts such as Twitch."""
 
+    DM_CHANNELS_READ = "dm_channels.read"
+    """Enables viewing information about the user's DMs and group DMs.
+
+    !!! note
+        You must be whitelisted to use this scope.
+    """
+
     EMAIL = "email"
     """Enable the application to view the user's email and application info."""
 
@@ -212,6 +278,13 @@ class OAuth2Scope(str, enums.Enum):
         to retrieve this information.
     """
 
+    IDENTIFY_PREMIUM = "identify.premium"
+    """Enables viewing the user's Nitro subscription type through [`hikari.users.OwnUser.premium_type`][].
+
+    !!! note
+        You must be whitelisted to use this scope.
+    """
+
     RELATIONSHIPS_READ = "relationships.read"
     """Enables viewing a user's friend list.
 
@@ -226,11 +299,39 @@ class OAuth2Scope(str, enums.Enum):
         You must be whitelisted to use this scope.
     """
 
+    RPC_ACTIVITIES_WRITE = "rpc.activities.write"
+    """Enables the RPC application to update the user's activity.
+
+    !!! note
+        You must be whitelisted to use this scope.
+    """
+
     RPC_MESSAGES_READ = "messages.read"
     """Enables the RPC application to read messages from all channels the user is in."""
 
     RPC_NOTIFICATIONS_READ = "rpc.notifications.read"
-    """Enables the RPC application to read  from all channels the user is in.
+    """Enables the RPC application to receive notifications pushed out to the user.
+
+    !!! note
+        You must be whitelisted to use this scope.
+    """
+
+    RPC_VOICE_READ = "rpc.voice.read"
+    """Enables the RPC application to read the user's voice settings and listen for voice events.
+
+    !!! note
+        You must be whitelisted to use this scope.
+    """
+
+    RPC_VOICE_WRITE = "rpc.voice.write"
+    """Enables the RPC application to update the user's voice settings.
+
+    !!! note
+        You must be whitelisted to use this scope.
+    """
+
+    VOICE = "voice"
+    """Enables connecting to voice on the user's behalf and seeing all the voice members.
 
     !!! note
         You must be whitelisted to use this scope.
@@ -394,15 +495,6 @@ class TeamMember(users.User):
 
     @property
     @typing_extensions.override
-    @deprecation.deprecated("Use 'make_avatar_url' instead.")
-    def avatar_url(self) -> files.URL | None:
-        deprecation.warn_deprecated(
-            "avatar_url", removal_version="2.5.0", additional_info="Use 'make_avatar_url' instead."
-        )
-        return self.user.make_avatar_url()
-
-    @property
-    @typing_extensions.override
     def default_avatar_url(self) -> files.URL:
         return self.user.default_avatar_url
 
@@ -410,15 +502,6 @@ class TeamMember(users.User):
     @typing_extensions.override
     def banner_hash(self) -> str | None:
         return self.user.banner_hash
-
-    @property
-    @typing_extensions.override
-    @deprecation.deprecated("Use 'make_banner_url' instead.")
-    def banner_url(self) -> files.URL | None:
-        deprecation.warn_deprecated(
-            "banner_url", removal_version="2.5.0", additional_info="Use 'make_banner_url' instead."
-        )
-        return self.user.make_banner_url()
 
     @property
     @typing_extensions.override
@@ -465,6 +548,11 @@ class TeamMember(users.User):
     def global_name(self) -> str | None:
         return self.user.global_name
 
+    @property
+    @typing_extensions.override
+    def primary_guild(self) -> users.PrimaryGuild | None:
+        return self.user.primary_guild
+
     @typing_extensions.override
     def __str__(self) -> str:
         return str(self.user)
@@ -482,26 +570,24 @@ class TeamMember(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
-        return self.user.make_avatar_url(file_format=file_format, size=size, lossless=lossless, ext=ext)
+        return self.user.make_avatar_url(file_format=file_format, size=size, lossless=lossless)
 
     @typing_extensions.override
     def make_banner_url(
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
-        return self.user.make_banner_url(file_format=file_format, size=size, lossless=lossless, ext=ext)
+        return self.user.make_banner_url(file_format=file_format, size=size, lossless=lossless)
 
 
 @attrs_extensions.with_copy
@@ -540,20 +626,12 @@ class Team(snowflakes.Unique):
     def __str__(self) -> str:
         return f"Team {self.name} ({self.id})"
 
-    @property
-    @deprecation.deprecated("Use 'make_icon_url' instead.")
-    def icon_url(self) -> files.URL | None:
-        """Team icon URL, if there is one."""
-        deprecation.warn_deprecated("icon_url", removal_version="2.5.0", additional_info="Use 'make_icon_url' instead.")
-        return self.make_icon_url()
-
     def make_icon_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the icon URL for this team, if set.
 
@@ -564,7 +642,7 @@ class Team(snowflakes.Unique):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -573,12 +651,6 @@ class Team(snowflakes.Unique):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg` and `webp`.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -594,12 +666,6 @@ class Team(snowflakes.Unique):
         """
         if self.icon_hash is None:
             return None
-
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
 
         return routes.CDN_TEAM_ICON.compile_to_file(
             urls.CDN_URL, team_id=self.id, hash=self.icon_hash, size=size, file_format=file_format, lossless=lossless
@@ -622,22 +688,12 @@ class InviteApplication(guilds.PartialApplication):
     public_key: bytes = attrs.field(eq=False, hash=False, repr=False)
     """The key used for verifying interaction and GameSDK payload signatures."""
 
-    @property
-    @deprecation.deprecated("Use 'make_cover_image_url' instead.")
-    def cover_image_url(self) -> files.URL | None:
-        """Rich presence cover image URL for this application, if set."""
-        deprecation.warn_deprecated(
-            "cover_image_url", removal_version="2.5.0", additional_info="Use 'make_cover_image_url' instead."
-        )
-        return self.make_cover_image_url()
-
     def make_cover_image_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the rich presence cover image URL for this application, if set.
 
@@ -648,7 +704,7 @@ class InviteApplication(guilds.PartialApplication):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -657,12 +713,6 @@ class InviteApplication(guilds.PartialApplication):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg` and `webp`.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -679,12 +729,6 @@ class InviteApplication(guilds.PartialApplication):
         if self.cover_image_hash is None:
             return None
 
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
-
         return routes.CDN_APPLICATION_COVER.compile_to_file(
             urls.CDN_URL,
             application_id=self.id,
@@ -693,6 +737,56 @@ class InviteApplication(guilds.PartialApplication):
             file_format=file_format,
             lossless=lossless,
         )
+
+
+@typing.final
+class ActivityLocationKind(str, enums.Enum):
+    """The kind of location an activity instance is running in."""
+
+    GUILD_CHANNEL = "gc"
+    """The activity is running in a guild channel."""
+
+    PRIVATE_CHANNEL = "pc"
+    """The activity is running in a private channel, such as a DM or group DM."""
+
+
+@attrs_extensions.with_copy
+@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
+class ActivityLocation:
+    """The location an activity instance is running in."""
+
+    id: str = attrs.field(hash=True, repr=True)
+    """The unique identifier for the location."""
+
+    kind: ActivityLocationKind | str = attrs.field(eq=False, hash=False, repr=True)
+    """The kind of location the activity instance is running in."""
+
+    channel_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    """The ID of the channel the activity instance is running in."""
+
+    guild_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    """The ID of the guild the activity instance is running in, if any."""
+
+
+@attrs_extensions.with_copy
+@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
+class ActivityInstance:
+    """Represents a live application activity instance."""
+
+    application_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    """The ID of the application this activity instance belongs to."""
+
+    instance_id: str = attrs.field(hash=True, repr=True)
+    """The unique identifier for the activity instance."""
+
+    launch_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    """The unique identifier for the launch."""
+
+    location: ActivityLocation = attrs.field(eq=False, hash=False, repr=True)
+    """The location this activity instance is running in."""
+
+    users: typing.Sequence[snowflakes.Snowflake] = attrs.field(eq=False, hash=False, repr=False)
+    """The IDs of the users currently connected to this activity instance."""
 
 
 @attrs_extensions.with_copy
@@ -741,6 +835,12 @@ class Application(guilds.PartialApplication):
     If the application is not part of a team, this will be [`None`][].
     """
 
+    guild_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    """The ID of the guild associated with this application, such as its developer support server."""
+
+    guild: guilds.PartialGuild | None = attrs.field(eq=False, hash=False, repr=False)
+    """The guild associated with this application, such as its developer support server."""
+
     cover_image_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
     """The CDN's hash of this application's default rich presence invite cover image."""
 
@@ -773,22 +873,23 @@ class Application(guilds.PartialApplication):
     )
     """The default scopes and permissions for each integration type."""
 
-    @property
-    @deprecation.deprecated("Use 'make_cover_image_url' instead.")
-    def cover_image_url(self) -> files.URL | None:
-        """Rich presence cover image URL for this application, if set."""
-        deprecation.warn_deprecated(
-            "cover_image_url", removal_version="2.5.0", additional_info="Use 'make_cover_image_url' instead."
-        )
-        return self.make_cover_image_url()
+    event_webhooks_url: str | None = attrs.field(eq=False, hash=False, repr=False)
+    """The URL this application receives webhook events on, if set."""
+
+    event_webhooks_status: ApplicationEventWebhookStatus | int = attrs.field(eq=False, hash=False, repr=False)
+    """The status of this application's event webhooks."""
+
+    event_webhooks_types: typing.Sequence[ApplicationEventWebhookType | str] = attrs.field(
+        eq=False, hash=False, repr=False
+    )
+    """The webhook event types this application subscribes to."""
 
     def make_cover_image_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
-        ext: str | None | undefined.UndefinedType = undefined.UNDEFINED,
     ) -> files.URL | None:
         """Generate the rich presence cover image URL for this application, if set.
 
@@ -799,7 +900,7 @@ class Application(guilds.PartialApplication):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -808,12 +909,6 @@ class Application(guilds.PartialApplication):
         lossless
             Whether to return a lossless or compressed WEBP image;
             This is ignored if `file_format` is not `WEBP`.
-        ext
-            The extension to use for this URL.
-            Supports `png`, `jpeg`, `jpg` and `webp`.
-
-            !!! deprecated 2.4.0
-                This has been replaced with the `file_format` argument.
 
         Returns
         -------
@@ -829,12 +924,6 @@ class Application(guilds.PartialApplication):
         """
         if self.cover_image_hash is None:
             return None
-
-        if ext:
-            deprecation.warn_deprecated(
-                "ext", removal_version="2.5.0", additional_info="Use 'file_format' argument instead."
-            )
-            file_format = ext.upper()  # type: ignore[assignment]
 
         return routes.CDN_APPLICATION_COVER.compile_to_file(
             urls.CDN_URL,
@@ -926,7 +1015,7 @@ class PartialOAuth2Token:
 class OAuth2AuthorizationToken(PartialOAuth2Token):
     """Model for the OAuth2 token data returned by the authorization grant flow."""
 
-    refresh_token: int = attrs.field(eq=False, hash=False, repr=False)
+    refresh_token: str = attrs.field(eq=False, hash=False, repr=False)
     """Refresh token used to obtain new access tokens with the same grant."""
 
     webhook: webhooks.IncomingWebhook | None = attrs.field(eq=False, hash=False, repr=True)

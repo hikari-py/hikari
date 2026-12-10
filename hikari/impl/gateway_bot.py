@@ -33,6 +33,7 @@ import typing
 import warnings
 
 from hikari import applications
+from hikari import capabilities as capabilities_
 from hikari import errors
 from hikari import intents as intents_
 from hikari import presences
@@ -166,6 +167,12 @@ class GatewayBot(traits.GatewayBotAware):
         This allows you
         to change which intents your application will use on the gateway. This
         can be used to control and change the types of events you will receive.
+    capabilities
+        This allows you to declare which gateway capabilities your
+        application will use on the gateway. Unlike intents, capabilities
+        don't change which events you will receive but instead opt the
+        application into gateway behaviors, such as
+        [`hikari.capabilities.GatewayCapabilities.CHANNEL_OBFUSCATION`][].
     auto_chunk_members
         If [`False`][], then no member chunks will be requested automatically,
         even if there are reasons to do so.
@@ -285,6 +292,7 @@ class GatewayBot(traits.GatewayBotAware):
 
     __slots__: typing.Sequence[str] = (
         "_cache",
+        "_capabilities",
         "_closed_event",
         "_closing_event",
         "_entity_factory",
@@ -297,6 +305,7 @@ class GatewayBot(traits.GatewayBotAware):
         "_rest",
         "_shards",
         "_token",
+        "_token_id",
         "_voice",
         "shards",
     )
@@ -313,8 +322,9 @@ class GatewayBot(traits.GatewayBotAware):
         cache_settings: config_impl.CacheSettings | None = None,
         http_settings: config_impl.HTTPSettings | None = None,
         intents: intents_.Intents = intents_.Intents.ALL_UNPRIVILEGED,
+        capabilities: capabilities_.GatewayCapabilities = capabilities_.GatewayCapabilities.NONE,
         auto_chunk_members: bool = True,
-        logs: None | str | int | dict[str, typing.Any] | os.PathLike[str] = "INFO",
+        logs: str | int | dict[str, typing.Any] | os.PathLike[str] | None = "INFO",
         max_rate_limit: float = 300.0,
         max_retries: int = 3,
         proxy_settings: config_impl.ProxySettings | None = None,
@@ -331,8 +341,10 @@ class GatewayBot(traits.GatewayBotAware):
         self._executor = executor
         self._http_settings = http_settings if http_settings is not None else config_impl.HTTPSettings()
         self._intents = intents
+        self._capabilities = capabilities
         self._proxy_settings = proxy_settings if proxy_settings is not None else config_impl.ProxySettings()
         self._token = token.strip()
+        self._token_id = applications.get_token_id(self._token)
 
         # Caching
         cache_settings = cache_settings if cache_settings is not None else config_impl.CacheSettings()
@@ -374,6 +386,10 @@ class GatewayBot(traits.GatewayBotAware):
         # HTTP requests to determine what to put in this mapping.
         self._shards: dict[int, gateway_shard.GatewayShard] = {}
         self.shards = types.MappingProxyType(self._shards)
+
+    @property
+    def token_id(self) -> snowflakes.Snowflake:
+        return self._token_id
 
     @property
     @typing_extensions.override
@@ -422,6 +438,11 @@ class GatewayBot(traits.GatewayBotAware):
         return self._intents
 
     @property
+    def capabilities(self) -> capabilities_.GatewayCapabilities:
+        """Capabilities declared for the application."""
+        return self._capabilities
+
+    @property
     @typing_extensions.override
     def proxy_settings(self) -> config_impl.ProxySettings:
         return self._proxy_settings
@@ -468,7 +489,7 @@ class GatewayBot(traits.GatewayBotAware):
         _LOGGER.info("bot requested to shut down")
         self._closing_event.set()
 
-        await self._event_manager.dispatch(self._event_factory.deserialize_stopping_event())
+        await self._event_manager.dispatch(self._event_factory.deserialize_stopping_event(), return_tasks=True)
         _LOGGER.log(ux.TRACE, "StoppingEvent dispatch completed, now beginning termination")
 
         await _close_resource("voice handler", self._voice.close())
@@ -484,7 +505,7 @@ class GatewayBot(traits.GatewayBotAware):
         self._cache.clear()
         self._shards.clear()
 
-        await self._event_manager.dispatch(self._event_factory.deserialize_stopped_event())
+        await self._event_manager.dispatch(self._event_factory.deserialize_stopped_event(), return_tasks=True)
 
         self._closed_event.set()
         self._closed_event = None
@@ -492,13 +513,28 @@ class GatewayBot(traits.GatewayBotAware):
 
         _LOGGER.info("bot shut down successfully")
 
-    def dispatch(self, event: base_events.Event) -> asyncio.Future[typing.Any]:
+    @typing.overload
+    def dispatch(self, event: base_events.Event, *, return_tasks: typing.Literal[False] = False) -> None: ...
+
+    @typing.overload
+    def dispatch(
+        self, event: base_events.Event, *, return_tasks: typing.Literal[True] = True
+    ) -> asyncio.Future[typing.Any]: ...
+
+    @typing.overload
+    def dispatch(
+        self, event: base_events.Event, *, return_tasks: bool = False
+    ) -> asyncio.Future[typing.Any] | None: ...
+
+    def dispatch(self, event: base_events.Event, *, return_tasks: bool = False) -> asyncio.Future[typing.Any] | None:
         """Dispatch an event.
 
         Parameters
         ----------
         event
             The event to dispatch.
+        return_tasks
+            Whether to return an asyncio future to wait for the listeners to finish.
 
         Examples
         --------
@@ -575,7 +611,7 @@ class GatewayBot(traits.GatewayBotAware):
         Unsubscribe : [`hikari.impl.gateway_bot.GatewayBot.unsubscribe`][].
         Wait_for : [`hikari.impl.gateway_bot.GatewayBot.wait_for`][].
         """
-        return self._event_manager.dispatch(event)
+        return self._event_manager.dispatch(event, return_tasks=return_tasks)
 
     def get_listeners(
         self, event_type: type[base_events.EventT], /, *, polymorphic: bool = True
@@ -680,7 +716,7 @@ class GatewayBot(traits.GatewayBotAware):
         ux.print_banner(banner, allow_color=allow_color, force_color=force_color, extra_args=extra_args)
 
     @typing_extensions.override
-    def run(
+    def run(  # noqa: PLR0912 - Too many branches
         self,
         *,
         activity: presences.Activity | None = None,
@@ -694,10 +730,12 @@ class GatewayBot(traits.GatewayBotAware):
         idle_since: datetime.datetime | None = None,
         ignore_session_start_limit: bool = False,
         large_threshold: int = 250,
+        loop_factory: typing.Callable[[], asyncio.AbstractEventLoop] | None = None,
         propagate_interrupts: bool = False,
         status: presences.Status = presences.Status.ONLINE,
         shard_ids: typing.Sequence[int] | None = None,
         shard_count: int | None = None,
+        startup_window_delay: int = 5,
     ) -> None:
         """Start the application and block until it's finished running.
 
@@ -728,9 +766,8 @@ class GatewayBot(traits.GatewayBotAware):
             event loop will be shut down.
 
             This will wait until all hikari-owned [`aiohttp`][] connectors have
-            had time to attempt to shut down correctly (around 250ms), and on
-            Python 3.9 and newer, will also shut down the default event loop
-            executor too.
+            had time to attempt to shut down correctly (around 250ms), and will also
+            shut down the default event loop executor.
         coroutine_tracking_depth
             If an integer value and supported by
             the interpreter, then this many nested coroutine calls will be
@@ -760,6 +797,13 @@ class GatewayBot(traits.GatewayBotAware):
             Threshold for members in a guild before it is treated as being
             "large" and no longer sending member details in the [GUILD CREATE][]
             event.
+        loop_factory
+            A callable which creates the event loop to run the bot on, for
+            example `uvloop.new_event_loop`. If [`None`][], a new asyncio
+            event loop is created.
+
+            The factory is only used when there is no current event loop to
+            reuse, and requires Python 3.12 or newer.
         propagate_interrupts
             If [`True`][], then any internal [`hikari.errors.HikariInterrupt`][]
             that is raises as a result of catching an OS level signal will
@@ -782,6 +826,8 @@ class GatewayBot(traits.GatewayBotAware):
 
             Defaults to [`None`][] which results in the count being
             determined dynamically on startup.
+        startup_window_delay
+            The time in seconds to wait in between shard startup windows.
         status
             The initial status to show for the user presence on startup.
 
@@ -789,8 +835,12 @@ class GatewayBot(traits.GatewayBotAware):
         ------
         hikari.errors.ComponentStateConflictError
             If bot is already running.
+        RuntimeError
+            If `loop_factory` is passed on a Python version older than 3.12.
         TypeError
             If `shard_ids` is passed without `shard_count`.
+        ValueError
+            If `startup_window_delay` is less than 5 seconds.
         """
         if self._closed_event:
             msg = "bot is already running"
@@ -800,7 +850,11 @@ class GatewayBot(traits.GatewayBotAware):
             msg = "'shard_ids' must be passed with 'shard_count'"
             raise TypeError(msg)
 
-        loop = aio.get_or_make_loop()
+        if startup_window_delay < 5:
+            msg = "'startup_window_delay' must be at least 5 seconds"
+            raise ValueError(msg)
+
+        loop = aio.get_or_make_loop(loop_factory=loop_factory)
 
         if asyncio_debug:
             loop.set_debug(True)
@@ -827,6 +881,7 @@ class GatewayBot(traits.GatewayBotAware):
                         shard_ids=shard_ids,
                         shard_count=shard_count,
                         status=status,
+                        startup_window_delay=startup_window_delay,
                     )
                 )
 
@@ -867,6 +922,7 @@ class GatewayBot(traits.GatewayBotAware):
         shard_ids: typing.Sequence[int] | None = None,
         shard_count: int | None = None,
         status: presences.Status = presences.Status.ONLINE,
+        startup_window_delay: int = 5,
     ) -> None:
         """Start the bot, wait for all shards to become ready, and then return.
 
@@ -906,6 +962,8 @@ class GatewayBot(traits.GatewayBotAware):
 
             Defaults to [`None`][] which results in the count being
             determined dynamically on startup.
+        startup_window_delay
+            The time in seconds to wait in between shard startup windows.
         status
             The initial status to show for the user presence on startup.
 
@@ -913,6 +971,8 @@ class GatewayBot(traits.GatewayBotAware):
         ------
         TypeError
             If `shard_ids` is passed without `shard_count`.
+        ValueError
+            If `startup_window_delay` is less than 5 seconds.
         hikari.errors.ComponentStateConflictError
             If bot is already running.
         """
@@ -924,9 +984,13 @@ class GatewayBot(traits.GatewayBotAware):
             msg = "'shard_ids' must be passed with 'shard_count'"
             raise TypeError(msg)
 
+        if startup_window_delay < 5:
+            msg = "'startup_window_delay' must be at least 5 seconds"
+            raise ValueError(msg)
+
         _validate_activity(activity)
 
-        start_time = time.monotonic()
+        start_time = time.time()
         self._closed_event = asyncio.Event()
         self._closing_event = asyncio.Event()
 
@@ -938,7 +1002,7 @@ class GatewayBot(traits.GatewayBotAware):
         self._rest.start()
         self._voice.start()
 
-        await self._event_manager.dispatch(self._event_factory.deserialize_starting_event())
+        await self._event_manager.dispatch(self._event_factory.deserialize_starting_event(), return_tasks=True)
         requirements = await self._rest.fetch_gateway_bot_info()
 
         if shard_count is None:
@@ -974,12 +1038,13 @@ class GatewayBot(traits.GatewayBotAware):
             shard_ids = shard_ids[max_concurrency:]
 
             if self._shards:
-                _LOGGER.info("the next startup window is in 5 seconds, please wait...")
+                _LOGGER.info("the next startup window is in %d seconds, please wait...", startup_window_delay)
 
                 try:
-                    await aio.first_completed(
-                        self._closing_event.wait(), *(shard.join() for shard in self._shards.values()), timeout=5
-                    )
+                    async with asyncio.timeout(startup_window_delay):
+                        await aio.first_completed(
+                            self._closing_event.wait(), *(shard.join() for shard in self._shards.values())
+                        )
 
                     if self._closing_event.is_set():
                         return
@@ -987,7 +1052,7 @@ class GatewayBot(traits.GatewayBotAware):
                     _LOGGER.critical("one or more shards closed while starting; shutting down")
                     msg = "One or more shards closed while starting"
                     raise RuntimeError(msg)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     # new window starts.
                     pass
 
@@ -1009,9 +1074,9 @@ class GatewayBot(traits.GatewayBotAware):
 
             await aio.first_completed(self._closing_event.wait(), gather)
 
-        await self._event_manager.dispatch(self._event_factory.deserialize_started_event())
+        await self._event_manager.dispatch(self._event_factory.deserialize_started_event(), return_tasks=True)
 
-        _LOGGER.info("started successfully in approx %.2f seconds", time.monotonic() - start_time)
+        _LOGGER.info("started successfully in approx %.2f seconds", time.time() - start_time)
 
     def stream(
         self, event_type: type[base_events.EventT], /, timeout: float | None, limit: int | None = None
@@ -1165,7 +1230,7 @@ class GatewayBot(traits.GatewayBotAware):
         self,
         event_type: type[base_events.EventT],
         /,
-        timeout: float | None,
+        timeout: float | None,  # noqa: ASYNC109
         predicate: event_manager_.PredicateT[base_events.EventT] | None = None,
     ) -> base_events.EventT:
         """Wait for a given event to occur once, then return the event.
@@ -1185,7 +1250,7 @@ class GatewayBot(traits.GatewayBotAware):
             If left as [`None`][] (the default), then the first matching event type
             that the bot receives (or any subtype) will be the one returned.
         timeout
-            The amount of time to wait before raising an [`asyncio.TimeoutError`][]
+            The amount of time to wait before raising a [`TimeoutError`][]
             and giving up instead. This is measured in seconds. If
             [`None`][], then no timeout will be waited for (no timeout can
             result in "leaking" of coroutines that never complete if called in
@@ -1198,7 +1263,7 @@ class GatewayBot(traits.GatewayBotAware):
 
         Raises
         ------
-        asyncio.TimeoutError
+        TimeoutError
             If the timeout is not [`None`][] and is reached before an
             event is received that the predicate returns [`True`][] for.
 
@@ -1270,6 +1335,17 @@ class GatewayBot(traits.GatewayBotAware):
             guild=guild, include_presences=include_presences, query=query, limit=limit, users=users, nonce=nonce
         )
 
+    @typing_extensions.override
+    async def request_channel_info(
+        self,
+        guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
+        *,
+        fields: typing.Sequence[gateway_shard.ChannelInfoField],
+    ) -> None:
+        self._check_if_alive()
+        shard = self._get_shard(guild)
+        await shard.request_channel_info(guild=guild, fields=fields)
+
     async def _start_one_shard(
         self,
         *,
@@ -1288,6 +1364,7 @@ class GatewayBot(traits.GatewayBotAware):
             event_manager=self._event_manager,
             event_factory=self._event_factory,
             intents=self._intents,
+            capabilities=self._capabilities,
             initial_activity=activity,
             initial_is_afk=afk,
             initial_idle_since=idle_since,
@@ -1299,9 +1376,9 @@ class GatewayBot(traits.GatewayBotAware):
             url=url,
         )
         try:
-            start = time.monotonic()
+            start = time.time()
             await new_shard.start()
-            end = time.monotonic()
+            end = time.time()
 
         except Exception:
             if new_shard.is_alive:

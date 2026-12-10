@@ -73,6 +73,7 @@ def guild_text_channel_payload(permission_overwrite_payload):
     return {
         "id": "123",
         "guild_id": "567",
+        "application_id": "323123123",
         "name": "general",
         "type": 0,
         "position": 6,
@@ -84,6 +85,7 @@ def guild_text_channel_payload(permission_overwrite_payload):
         "last_pin_timestamp": "2020-05-27T15:58:51.545252+00:00",
         "parent_id": "987",
         "default_auto_archive_duration": 10080,
+        "flags": 131072,
     }
 
 
@@ -103,6 +105,7 @@ def guild_voice_channel_payload(permission_overwrite_payload):
         "parent_id": "456",
         "video_quality_mode": 1,
         "last_message_id": 1234567890,
+        "flags": 131072,
     }
 
 
@@ -121,6 +124,7 @@ def guild_news_channel_payload(permission_overwrite_payload):
         "parent_id": "654",
         "last_pin_timestamp": "2020-05-27T15:58:51.545252+00:00",
         "default_auto_archive_duration": 4320,
+        "flags": 131072,
     }
 
 
@@ -214,7 +218,12 @@ def guild_private_thread_payload(thread_member_payload: dict[str, typing.Any]) -
 
 
 @pytest.fixture
-def user_payload():
+def primary_guild_payload() -> dict[str, typing.Any]:
+    return {"identity_guild_id": "554454", "identity_enabled": True, "tag": "HKRI", "badge": "abcd1234"}
+
+
+@pytest.fixture
+def user_payload(primary_guild_payload: dict[str, typing.Any]):
     return {
         "id": "115590097100865541",
         "username": "nyaa",
@@ -225,6 +234,7 @@ def user_payload():
         "bot": True,
         "system": True,
         "public_flags": int(user_models.UserFlag.EARLY_VERIFIED_DEVELOPER | user_models.UserFlag.ACTIVE_DEVELOPER),
+        "primary_guild": primary_guild_payload,
     }
 
 
@@ -298,7 +308,7 @@ def member_presence_payload(user_payload, presence_activity_payload):
         "guild_id": "44004040",
         "status": "dnd",
         "activities": [presence_activity_payload],
-        "client_status": {"desktop": "online", "mobile": "idle", "web": "dnd"},
+        "client_status": {"desktop": "online", "mobile": "idle", "web": "dnd", "vr": "online"},
     }
 
 
@@ -308,6 +318,7 @@ def guild_role_payload():
         "id": "41771983423143936",
         "name": "WE DEM BOYZZ!!!!!!",
         "color": 3_447_003,
+        "colors": {"primary_color": 3_447_003, "secondary_color": 16_759_788, "tertiary_color": 16_761_760},
         "hoist": True,
         "unicode_emoji": "\N{OK HAND SIGN}",
         "icon": "abc123hash",
@@ -528,9 +539,7 @@ class TestGatewayGuildDefinition:
         ]
         assert guild.incidents.invites_disabled_until is None
         assert guild.incidents.dms_disabled_until is None
-        assert guild.incidents.dm_spam_detected_at == datetime.datetime(
-            2015, 5, 13, 1, 1, 1, 1, tzinfo=datetime.timezone.utc
-        )
+        assert guild.incidents.dm_spam_detected_at == datetime.datetime(2015, 5, 13, 1, 1, 1, 1, tzinfo=datetime.UTC)
         assert guild.incidents.raid_detected_at is None
         assert guild.splash_hash == "0ff0ff0ff"
         assert guild.discovery_splash_hash == "famfamFAMFAMfam"
@@ -547,7 +556,7 @@ class TestGatewayGuildDefinition:
         assert guild.system_channel_id == 19216801
         assert guild.system_channel_flags == guild_models.GuildSystemChannelFlag(3)
         assert guild.rules_channel_id == 42042069
-        assert guild.joined_at == datetime.datetime(2019, 5, 17, 6, 26, 56, 936000, tzinfo=datetime.timezone.utc)
+        assert guild.joined_at == datetime.datetime(2019, 5, 17, 6, 26, 56, 936000, tzinfo=datetime.UTC)
         assert guild.is_large is False
         assert guild.member_count == 14
         assert guild.max_video_channel_users == 25
@@ -992,6 +1001,7 @@ class TestEntityFactoryImpl:
             "owner": owner_payload,
             "verify_key": "698c5d0859abb686be1f8a19e0e7634d8471e33817650f9fb29076de227bca90",
             "flags": 65536,
+            "flags_new": "2147549184",
             "team": {
                 "icon": "hashtag",
                 "id": "202020202",
@@ -1014,6 +1024,11 @@ class TestEntityFactoryImpl:
                 "0": {"oauth2_install_params": {"scopes": ["applications.commands", "bot"], "permissions": "0"}},
                 "1": {},
             },
+            "event_webhooks_url": "https://eventme.com",
+            "event_webhooks_status": 2,
+            "event_webhooks_types": ["APPLICATION_AUTHORIZED"],
+            "guild_id": "4949494949",
+            "guild": {"id": "4949494949", "name": "Hikari Support", "icon": "supporticon"},
         }
 
     def test_deserialize_application(
@@ -1033,7 +1048,8 @@ class TestEntityFactoryImpl:
             application.public_key
             == b'i\x8c]\x08Y\xab\xb6\x86\xbe\x1f\x8a\x19\xe0\xe7cM\x84q\xe38\x17e\x0f\x9f\xb2\x90v\xde"{\xca\x90'
         )
-        assert application.flags == application_models.ApplicationFlags.VERIFICATION_PENDING_GUILD_LIMIT
+        assert application.flags == application_models.ApplicationFlags(2147549184)
+        assert application_models.ApplicationFlags.VERIFICATION_PENDING_GUILD_LIMIT in application.flags
         assert application.privacy_policy_url == "hahaha://hahaha"
         assert application.terms_of_service_url == "haha2:2h2h2h2"
         assert application.role_connections_verification_url == "https://verifymethis.com"
@@ -1085,6 +1101,17 @@ class TestEntityFactoryImpl:
         assert user_integration_config.oauth2_install_parameters is None
 
         assert application.cover_image_hash == "hashmebaby"
+        assert application.event_webhooks_url == "https://eventme.com"
+        assert application.event_webhooks_status == application_models.ApplicationEventWebhookStatus.ENABLED
+        assert application.event_webhooks_types == [
+            application_models.ApplicationEventWebhookType.APPLICATION_AUTHORIZED
+        ]
+        assert application.guild_id == 4949494949
+        assert application.guild.app is mock_app
+        assert application.guild.id == 4949494949
+        assert application.guild.name == "Hikari Support"
+        assert application.guild.icon_hash == "supporticon"
+        assert isinstance(application.guild, guild_models.PartialGuild)
         assert isinstance(application, application_models.Application)
 
     def test_deserialize_application_with_unset_fields(self, entity_factory_impl, mock_app, owner_payload):
@@ -1097,6 +1124,7 @@ class TestEntityFactoryImpl:
                 "bot_require_code_grant": False,
                 "verify_key": "1232313223",
                 "flags": 0,
+                "flags_new": "0",
                 "owner": owner_payload,
                 "approximate_guild_count": 10000,
                 "approximate_user_install_count": 10001,
@@ -1110,6 +1138,27 @@ class TestEntityFactoryImpl:
         assert application.privacy_policy_url is None
         assert application.terms_of_service_url is None
         assert application.role_connections_verification_url is None
+        assert application.event_webhooks_url is None
+        assert application.event_webhooks_status is application_models.ApplicationEventWebhookStatus.DISABLED
+        assert application.event_webhooks_types == []
+        assert application.guild_id is None
+        assert application.guild is None
+
+    def test_deserialize_application_with_only_guild(self, entity_factory_impl, application_payload):
+        del application_payload["guild_id"]
+
+        application = entity_factory_impl.deserialize_application(application_payload)
+
+        assert application.guild_id == 4949494949
+        assert application.guild.id == 4949494949
+
+    def test_deserialize_application_with_only_guild_id(self, entity_factory_impl, application_payload):
+        del application_payload["guild"]
+
+        application = entity_factory_impl.deserialize_application(application_payload)
+
+        assert application.guild_id == 4949494949
+        assert application.guild is None
 
     def test_deserialize_application_with_null_fields(self, entity_factory_impl, mock_app, owner_payload):
         application = entity_factory_impl.deserialize_application(
@@ -1124,8 +1173,10 @@ class TestEntityFactoryImpl:
                 "bot_require_code_grant": False,
                 "verify_key": "1232313223",
                 "flags": 0,
+                "flags_new": "0",
                 "approximate_guild_count": 10000,
                 "approximate_user_install_count": 10001,
+                "event_webhooks_url": None,
             }
         )
 
@@ -1139,6 +1190,7 @@ class TestEntityFactoryImpl:
         assert application.team is None
         assert application.install_parameters is None
         assert application.tags == []
+        assert application.event_webhooks_url is None
 
     @pytest.fixture
     def invite_application_payload(self):
@@ -1150,6 +1202,51 @@ class TestEntityFactoryImpl:
             "cover_image": "0227b2e89ea08d666c43003fbadbc72a (but as cover)",
             "verify_key": "1bf78fdbfcbabe2e1256f9b133818976591203a22febabba5ff89f86f24760ff",
         }
+
+    @pytest.fixture
+    def activity_instance_payload(self):
+        return {
+            "application_id": "1215413995645968394",
+            "instance_id": "i-1276580072400224306-gc-912952092627435520-912954213460484116",
+            "launch_id": "1276580072400224306",
+            "location": {
+                "id": "gc-912952092627435520-912954213460484116",
+                "kind": "gc",
+                "channel_id": "912954213460484116",
+                "guild_id": "912952092627435520",
+            },
+            "users": ["205519959982473217", "115590097100865541"],
+        }
+
+    def test_deserialize_activity_instance(self, entity_factory_impl, activity_instance_payload):
+        activity_instance = entity_factory_impl.deserialize_activity_instance(activity_instance_payload)
+
+        assert activity_instance.application_id == 1215413995645968394
+        assert activity_instance.instance_id == "i-1276580072400224306-gc-912952092627435520-912954213460484116"
+        assert activity_instance.launch_id == 1276580072400224306
+        assert activity_instance.location.id == "gc-912952092627435520-912954213460484116"
+        assert activity_instance.location.kind is application_models.ActivityLocationKind.GUILD_CHANNEL
+        assert activity_instance.location.channel_id == 912954213460484116
+        assert activity_instance.location.guild_id == 912952092627435520
+        assert activity_instance.users == [205519959982473217, 115590097100865541]
+        assert isinstance(activity_instance, application_models.ActivityInstance)
+        assert isinstance(activity_instance.location, application_models.ActivityLocation)
+
+    @pytest.mark.parametrize("guild_id_field", [{"guild_id": None}, {}])
+    def test_deserialize_activity_instance_when_no_guild(
+        self, entity_factory_impl, activity_instance_payload, guild_id_field
+    ):
+        activity_instance_payload["location"] = {
+            "id": "pc-912954213460484116",
+            "kind": "pc",
+            "channel_id": "912954213460484116",
+            **guild_id_field,
+        }
+
+        activity_instance = entity_factory_impl.deserialize_activity_instance(activity_instance_payload)
+
+        assert activity_instance.location.kind is application_models.ActivityLocationKind.PRIVATE_CHANNEL
+        assert activity_instance.location.guild_id is None
 
     @pytest.fixture
     def authorization_information_payload(self, user_payload):
@@ -1191,7 +1288,7 @@ class TestEntityFactoryImpl:
         assert isinstance(application, application_models.AuthorizationApplication)
 
         assert authorization_information.expires_at == datetime.datetime(
-            2021, 2, 1, 18, 3, 20, 888000, tzinfo=datetime.timezone.utc
+            2021, 2, 1, 18, 3, 20, 888000, tzinfo=datetime.UTC
         )
         assert authorization_information.scopes == ["identify", "guilds", "applications.commands.update"]
         assert authorization_information.user == entity_factory_impl.deserialize_user(user_payload)
@@ -1406,6 +1503,19 @@ class TestEntityFactoryImpl:
         assert isinstance(overwrite_entry_info, audit_log_models.ChannelOverwriteEntryInfo)
 
     @pytest.fixture
+    def channel_position_update_info_payload(self):
+        return {"count": "42"}
+
+    def test__deserialize_channel_position_update_entry_info(
+        self, entity_factory_impl, channel_position_update_info_payload
+    ):
+        channel_position_update_entry_info = entity_factory_impl._deserialize_channel_position_update_entry_info(
+            channel_position_update_info_payload
+        )
+        assert channel_position_update_entry_info.count == 42
+        assert isinstance(channel_position_update_entry_info, audit_log_models.ChannelPositionUpdateEntryInfo)
+
+    @pytest.fixture
     def message_pin_info_payload(self):
         return {"channel_id": "123123123", "message_id": "69696969"}
 
@@ -1467,6 +1577,44 @@ class TestEntityFactoryImpl:
         member_move_entry_info = entity_factory_impl._deserialize_member_move_entry_info(member_move_info_payload)
         assert member_move_entry_info.channel_id == 22222222
         assert isinstance(member_move_entry_info, audit_log_models.MemberMoveEntryInfo)
+
+    @pytest.fixture
+    def role_position_update_info_payload(self):
+        return {"count": "42"}
+
+    def test__deserialize_role_position_update_entry_info(self, entity_factory_impl, role_position_update_info_payload):
+        role_position_update_entry_info = entity_factory_impl._deserialize_role_position_update_entry_info(
+            role_position_update_info_payload
+        )
+        assert role_position_update_entry_info.count == 42
+        assert isinstance(role_position_update_entry_info, audit_log_models.RolePositionUpdateEntryInfo)
+
+    @pytest.fixture
+    def voice_channel_status_create_info_payload(self):
+        return {"channel_id": "22222222", "status": "very cool status"}
+
+    def test__deserialize_voice_channel_status_create_entry_info(
+        self, entity_factory_impl, voice_channel_status_create_info_payload
+    ):
+        info = entity_factory_impl._deserialize_voice_channel_status_create_entry_info(
+            voice_channel_status_create_info_payload
+        )
+        assert info.channel_id == 22222222
+        assert info.status == "very cool status"
+        assert isinstance(info, audit_log_models.VoiceChannelStatusCreateEntryInfo)
+
+    @pytest.fixture
+    def voice_channel_status_delete_info_payload(self):
+        return {"channel_id": "22222222"}
+
+    def test__deserialize_voice_channel_status_delete_entry_info(
+        self, entity_factory_impl, voice_channel_status_delete_info_payload
+    ):
+        info = entity_factory_impl._deserialize_voice_channel_status_delete_entry_info(
+            voice_channel_status_delete_info_payload
+        )
+        assert info.channel_id == 22222222
+        assert isinstance(info, audit_log_models.VoiceChannelStatusDeleteEntryInfo)
 
     @pytest.fixture
     def audit_log_entry_payload(self):
@@ -1814,6 +1962,7 @@ class TestEntityFactoryImpl:
             "icon": "123asdf123adsf",
             "owner_id": "456",
             "application_id": "123789",
+            "managed": True,
             "last_message_id": "456",
             "nicks": [{"id": "115590097100865541", "nick": "nyaa"}],
             "type": 3,
@@ -1827,6 +1976,7 @@ class TestEntityFactoryImpl:
         assert group_dm.name == "Secret Developer Group"
         assert group_dm.icon_hash == "123asdf123adsf"
         assert group_dm.application_id == 123789
+        assert group_dm.is_managed is True
         assert group_dm.nicknames == {115590097100865541: "nyaa"}
         assert group_dm.last_message_id == 456
         assert group_dm.type == channel_models.ChannelType.GROUP_DM
@@ -1846,7 +1996,15 @@ class TestEntityFactoryImpl:
         )
         assert group_dm.nicknames == {}
         assert group_dm.application_id is None
+        assert group_dm.is_managed is False
         assert group_dm.last_message_id is None
+
+    def test_deserialize_group_dm_channel_with_null_application_id(self, entity_factory_impl, group_dm_channel_payload):
+        group_dm_channel_payload["application_id"] = None
+
+        group_dm = entity_factory_impl.deserialize_group_dm(group_dm_channel_payload)
+
+        assert group_dm.application_id is None
 
     @pytest.fixture
     def guild_category_payload(self, permission_overwrite_payload):
@@ -1859,6 +2017,7 @@ class TestEntityFactoryImpl:
             "position": 3,
             "guild_id": "9876",
             "type": 4,
+            "flags": 131072,
         }
 
     def test_deserialize_guild_category(
@@ -1877,6 +2036,7 @@ class TestEntityFactoryImpl:
         assert guild_category.is_nsfw is True
         # Categories cannot have parents, this field should be ignored as it is erroneous if included here.
         assert guild_category.parent_id is None
+        assert guild_category.flags == channel_models.ChannelFlag.CHANNEL_OBFUSCATED
         assert isinstance(guild_category, channel_models.GuildCategory)
 
     def test_deserialize_guild_category_with_unset_fields(self, entity_factory_impl, permission_overwrite_payload):
@@ -1892,6 +2052,7 @@ class TestEntityFactoryImpl:
         )
         assert guild_category.parent_id is None
         assert guild_category.is_nsfw is False
+        assert guild_category.flags == channel_models.ChannelFlag.NONE
 
     def test_deserialize_guild_category_with_null_fields(self, entity_factory_impl, permission_overwrite_payload):
         guild_category = entity_factory_impl.deserialize_guild_category(
@@ -1917,6 +2078,7 @@ class TestEntityFactoryImpl:
         assert guild_text_channel.name == "general"
         assert guild_text_channel.type == channel_models.ChannelType.GUILD_TEXT
         assert guild_text_channel.guild_id == 567
+        assert guild_text_channel.application_id == 323123123
         assert guild_text_channel.position == 6
         assert guild_text_channel.permission_overwrites == {
             4242: entity_factory_impl.deserialize_permission_overwrite(permission_overwrite_payload)
@@ -1927,9 +2089,10 @@ class TestEntityFactoryImpl:
         assert guild_text_channel.last_message_id == 123456
         assert guild_text_channel.rate_limit_per_user == datetime.timedelta(seconds=2)
         assert guild_text_channel.last_pin_timestamp == datetime.datetime(
-            2020, 5, 27, 15, 58, 51, 545252, tzinfo=datetime.timezone.utc
+            2020, 5, 27, 15, 58, 51, 545252, tzinfo=datetime.UTC
         )
         assert guild_text_channel.default_auto_archive_duration == datetime.timedelta(minutes=10080)
+        assert guild_text_channel.flags == channel_models.ChannelFlag.CHANNEL_OBFUSCATED
         assert isinstance(guild_text_channel, channel_models.GuildTextChannel)
 
     def test_deserialize_guild_text_channel_with_unset_fields(self, entity_factory_impl):
@@ -1948,8 +2111,10 @@ class TestEntityFactoryImpl:
         assert guild_text_channel.rate_limit_per_user.total_seconds() == 0
         assert guild_text_channel.last_pin_timestamp is None
         assert guild_text_channel.parent_id is None
+        assert guild_text_channel.application_id is None
         assert guild_text_channel.last_message_id is None
         assert guild_text_channel.default_auto_archive_duration == datetime.timedelta(minutes=1440)
+        assert guild_text_channel.flags == channel_models.ChannelFlag.NONE
 
     def test_deserialize_guild_text_channel_with_null_fields(self, entity_factory_impl):
         guild_text_channel = entity_factory_impl.deserialize_guild_text_channel(
@@ -1966,12 +2131,14 @@ class TestEntityFactoryImpl:
                 "last_message_id": None,
                 "last_pin_timestamp": None,
                 "parent_id": None,
+                "application_id": None,
             }
         )
         assert guild_text_channel.topic is None
         assert guild_text_channel.last_message_id is None
         assert guild_text_channel.last_pin_timestamp is None
         assert guild_text_channel.parent_id is None
+        assert guild_text_channel.application_id is None
 
     def test_deserialize_guild_news_channel(
         self, entity_factory_impl, mock_app, guild_news_channel_payload, permission_overwrite_payload
@@ -1991,9 +2158,10 @@ class TestEntityFactoryImpl:
         assert news_channel.topic == "Super Important Announcements"
         assert news_channel.last_message_id == 456
         assert news_channel.last_pin_timestamp == datetime.datetime(
-            2020, 5, 27, 15, 58, 51, 545252, tzinfo=datetime.timezone.utc
+            2020, 5, 27, 15, 58, 51, 545252, tzinfo=datetime.UTC
         )
         assert news_channel.default_auto_archive_duration == datetime.timedelta(minutes=4320)
+        assert news_channel.flags == channel_models.ChannelFlag.CHANNEL_OBFUSCATED
         assert isinstance(news_channel, channel_models.GuildNewsChannel)
 
     def test_deserialize_guild_news_channel_with_unset_fields(self, entity_factory_impl):
@@ -2013,6 +2181,7 @@ class TestEntityFactoryImpl:
         assert news_channel.last_pin_timestamp is None
         assert news_channel.last_message_id is None
         assert news_channel.default_auto_archive_duration == datetime.timedelta(minutes=1440)
+        assert news_channel.flags == channel_models.ChannelFlag.NONE
 
     def test_deserialize_guild_news_channel_with_null_fields(self, entity_factory_impl):
         news_channel = entity_factory_impl.deserialize_guild_news_channel(
@@ -2053,6 +2222,7 @@ class TestEntityFactoryImpl:
         assert voice_channel.bitrate == 64000
         assert voice_channel.video_quality_mode is channel_models.VideoQualityMode.AUTO
         assert voice_channel.user_limit == 3
+        assert voice_channel.flags == channel_models.ChannelFlag.CHANNEL_OBFUSCATED
         assert isinstance(voice_channel, channel_models.GuildVoiceChannel)
 
     def test_deserialize_guild_voice_channel_with_null_fields(self, entity_factory_impl):
@@ -2089,6 +2259,7 @@ class TestEntityFactoryImpl:
             }
         )
         assert voice_channel.video_quality_mode is channel_models.VideoQualityMode.AUTO
+        assert voice_channel.flags == channel_models.ChannelFlag.NONE
         assert voice_channel.parent_id is None
         assert voice_channel.is_nsfw is False
         assert voice_channel.region is None
@@ -2108,6 +2279,7 @@ class TestEntityFactoryImpl:
             "rtc_region": "euoo",
             "parent_id": "543",
             "last_message_id": "1000101",
+            "flags": 131072,
         }
 
     def test_deserialize_guild_stage_channel(
@@ -2128,6 +2300,7 @@ class TestEntityFactoryImpl:
         assert voice_channel.bitrate == 64000
         assert voice_channel.user_limit == 3
         assert voice_channel.last_message_id == 1000101
+        assert voice_channel.flags == channel_models.ChannelFlag.CHANNEL_OBFUSCATED
         assert isinstance(voice_channel, channel_models.GuildStageChannel)
 
     def test_deserialize_guild_stage_channel_with_null_fields(self, entity_factory_impl):
@@ -2168,6 +2341,7 @@ class TestEntityFactoryImpl:
         assert voice_channel.parent_id is None
         assert voice_channel.is_nsfw is False
         assert voice_channel.last_message_id is None
+        assert voice_channel.flags == channel_models.ChannelFlag.NONE
 
     @pytest.fixture
     def guild_forum_channel_payload(self, permission_overwrite_payload):
@@ -2284,6 +2458,95 @@ class TestEntityFactoryImpl:
         assert forum_channel.default_sort_order == channel_models.ForumSortOrderType.LATEST_ACTIVITY
         assert forum_channel.default_layout == channel_models.ForumLayoutType.NOT_SET
 
+    def test_deserialize_guild_media_channel(
+        self, entity_factory_impl, mock_app, guild_forum_channel_payload, permission_overwrite_payload
+    ):
+        guild_forum_channel_payload["type"] = 16
+
+        media_channel = entity_factory_impl.deserialize_guild_media_channel(guild_forum_channel_payload)
+        assert media_channel.app is mock_app
+        assert media_channel.id == 961367432532987974
+        assert media_channel.name == "testing_forum_channel"
+        assert media_channel.topic == "A fun place to discuss fun stuff!"
+        assert media_channel.type == channel_models.ChannelType.GUILD_MEDIA
+        assert media_channel.flags == channel_models.ChannelFlag.REQUIRE_TAG
+        assert media_channel.guild_id == 777192995619340299
+        assert media_channel.position == 2
+        assert media_channel.permission_overwrites == {
+            4242: entity_factory_impl.deserialize_permission_overwrite(permission_overwrite_payload)
+        }
+        assert media_channel.is_nsfw is True
+        assert media_channel.parent_id == 1234567890
+        assert media_channel.last_thread_id == 1057301863181058088
+        assert media_channel.default_sort_order == channel_models.ForumSortOrderType.CREATION_DATE
+        assert media_channel.default_layout == channel_models.ForumLayoutType.LIST_VIEW
+        assert media_channel.rate_limit_per_user.total_seconds() == 100
+        assert media_channel.default_auto_archive_duration.total_seconds() == 6060
+        assert media_channel.default_thread_rate_limit_per_user.total_seconds() == 1400
+        assert media_channel.default_reaction_emoji_id == 654395854798716938
+        assert media_channel.default_reaction_emoji_name == "some_emoji_name"
+        assert len(media_channel.available_tags) == 2
+        tag1 = media_channel.available_tags[0]
+        assert tag1.id == 924798733516800000
+        assert tag1.name == "First!"
+        assert tag1.moderated is True
+        assert tag1.emoji_id == 51685451281621
+        assert tag1.unicode_emoji is None
+        assert isinstance(tag1, channel_models.ForumTag)
+        tag2 = media_channel.available_tags[1]
+        assert tag2.id == 970821992448000000
+        assert tag2.name == "Big!"
+        assert tag2.moderated is False
+        assert tag2.emoji_id is None
+        assert tag2.unicode_emoji == "B"
+        assert isinstance(tag2, channel_models.ForumTag)
+        assert isinstance(media_channel, channel_models.GuildMediaChannel)
+
+    def test_deserialize_guild_media_channel_with_null_fields(self, entity_factory_impl, guild_forum_channel_payload):
+        guild_forum_channel_payload["type"] = 16
+
+        guild_forum_channel_payload["topic"] = None
+        guild_forum_channel_payload["parent_id"] = None
+        guild_forum_channel_payload["last_message_id"] = None
+        guild_forum_channel_payload["default_sort_order"] = None
+        guild_forum_channel_payload["default_reaction_emoji"]["emoji_id"] = None
+        guild_forum_channel_payload["default_reaction_emoji"]["emoji_name"] = None
+
+        media_channel = entity_factory_impl.deserialize_guild_media_channel(guild_forum_channel_payload)
+
+        assert media_channel.parent_id is None
+        assert media_channel.topic is None
+        assert media_channel.last_thread_id is None
+        assert media_channel.default_sort_order == channel_models.ForumSortOrderType.LATEST_ACTIVITY
+        assert media_channel.default_reaction_emoji_id is None
+        assert media_channel.default_reaction_emoji_name is None
+
+    def test_deserialize_guild_media_channel_with_unset_fields(self, entity_factory_impl, guild_forum_channel_payload):
+        guild_forum_channel_payload["type"] = 16
+
+        del guild_forum_channel_payload["available_tags"]
+        del guild_forum_channel_payload["default_reaction_emoji"]
+        del guild_forum_channel_payload["nsfw"]
+        del guild_forum_channel_payload["last_message_id"]
+        del guild_forum_channel_payload["default_auto_archive_duration"]
+        del guild_forum_channel_payload["default_thread_rate_limit_per_user"]
+        del guild_forum_channel_payload["rate_limit_per_user"]
+        del guild_forum_channel_payload["default_sort_order"]
+        del guild_forum_channel_payload["default_forum_layout"]
+
+        media_channel = entity_factory_impl.deserialize_guild_media_channel(guild_forum_channel_payload)
+
+        assert media_channel.available_tags == []
+        assert media_channel.is_nsfw is False
+        assert media_channel.last_thread_id is None
+        assert media_channel.default_reaction_emoji_id is None
+        assert media_channel.default_reaction_emoji_name is None
+        assert media_channel.default_auto_archive_duration == datetime.timedelta(minutes=1440)
+        assert media_channel.default_thread_rate_limit_per_user == datetime.timedelta(minutes=0)
+        assert media_channel.rate_limit_per_user == datetime.timedelta(minutes=0)
+        assert media_channel.default_sort_order == channel_models.ForumSortOrderType.LATEST_ACTIVITY
+        assert media_channel.default_layout == channel_models.ForumLayoutType.NOT_SET
+
     def test_serialize_forum_tag(self, entity_factory_impl):
         tag = channel_models.ForumTag(id=snowflakes.Snowflake(123), name="test", moderated=True, emoji=None)
         unicode_emoji = object()
@@ -2306,7 +2569,7 @@ class TestEntityFactoryImpl:
 
         assert thread_member.thread_id == 123321
         assert thread_member.user_id == 494949494
-        assert thread_member.joined_at == datetime.datetime(2022, 2, 28, 1, 49, 3, 599821, tzinfo=datetime.timezone.utc)
+        assert thread_member.joined_at == datetime.datetime(2022, 2, 28, 1, 49, 3, 599821, tzinfo=datetime.UTC)
         assert thread_member.flags == 696969
 
     def test_deserialize_thread_member_with_passed_fields(
@@ -2401,14 +2664,10 @@ class TestEntityFactoryImpl:
         assert thread.type is channel_models.ChannelType.GUILD_NEWS_THREAD
         assert thread.last_message_id == 947692646883803166
         assert thread.is_archived is True
-        assert thread.archive_timestamp == datetime.datetime(
-            2022, 2, 28, 3, 15, 4, 379000, tzinfo=datetime.timezone.utc
-        )
+        assert thread.archive_timestamp == datetime.datetime(2022, 2, 28, 3, 15, 4, 379000, tzinfo=datetime.UTC)
         assert thread.auto_archive_duration == datetime.timedelta(minutes=10080)
         assert thread.is_locked is False
-        assert thread.thread_created_at == datetime.datetime(
-            2022, 2, 28, 3, 12, 4, 379000, tzinfo=datetime.timezone.utc
-        )
+        assert thread.thread_created_at == datetime.datetime(2022, 2, 28, 3, 12, 4, 379000, tzinfo=datetime.UTC)
         assert thread.approximate_message_count == 1
         assert thread.approximate_member_count == 3
         assert thread.rate_limit_per_user == datetime.timedelta(seconds=53)
@@ -2483,12 +2742,10 @@ class TestEntityFactoryImpl:
         assert thread.name == "e"
         assert thread.last_message_id == 947690877000753252
         assert thread.is_archived is False
-        assert thread.archive_timestamp == datetime.datetime(
-            2022, 2, 28, 3, 5, 10, 529000, tzinfo=datetime.timezone.utc
-        )
+        assert thread.archive_timestamp == datetime.datetime(2022, 2, 28, 3, 5, 10, 529000, tzinfo=datetime.UTC)
         assert thread.auto_archive_duration == datetime.timedelta(minutes=1440)
         assert thread.is_locked is False
-        assert thread.thread_created_at == datetime.datetime(2022, 2, 28, 3, 5, 9, 529000, tzinfo=datetime.timezone.utc)
+        assert thread.thread_created_at == datetime.datetime(2022, 2, 28, 3, 5, 9, 529000, tzinfo=datetime.UTC)
         assert thread.approximate_message_count == 1
         assert thread.approximate_member_count == 3
         assert thread.rate_limit_per_user == datetime.timedelta(seconds=23)
@@ -2566,14 +2823,10 @@ class TestEntityFactoryImpl:
         assert thread.name == "ea"
         assert thread.last_message_id == 947690683144237128
         assert thread.is_archived is False
-        assert thread.archive_timestamp == datetime.datetime(
-            2022, 2, 28, 3, 4, 56, 247000, tzinfo=datetime.timezone.utc
-        )
+        assert thread.archive_timestamp == datetime.datetime(2022, 2, 28, 3, 4, 56, 247000, tzinfo=datetime.UTC)
         assert thread.auto_archive_duration == datetime.timedelta(minutes=4320)
         assert thread.is_locked is False
-        assert thread.thread_created_at == datetime.datetime(
-            2022, 2, 28, 3, 4, 15, 247000, tzinfo=datetime.timezone.utc
-        )
+        assert thread.thread_created_at == datetime.datetime(2022, 2, 28, 3, 4, 15, 247000, tzinfo=datetime.UTC)
         assert thread.is_invitable is True
         assert thread.approximate_message_count == 2
         assert thread.approximate_member_count == 3
@@ -2751,15 +3004,24 @@ class TestEntityFactoryImpl:
                 "proxy_url": "https://media.somewhere.com/image.png",
                 "height": 122,
                 "width": 133,
+                "placeholder": "image thumbhash",
+                "placeholder_version": 1,
+                "flags": 32,
             },
             "thumbnail": {
                 "url": "https://somewhere.com/thumbnail.png",
                 "proxy_url": "https://media.somewhere.com/thumbnail.png",
                 "height": 123,
                 "width": 456,
+                "placeholder": "thumbnail thumbhash",
+                "placeholder_version": 1,
+                "flags": 32,
             },
             "video": {
                 "url": "https://somewhere.com/video.mp4",
+                "placeholder": "video thumbhash",
+                "placeholder_version": 1,
+                "flags": 32,
                 "height": 1234,
                 "width": 4567,
                 "proxy_url": "https://somewhere.com/proxy/video.mp4",
@@ -2772,14 +3034,19 @@ class TestEntityFactoryImpl:
                 "proxy_icon_url": "https://media.somewhere.com/author.png",
             },
             "fields": [{"name": "title", "value": "some value", "inline": True}],
+            "flags": 48,
         }
 
     def test_deserialize_embed_with_full_embed(self, entity_factory_impl, embed_payload):
         embed = entity_factory_impl.deserialize_embed(embed_payload)
         assert embed.title == "embed title"
+        assert (
+            embed.flags
+            == embed_models.EmbedFlag.CONTAINS_EXPLICIT_CONTENT | embed_models.EmbedFlag.IS_CONTENT_INVENTORY_ENTRY
+        )
         assert embed.description == "embed description"
         assert embed.url == "https://somewhere.com"
-        assert embed.timestamp == datetime.datetime(2020, 3, 22, 16, 40, 39, 218000, tzinfo=datetime.timezone.utc)
+        assert embed.timestamp == datetime.datetime(2020, 3, 22, 16, 40, 39, 218000, tzinfo=datetime.UTC)
         assert embed.color == color_models.Color(14014915)
         assert isinstance(embed.color, color_models.Color)
         # EmbedFooter
@@ -2792,18 +3059,27 @@ class TestEntityFactoryImpl:
         assert embed.image.proxy_resource.url == "https://media.somewhere.com/image.png"
         assert embed.image.height == 122
         assert embed.image.width == 133
+        assert embed.image.placeholder == "image thumbhash"
+        assert embed.image.placeholder_version == 1
+        assert embed.image.flags == embed_models.EmbedMediaFlag.IS_ANIMATED
         assert isinstance(embed.image, embed_models.EmbedImage)
         # EmbedThumbnail
         assert embed.thumbnail.resource.url == "https://somewhere.com/thumbnail.png"
         assert embed.thumbnail.proxy_resource.url == "https://media.somewhere.com/thumbnail.png"
         assert embed.thumbnail.height == 123
         assert embed.thumbnail.width == 456
+        assert embed.thumbnail.placeholder == "thumbnail thumbhash"
+        assert embed.thumbnail.placeholder_version == 1
+        assert embed.thumbnail.flags == embed_models.EmbedMediaFlag.IS_ANIMATED
         assert isinstance(embed.thumbnail, embed_models.EmbedImage)
         # EmbedVideo
         assert embed.video.resource.url == "https://somewhere.com/video.mp4"
         assert embed.video.proxy_resource.url == "https://somewhere.com/proxy/video.mp4"
         assert embed.video.height == 1234
         assert embed.video.width == 4567
+        assert embed.video.placeholder == "video thumbhash"
+        assert embed.video.placeholder_version == 1
+        assert embed.video.flags == embed_models.EmbedMediaFlag.IS_ANIMATED
         assert isinstance(embed.video, embed_models.EmbedVideo)
         # EmbedProvider
         assert embed.provider.name == "some name"
@@ -2948,6 +3224,7 @@ class TestEntityFactoryImpl:
                 fields=[embed_models.EmbedField(value="VALUE", name="NAME", inline=True)],
                 provider=None,
                 video=embed_models.EmbedVideo(resource=video_icon),
+                flags=embed_models.EmbedFlag.NONE,
             )
         )
 
@@ -3002,6 +3279,7 @@ class TestEntityFactoryImpl:
                     resource=embed_models.EmbedResource(resource=files.URL("http://foobar.com"))
                 ),
                 provider=embed_models.EmbedProvider(name="I said nya"),
+                flags=embed_models.EmbedFlag.NONE,
             )
         )
 
@@ -3040,6 +3318,7 @@ class TestEntityFactoryImpl:
                 fields=None,
                 image=None,
                 thumbnail=None,
+                flags=embed_models.EmbedFlag.NONE,
             )
         )
         assert payload == {
@@ -3249,6 +3528,67 @@ class TestEntityFactoryImpl:
 
         assert result == {"channel_id": "4312312", "description": "meow2"}
 
+    @pytest.fixture
+    def guild_onboarding_prompt_payload(self) -> typing.MutableMapping[str, typing.Any]:
+        return {
+            "id": "123",
+            "type": 0,
+            "title": "test",
+            "single_select": True,
+            "required": True,
+            "in_onboarding": True,
+            "options": [
+                {
+                    "id": "456",
+                    "channel_ids": ["123"],
+                    "role_ids": ["123"],
+                    "emoji": {"name": "❤️"},
+                    "title": "title",
+                    "description": "description",
+                }
+            ],
+        }
+
+    def test_deserialize_guild_onboarding_prompt(
+        self, entity_factory_impl, guild_onboarding_prompt_payload: typing.MutableMapping[str, typing.Any]
+    ):
+        prompt = entity_factory_impl._deserialize_guild_onboarding_prompt(guild_onboarding_prompt_payload)
+        assert isinstance(prompt, guild_models.GuildOnboardingPrompt)
+        assert prompt.title == "test"
+        assert prompt.id == 123
+        assert prompt.type == guild_models.GuildOnboardingPromptType.MULTIPLE_CHOICE
+        assert prompt.in_onboarding == True
+        assert prompt.required == True
+        assert prompt.single_select == True
+        assert prompt.options == [
+            guild_models.GuildOnboardingPromptOption(
+                id=snowflakes.Snowflake("456"),
+                channel_ids=[snowflakes.Snowflake("123")],
+                role_ids=[snowflakes.Snowflake("123")],
+                emoji=emoji_models.UnicodeEmoji("❤️"),
+                title="title",
+                description="description",
+            )
+        ]
+
+    def test_deserialize_guild_onboarding(
+        self, entity_factory_impl, guild_onboarding_prompt_payload: typing.MutableMapping[str, typing.Any]
+    ):
+        payload = {
+            "default_channel_ids": ["123"],
+            "prompts": [guild_onboarding_prompt_payload],
+            "guild_id": "187",
+            "enabled": True,
+            "mode": guild_models.GuildOnboardingMode.ONBOARDING_DEFAULT.value,
+        }
+        onboarding = entity_factory_impl.deserialize_guild_onboarding(payload)
+        assert onboarding.guild_id == snowflakes.Snowflake("187")
+        assert onboarding.enabled == True
+        assert onboarding.default_channel_ids == [snowflakes.Snowflake("123")]
+        assert onboarding.mode == guild_models.GuildOnboardingMode.ONBOARDING_DEFAULT
+        assert len(onboarding.prompts) == 1
+        assert isinstance(onboarding.prompts[0], guild_models.GuildOnboardingPrompt)
+
     def test_deserialize_member(self, entity_factory_impl, mock_app, member_payload, user_payload):
         member_payload = {**member_payload, "guild_id": "76543325"}
         member = entity_factory_impl.deserialize_member(member_payload)
@@ -3258,10 +3598,10 @@ class TestEntityFactoryImpl:
         assert member.user == entity_factory_impl.deserialize_user(user_payload)
         assert member.nickname == "foobarbaz"
         assert member.role_ids == [11111, 22222, 33333, 44444, 76543325]
-        assert member.joined_at == datetime.datetime(2015, 4, 26, 6, 26, 56, 936000, tzinfo=datetime.timezone.utc)
-        assert member.premium_since == datetime.datetime(2019, 5, 17, 6, 26, 56, 936000, tzinfo=datetime.timezone.utc)
+        assert member.joined_at == datetime.datetime(2015, 4, 26, 6, 26, 56, 936000, tzinfo=datetime.UTC)
+        assert member.premium_since == datetime.datetime(2019, 5, 17, 6, 26, 56, 936000, tzinfo=datetime.UTC)
         assert member.raw_communication_disabled_until == datetime.datetime(
-            2021, 10, 18, 6, 26, 56, 936000, tzinfo=datetime.timezone.utc
+            2021, 10, 18, 6, 26, 56, 936000, tzinfo=datetime.UTC
         )
         assert member.is_deaf is False
         assert member.is_mute is True
@@ -3282,8 +3622,8 @@ class TestEntityFactoryImpl:
         assert member.user == entity_factory_impl.deserialize_user(user_payload)
         assert member.nickname == "foobarbaz"
         assert member.role_ids == [11111, 22222, 76543325, 33333, 44444]
-        assert member.joined_at == datetime.datetime(2015, 4, 26, 6, 26, 56, 936000, tzinfo=datetime.timezone.utc)
-        assert member.premium_since == datetime.datetime(2019, 5, 17, 6, 26, 56, 936000, tzinfo=datetime.timezone.utc)
+        assert member.joined_at == datetime.datetime(2015, 4, 26, 6, 26, 56, 936000, tzinfo=datetime.UTC)
+        assert member.premium_since == datetime.datetime(2019, 5, 17, 6, 26, 56, 936000, tzinfo=datetime.UTC)
         assert member.is_deaf is False
         assert member.is_mute is True
         assert member.guild_flags == guild_models.GuildMemberFlags.DID_REJOIN
@@ -3354,6 +3694,11 @@ class TestEntityFactoryImpl:
         assert guild_role.unicode_emoji == emoji_models.UnicodeEmoji("\N{OK HAND SIGN}")
         assert isinstance(guild_role.unicode_emoji, emoji_models.UnicodeEmoji)
         assert guild_role.color == color_models.Color(3_447_003)
+        assert guild_role.colors == color_models.ColorGradient(
+            primary_color=color_models.Color(3_447_003),
+            secondary_color=color_models.Color(16_759_788),
+            tertiary_color=color_models.Color(16_761_760),
+        )
         assert guild_role.is_hoisted is True
         assert guild_role.position == 0
         assert guild_role.permissions == permission_models.Permissions(66_321_471)
@@ -3370,6 +3715,7 @@ class TestEntityFactoryImpl:
     def test_deserialize_role_with_missing_or_unset_fields(self, entity_factory_impl, guild_role_payload):
         guild_role_payload["tags"] = {}
         guild_role_payload["unicode_emoji"] = None
+        del guild_role_payload["colors"]
         guild_role = entity_factory_impl.deserialize_role(guild_role_payload, guild_id=snowflakes.Snowflake(76534453))
         assert guild_role.bot_id is None
         assert guild_role.integration_id is None
@@ -3378,6 +3724,16 @@ class TestEntityFactoryImpl:
         assert guild_role.subscription_listing_id is None
         assert guild_role.is_available_for_purchase is False
         assert guild_role.unicode_emoji is None
+        assert guild_role.colors == color_models.ColorGradient(
+            primary_color=color_models.Color(3_447_003), secondary_color=None, tertiary_color=None
+        )
+
+    def test_deserialize_role_with_missing_or_unset_color_fields(self, entity_factory_impl, guild_role_payload):
+        guild_role_payload["colors"] = {"primary_color": 3_447_003, "secondary_color": None, "tertiary_color": None}
+        guild_role = entity_factory_impl.deserialize_role(guild_role_payload, guild_id=snowflakes.Snowflake(76534453))
+        assert guild_role.colors == color_models.ColorGradient(
+            primary_color=color_models.Color(3_447_003), secondary_color=None, tertiary_color=None
+        )
 
     def test_deserialize_role_with_no_tags(self, entity_factory_impl, guild_role_payload):
         del guild_role_payload["tags"]
@@ -3449,9 +3805,7 @@ class TestEntityFactoryImpl:
         assert integration.expire_behavior == guild_models.IntegrationExpireBehaviour.KICK
         assert integration.expire_grace_period == datetime.timedelta(days=7)
         assert integration.user == entity_factory_impl.deserialize_user(user_payload)
-        assert integration.last_synced_at == datetime.datetime(
-            2015, 4, 26, 6, 26, 56, 936000, tzinfo=datetime.timezone.utc
-        )
+        assert integration.last_synced_at == datetime.datetime(2015, 4, 26, 6, 26, 56, 936000, tzinfo=datetime.UTC)
         assert integration.subscriber_count == 69
         # IntegrationApplication
         assert integration.application.id == 123
@@ -3522,6 +3876,22 @@ class TestEntityFactoryImpl:
 
     def test_deserialize_guild_member_ban_with_null_fields(self, entity_factory_impl, user_payload):
         assert entity_factory_impl.deserialize_guild_member_ban({"reason": None, "user": user_payload}).reason is None
+
+    def test_deserialize_bulk_ban_response(self, entity_factory_impl):
+        bulk_ban = entity_factory_impl.deserialize_bulk_ban_response(
+            {"banned_users": ["123", "456"], "failed_users": ["789"]}
+        )
+
+        assert bulk_ban.banned_users == [123, 456]
+        assert bulk_ban.failed_users == [789]
+        assert all(isinstance(user_id, snowflakes.Snowflake) for user_id in bulk_ban.banned_users)
+        assert isinstance(bulk_ban, guild_models.BulkBanResponse)
+
+    def test_deserialize_bulk_ban_response_with_empty_fields(self, entity_factory_impl):
+        bulk_ban = entity_factory_impl.deserialize_bulk_ban_response({"banned_users": [], "failed_users": []})
+
+        assert bulk_ban.banned_users == []
+        assert bulk_ban.failed_users == []
 
     @pytest.fixture
     def guild_preview_payload(self, known_custom_emoji_payload):
@@ -3595,9 +3965,7 @@ class TestEntityFactoryImpl:
         guild_incidents_payload: dict[str, typing.Any],
     ):
         incidents = entity_factory_impl.deserialize_guild_incidents(guild_incidents_payload)
-        assert incidents.invites_disabled_until == datetime.datetime(
-            2023, 10, 1, 0, 0, 0, 0, tzinfo=datetime.timezone.utc
-        )
+        assert incidents.invites_disabled_until == datetime.datetime(2023, 10, 1, 0, 0, 0, 0, tzinfo=datetime.UTC)
         assert incidents.dms_disabled_until is None
         assert incidents.dm_spam_detected_at is None
         assert incidents.raid_detected_at is None
@@ -3681,9 +4049,7 @@ class TestEntityFactoryImpl:
         ]
         assert guild.incidents.invites_disabled_until is None
         assert guild.incidents.dms_disabled_until is None
-        assert guild.incidents.dm_spam_detected_at == datetime.datetime(
-            2015, 5, 13, 1, 1, 1, 1, tzinfo=datetime.timezone.utc
-        )
+        assert guild.incidents.dm_spam_detected_at == datetime.datetime(2015, 5, 13, 1, 1, 1, 1, tzinfo=datetime.UTC)
         assert guild.incidents.raid_detected_at is None
         assert guild.splash_hash == "0ff0ff0ff"
         assert guild.discovery_splash_hash == "famfamFAMFAMfam"
@@ -3939,9 +4305,7 @@ class TestEntityFactoryImpl:
         ]
         assert guild.incidents.invites_disabled_until is None
         assert guild.incidents.dms_disabled_until is None
-        assert guild.incidents.dm_spam_detected_at == datetime.datetime(
-            2015, 5, 13, 1, 1, 1, 1, tzinfo=datetime.timezone.utc
-        )
+        assert guild.incidents.dm_spam_detected_at == datetime.datetime(2015, 5, 13, 1, 1, 1, 1, tzinfo=datetime.UTC)
         assert guild.incidents.raid_detected_at is None
         assert guild.splash_hash == "0ff0ff0ff"
         assert guild.discovery_splash_hash == "famfamFAMFAMfam"
@@ -3958,7 +4322,7 @@ class TestEntityFactoryImpl:
         assert guild.system_channel_id == 19216801
         assert guild.system_channel_flags == guild_models.GuildSystemChannelFlag(3)
         assert guild.rules_channel_id == 42042069
-        assert guild.joined_at == datetime.datetime(2019, 5, 17, 6, 26, 56, 936000, tzinfo=datetime.timezone.utc)
+        assert guild.joined_at == datetime.datetime(2019, 5, 17, 6, 26, 56, 936000, tzinfo=datetime.UTC)
         assert guild.is_large is False
         assert guild.member_count == 14
         assert guild.max_video_channel_users == 25
@@ -4377,16 +4741,16 @@ class TestEntityFactoryImpl:
     def test__deserialize_interaction_member(self, entity_factory_impl, interaction_member_payload, user_payload):
         member = entity_factory_impl._deserialize_interaction_member(interaction_member_payload, guild_id=43123123)
         assert member.id == 115590097100865541
-        assert member.joined_at == datetime.datetime(2020, 9, 27, 22, 58, 10, 282000, tzinfo=datetime.timezone.utc)
+        assert member.joined_at == datetime.datetime(2020, 9, 27, 22, 58, 10, 282000, tzinfo=datetime.UTC)
         assert member.nickname == "Snab"
         assert member.guild_avatar_hash == "oestrogen"
         assert member.guild_id == 43123123
         assert member.is_deaf is undefined.UNDEFINED
         assert member.is_mute is undefined.UNDEFINED
         assert member.is_pending is False
-        assert member.premium_since == datetime.datetime(2020, 10, 1, 23, 6, 10, 431000, tzinfo=datetime.timezone.utc)
+        assert member.premium_since == datetime.datetime(2020, 10, 1, 23, 6, 10, 431000, tzinfo=datetime.UTC)
         assert member.raw_communication_disabled_until == datetime.datetime(
-            2021, 10, 18, 23, 6, 10, 431000, tzinfo=datetime.timezone.utc
+            2021, 10, 18, 23, 6, 10, 431000, tzinfo=datetime.UTC
         )
         assert member.role_ids == [
             582345963851743243,
@@ -4458,6 +4822,7 @@ class TestEntityFactoryImpl:
         assert channel.id == 695382395666300958
         assert channel.name == "discord-announcements"
         assert channel.permissions == permission_models.Permissions(17179869183)
+        assert channel.app_permissions == permission_models.Permissions(442368)
         assert isinstance(channel, base_interactions.InteractionChannel)
         assert len(resolved.members) == 1
         member = resolved.members[115590097100865541]
@@ -4475,6 +4840,16 @@ class TestEntityFactoryImpl:
         assert resolved.messages == {123: entity_factory_impl.deserialize_message(message_payload)}
 
         assert isinstance(resolved, base_interactions.ResolvedOptionData)
+
+    def test__deserialize_interaction_channel_with_unset_fields(self, entity_factory_impl):
+        channel = entity_factory_impl._deserialize_interaction_channel(
+            {"id": "695382395666300958", "name": "discord-announcements", "type": 0}
+        )
+
+        assert channel.permissions == permission_models.Permissions.NONE
+        assert channel.app_permissions is None
+        assert channel.parent_id is None
+        assert channel.thread_metadata is None
 
     def test__deserialize_resolved_option_data_with_empty_resolved_resources(self, entity_factory_impl):
         resolved = entity_factory_impl._deserialize_resolved_option_data({})
@@ -4497,6 +4872,7 @@ class TestEntityFactoryImpl:
                     "id": "695382395666300958",
                     "name": "discord-announcements",
                     "permissions": "17179869183",
+                    "app_permissions": "442368",
                     "type": 0,
                 }
             },
@@ -4555,6 +4931,7 @@ class TestEntityFactoryImpl:
             ],
             "authorizing_integration_owners": {"0": "123", "1": "456"},
             "context": 2,
+            "attachment_size_limit": 12345,
         }
 
     def test_deserialize_command_interaction(
@@ -4599,6 +4976,7 @@ class TestEntityFactoryImpl:
             application_models.ApplicationIntegrationType.USER_INSTALL
         ] == snowflakes.Snowflake(456)
         assert interaction.context == application_models.ApplicationContextType.PRIVATE_CHANNEL
+        assert interaction.attachment_size_limit == 12345
 
         # CommandInteractionOption
         assert len(interaction.options) == 1
@@ -4666,6 +5044,7 @@ class TestEntityFactoryImpl:
             ],
             "authorizing_integration_owners": {"0": "123", "1": "456"},
             "context": 2,
+            "attachment_size_limit": 12345,
         }
 
     def test_deserialize_command_interaction_with_context_menu_field(
@@ -4751,6 +5130,7 @@ class TestEntityFactoryImpl:
             ],
             "authorizing_integration_owners": {"0": "123", "1": "456"},
             "context": 2,
+            "attachment_size_limit": 12345,
         }
 
     def test_deserialize_autocomplete_interaction(
@@ -4785,6 +5165,7 @@ class TestEntityFactoryImpl:
             application_models.ApplicationIntegrationType.USER_INSTALL
         ] == snowflakes.Snowflake(456)
         assert interaction.context == application_models.ApplicationContextType.PRIVATE_CHANNEL
+        assert interaction.attachment_size_limit == 12345
 
         # AutocompleteInteractionOption
         assert len(interaction.options) == 1
@@ -5043,6 +5424,7 @@ class TestEntityFactoryImpl:
             ],
             "authorizing_integration_owners": {"0": "123", "1": "456"},
             "context": 2,
+            "attachment_size_limit": 12345,
         }
 
     def test_deserialize_component_interaction(
@@ -5094,6 +5476,8 @@ class TestEntityFactoryImpl:
         assert len(interaction.entitlements) == 1
         assert interaction.entitlements[0].id == 696969696969696
 
+        assert interaction.attachment_size_limit == 12345
+
     def test_deserialize_component_interaction_with_undefined_fields(
         self, entity_factory_impl, user_payload, message_payload, guild_text_channel_payload
     ):
@@ -5127,6 +5511,7 @@ class TestEntityFactoryImpl:
                 ],
                 "authorizing_integration_owners": {"0": "123", "1": "456"},
                 "context": 0,
+                "attachment_size_limit": 12345,
             }
         )
 
@@ -5180,6 +5565,7 @@ class TestEntityFactoryImpl:
             ],
             "authorizing_integration_owners": {"0": "123", "1": "456"},
             "context": 2,
+            "attachment_size_limit": 12345,
         }
 
     def test_deserialize_modal_interaction(
@@ -5205,6 +5591,7 @@ class TestEntityFactoryImpl:
             interaction_member_payload, guild_id=290926798626357999
         )
         assert interaction.user is interaction.member.user
+        assert interaction.attachment_size_limit == 12345
         assert isinstance(interaction, modal_interactions.ModalInteraction)
 
         assert len(interaction.entitlements) == 1
@@ -5396,6 +5783,18 @@ class TestEntityFactoryImpl:
         return {"id": "1231231", "username": "soad", "discriminator": "3333", "avatar": None}
 
     @pytest.fixture
+    def invite_role_payload(self):
+        return {
+            "id": "41771983423143936",
+            "name": "WE DEM BOYZZ!!!!!!",
+            "position": 1,
+            "color": 3_447_003,
+            "colors": {"primary_color": 3_447_003, "secondary_color": None, "tertiary_color": None},
+            "icon": "abc123hash",
+            "unicode_emoji": "\N{OK HAND SIGN}",
+        }
+
+    @pytest.fixture
     def invite_payload(
         self,
         partial_channel_payload,
@@ -5403,6 +5802,7 @@ class TestEntityFactoryImpl:
         alternative_user_payload,
         guild_welcome_screen_payload,
         invite_application_payload,
+        invite_role_payload,
     ):
         return {
             "code": "aCode",
@@ -5421,9 +5821,12 @@ class TestEntityFactoryImpl:
             },
             "channel": partial_channel_payload,
             "inviter": user_payload,
+            "type": 0,
             "target_type": 1,
             "target_user": alternative_user_payload,
             "target_application": invite_application_payload,
+            "flags": 1,
+            "roles": [invite_role_payload],
             "approximate_presence_count": 42,
             "approximate_member_count": 84,
             "expires_at": "2021-05-08T00:15:24.534000+00:00",
@@ -5462,11 +5865,15 @@ class TestEntityFactoryImpl:
         assert invite.channel == entity_factory_impl.deserialize_partial_channel(partial_channel_payload)
         assert invite.channel_id == 561884984214814750
         assert invite.inviter == entity_factory_impl.deserialize_user(user_payload)
+        assert invite.type is invite_models.InviteType.GUILD
+        assert invite.flags == invite_models.InviteFlags.IS_GUEST_INVITE
+        assert invite.guild_scheduled_event is None
+        assert invite.role_ids == [41771983423143936]
         assert invite.target_type == invite_models.TargetType.STREAM
         assert invite.target_user == entity_factory_impl.deserialize_user(alternative_user_payload)
         assert invite.approximate_member_count == 84
         assert invite.approximate_active_member_count == 42
-        assert invite.expires_at == datetime.datetime(2021, 5, 8, 0, 15, 24, 534000, tzinfo=datetime.timezone.utc)
+        assert invite.expires_at == datetime.datetime(2021, 5, 8, 0, 15, 24, 534000, tzinfo=datetime.UTC)
         assert isinstance(invite, invite_models.Invite)
 
         # InviteApplication
@@ -5482,6 +5889,72 @@ class TestEntityFactoryImpl:
         assert application.icon_hash == "0227b2e89ea08d666c43003fbadbc72a"
         assert application.cover_image_hash == "0227b2e89ea08d666c43003fbadbc72a (but as cover)"
         assert isinstance(application, application_models.InviteApplication)
+
+        # InviteRole
+        assert len(invite.roles) == 1
+        role = invite.roles[0]
+        assert role.app is mock_app
+        assert role.id == 41771983423143936
+        assert role.name == "WE DEM BOYZZ!!!!!!"
+        assert role.position == 1
+        assert role.color == color_models.Color(3_447_003)
+        assert role.colors == color_models.ColorGradient(
+            primary_color=color_models.Color(3_447_003), secondary_color=None, tertiary_color=None
+        )
+        assert role.icon_hash == "abc123hash"
+        assert role.unicode_emoji == emoji_models.UnicodeEmoji("\N{OK HAND SIGN}")
+        assert isinstance(role, invite_models.InviteRole)
+
+    def test_deserialize_invite_when_friend_invite(self, entity_factory_impl, user_payload):
+        invite = entity_factory_impl.deserialize_invite(
+            {
+                "code": "aCode",
+                "inviter": user_payload,
+                "channel": None,
+                "type": 2,
+                "uses": 0,
+                "max_uses": 5,
+                "max_age": 604800,
+                "created_at": "2025-03-19T11:40:31.885200+00:00",
+                "expires_at": "2025-03-26T11:40:31+00:00",
+            }
+        )
+
+        assert invite.type is invite_models.InviteType.FRIEND
+        assert invite.channel is None
+        assert invite.channel_id is None
+        assert invite.guild is None
+        assert invite.guild_id is None
+
+    def test_deserialize_invite_with_metadata_when_gateway_payload(self, entity_factory_impl, user_payload):
+        invite = entity_factory_impl.deserialize_invite_with_metadata(
+            {
+                "channel_id": "43123123",
+                "code": "aCode",
+                "created_at": "2015-04-26T06:26:56.936000+00:00",
+                "guild_id": "43123123123",
+                "inviter": user_payload,
+                "max_age": 456,
+                "max_uses": 42,
+                "role_ids": ["41771983423143936", "41771983423143937"],
+                "temporary": True,
+                "uses": 0,
+            }
+        )
+
+        assert invite.type is invite_models.InviteType.GUILD
+        assert invite.roles == []
+        assert invite.role_ids == [41771983423143936, 41771983423143937]
+
+    def test_deserialize_invite_with_guild_scheduled_event(self, entity_factory_impl, invite_payload):
+        mock_scheduled_event_payload = {"id": "494949"}
+        invite_payload["guild_scheduled_event"] = mock_scheduled_event_payload
+
+        with mock.patch.object(entity_factory.EntityFactoryImpl, "deserialize_scheduled_event") as patched:
+            invite = entity_factory_impl.deserialize_invite(invite_payload)
+
+        patched.assert_called_once_with(mock_scheduled_event_payload)
+        assert invite.guild_scheduled_event is patched.return_value
 
     def test_deserialize_invite_with_null_fields(
         self, entity_factory_impl, partial_channel_payload, invite_application_payload
@@ -5513,6 +5986,11 @@ class TestEntityFactoryImpl:
                 "approximate_presence_count": 9,
             }
         )
+        assert invite.type is invite_models.InviteType.GUILD
+        assert invite.flags == invite_models.InviteFlags.NONE
+        assert invite.roles == []
+        assert invite.role_ids == []
+        assert invite.guild_scheduled_event is None
         assert invite.channel is None
         assert invite.channel_id == 43123123
         assert invite.guild is None
@@ -5621,11 +6099,9 @@ class TestEntityFactoryImpl:
         assert invite_with_metadata.max_uses == 8
         assert invite_with_metadata.max_age == datetime.timedelta(seconds=239349393)
         assert invite_with_metadata.is_temporary is True
-        assert invite_with_metadata.created_at == datetime.datetime(
-            2015, 4, 26, 6, 26, 56, 936000, tzinfo=datetime.timezone.utc
-        )
+        assert invite_with_metadata.created_at == datetime.datetime(2015, 4, 26, 6, 26, 56, 936000, tzinfo=datetime.UTC)
         assert invite_with_metadata.expires_at == datetime.datetime(
-            2022, 11, 25, 12, 23, 29, 936000, tzinfo=datetime.timezone.utc
+            2022, 11, 25, 12, 23, 29, 936000, tzinfo=datetime.UTC
         )
         assert isinstance(invite_with_metadata, invite_models.InviteWithMetadata)
 
@@ -5812,6 +6288,10 @@ class TestEntityFactoryImpl:
             "height": 1904,
             "content_type": "ooga/booga",
             "loading_state": 2,
+            "placeholder": "a thumbhash",
+            "placeholder_version": 1,
+            "flags": 1,
+            "content_scan_metadata": {"flags": 5},
         }
 
     @pytest.fixture
@@ -5846,7 +6326,7 @@ class TestEntityFactoryImpl:
 
     @pytest.fixture
     def file_payload(self, media_payload):
-        return {"type": 13, "id": 2407385, "file": media_payload, "spoiler": False}
+        return {"type": 13, "id": 2407385, "file": media_payload, "spoiler": False, "name": "file.txt", "size": 1234}
 
     @pytest.fixture
     def container_payload(self, file_payload):
@@ -5864,11 +6344,21 @@ class TestEntityFactoryImpl:
         assert media.height == 1904
         assert media.content_type == "ooga/booga"
         assert media.loading_state == component_models.MediaLoadingType.LOADED_SUCCESS
+        assert media.placeholder == "a thumbhash"
+        assert media.placeholder_version == 1
+        assert media.flags == component_models.MediaResourceFlag.IS_ANIMATED
+        assert media.content_scan_flags == (
+            component_models.ContentScanFlag.IS_EXPLICIT_CONTENT | component_models.ContentScanFlag.IS_SELF_HARM_CONTENT
+        )
 
         assert isinstance(media, component_models.MediaResource)
 
     def test__deserialize_media_with_unset_fields(self, entity_factory_impl, media_payload):
         del media_payload["proxy_url"]
+        del media_payload["placeholder"]
+        del media_payload["placeholder_version"]
+        del media_payload["flags"]
+        del media_payload["content_scan_metadata"]
         del media_payload["width"]
         del media_payload["height"]
         del media_payload["content_type"]
@@ -5881,6 +6371,10 @@ class TestEntityFactoryImpl:
         assert media.height is undefined.UNDEFINED
         assert media.content_type is undefined.UNDEFINED
         assert media.loading_state is undefined.UNDEFINED
+        assert media.placeholder is undefined.UNDEFINED
+        assert media.placeholder_version is undefined.UNDEFINED
+        assert media.flags is undefined.UNDEFINED
+        assert media.content_scan_flags is undefined.UNDEFINED
 
         assert isinstance(media, component_models.MediaResource)
 
@@ -6016,15 +6510,21 @@ class TestEntityFactoryImpl:
         assert file.id == 2407385
         assert file.file == entity_factory_impl._deserialize_media(media_payload)
         assert file.is_spoiler is False
+        assert file.name == "file.txt"
+        assert file.size == 1234
 
         assert isinstance(file, component_models.FileComponent)
 
     def test__deserialize_file_component_with_unset_fields(self, entity_factory_impl, file_payload):
         del file_payload["spoiler"]
+        del file_payload["name"]
+        del file_payload["size"]
 
         file = entity_factory_impl._deserialize_file_component(file_payload)
 
         assert file.is_spoiler is False
+        assert file.name is None
+        assert file.size is None
 
     def test__deserialize_container_component(self, entity_factory_impl, container_payload, file_payload):
         container = entity_factory_impl._deserialize_container_component(container_payload)
@@ -6217,6 +6717,9 @@ class TestEntityFactoryImpl:
             "ephemeral": True,
             "duration_secs": 1000.123,
             "waveform": "some encoded string",
+            "placeholder": "a thumbhash",
+            "placeholder_version": 1,
+            "flags": 40,
         }
 
     @pytest.fixture
@@ -6254,8 +6757,10 @@ class TestEntityFactoryImpl:
         return {
             "id": "123",
             "channel_id": "456",
+            "channel_type": 0,
             "guild_id": "678",
             "author": user_payload,
+            "actor": {"id": "7890", "username": "actor username", "avatar": "abcdef123456", "discriminator": "0"},
             "member": member_payload,
             "content": "some info",
             "timestamp": "2020-03-21T21:20:16.510000+00:00",
@@ -6270,7 +6775,16 @@ class TestEntityFactoryImpl:
             "attachments": [attachment_payload],
             "embeds": [embed_payload],
             "poll": poll_payload,
-            "reactions": [{"emoji": custom_emoji_payload, "count": 100, "me": True}],
+            "reactions": [
+                {
+                    "emoji": custom_emoji_payload,
+                    "count": 100,
+                    "count_details": {"burst": 25, "normal": 75},
+                    "me": True,
+                    "me_burst": False,
+                    "burst_colors": ["#1E9AE0"],
+                }
+            ],
             "pinned": True,
             "webhook_id": "1234",
             "type": 0,
@@ -6307,6 +6821,9 @@ class TestEntityFactoryImpl:
         assert attachment.is_ephemeral is True
         assert attachment.duration == 1000.123
         assert attachment.waveform == "some encoded string"
+        assert attachment.placeholder == "a thumbhash"
+        assert attachment.placeholder_version == 1
+        assert attachment.flags == message_models.AttachmentFlag.IS_SPOILER | message_models.AttachmentFlag.IS_ANIMATED
         assert isinstance(attachment, message_models.Attachment)
 
     def test__deserialize_message_attachment_with_null_fields(self, entity_factory_impl, attachment_payload):
@@ -6328,6 +6845,9 @@ class TestEntityFactoryImpl:
         del attachment_payload["ephemeral"]
         del attachment_payload["duration_secs"]
         del attachment_payload["waveform"]
+        del attachment_payload["placeholder"]
+        del attachment_payload["placeholder_version"]
+        del attachment_payload["flags"]
 
         attachment = entity_factory_impl._deserialize_message_attachment(attachment_payload)
 
@@ -6339,6 +6859,9 @@ class TestEntityFactoryImpl:
         assert attachment.is_ephemeral is False
         assert attachment.duration is None
         assert attachment.waveform is None
+        assert attachment.placeholder is None
+        assert attachment.placeholder_version is None
+        assert attachment.flags == message_models.AttachmentFlag.NONE
 
     def test__deserialize_partial_message_interaction_metadata(
         self, entity_factory_impl, partial_interaction_metadata_payload, user_payload
@@ -6456,15 +6979,14 @@ class TestEntityFactoryImpl:
         assert partial_message.channel_id == 456
         assert partial_message.guild_id == 678
         assert partial_message.author == entity_factory_impl.deserialize_user(user_payload)
+        assert partial_message.actor == entity_factory_impl.deserialize_user(message_payload["actor"])
         assert partial_message.member == entity_factory_impl.deserialize_member(
             member_payload, user=partial_message.author, guild_id=snowflakes.Snowflake(678)
         )
         assert partial_message.content == "some info"
-        assert partial_message.timestamp == datetime.datetime(
-            2020, 3, 21, 21, 20, 16, 510000, tzinfo=datetime.timezone.utc
-        )
+        assert partial_message.timestamp == datetime.datetime(2020, 3, 21, 21, 20, 16, 510000, tzinfo=datetime.UTC)
         assert partial_message.edited_timestamp == datetime.datetime(
-            2020, 4, 21, 21, 20, 16, 510000, tzinfo=datetime.timezone.utc
+            2020, 4, 21, 21, 20, 16, 510000, tzinfo=datetime.UTC
         )
         assert partial_message.is_tts is True
         assert partial_message.mentions_everyone is True
@@ -6478,7 +7000,10 @@ class TestEntityFactoryImpl:
         # Reaction
         reaction = partial_message.reactions[0]
         assert reaction.count == 100
+        assert reaction.count_details == message_models.ReactionCountDetails(burst=25, normal=75)
         assert reaction.is_me is True
+        assert reaction.is_me_burst is False
+        assert reaction.burst_colors == [color_models.Color(0x1E9AE0)]
         expected_emoji = entity_factory_impl.deserialize_emoji(custom_emoji_payload)
         assert reaction.emoji == expected_emoji
         assert isinstance(reaction, message_models.Reaction)
@@ -6541,8 +7066,28 @@ class TestEntityFactoryImpl:
         # Poll
         assert partial_message.poll == entity_factory_impl.deserialize_poll(poll_payload)
 
+    def test_deserialize_partial_message_with_snapshot(self, entity_factory_impl, message_payload):
+        del message_payload["message_reference"]
+        del message_payload["referenced_message"]
+
+        message_payload["message_snapshots"] = [
+            {
+                "message": {
+                    "type": message_models.MessageType.DEFAULT,
+                    "content": "let there be light",
+                    "flags": message_models.MessageFlag.HAS_THREAD,
+                }
+            }
+        ]
+
+        partial_message = entity_factory_impl.deserialize_partial_message(message_payload)
+        assert (snapshot := partial_message.message_snapshots[0]).content == "let there be light"
+        assert snapshot.flags == message_models.MessageFlag.HAS_THREAD
+        assert snapshot.type == message_models.MessageType.DEFAULT
+
     def test_deserialize_partial_message_with_partial_fields(self, entity_factory_impl, message_payload):
         message_payload["content"] = ""
+        message_payload["actor"] = None
         message_payload["edited_timestamp"] = None
         message_payload["application"]["icon"] = None
         message_payload["referenced_message"] = None
@@ -6555,6 +7100,7 @@ class TestEntityFactoryImpl:
         partial_message = entity_factory_impl.deserialize_partial_message(message_payload)
 
         assert partial_message.content is None
+        assert partial_message.actor is None
         assert partial_message.edited_timestamp is None
         assert partial_message.guild_id is not None
         assert partial_message.member is undefined.UNDEFINED
@@ -6573,6 +7119,7 @@ class TestEntityFactoryImpl:
         assert partial_message.channel_id == 456
         assert partial_message.guild_id is None
         assert partial_message.author is undefined.UNDEFINED
+        assert partial_message.actor is undefined.UNDEFINED
         assert partial_message.member is None
         assert partial_message.content is undefined.UNDEFINED
         assert partial_message.timestamp is undefined.UNDEFINED
@@ -6619,6 +7166,128 @@ class TestEntityFactoryImpl:
         assert sticker.format_type is sticker_models.StickerFormatType.LOTTIE
         assert isinstance(sticker, sticker_models.PartialSticker)
 
+    def test_deserialize_message_snapshot(
+        self,
+        entity_factory_impl,
+        embed_payload,
+        attachment_payload,
+        user_payload,
+        custom_emoji_payload,
+        action_row_payload,
+    ):
+        payload = {
+            "message": {
+                "type": message_models.MessageType.DEFAULT,
+                "content": "test content",
+                "embeds": [embed_payload],
+                "attachments": [attachment_payload],
+                "timestamp": "2025-06-03T05:12:59.510000+00:00",
+                "edited_timestamp": "2025-06-03T05:14:06.510000+00:00",
+                "flags": message_models.MessageFlag.HAS_SNAPSHOT,
+                "stickers": [
+                    {"id": "469", "name": "Dance_dance", "format_type": sticker_models.StickerFormatType.APNG}
+                ],
+                "mentions": [user_payload],
+                "mention_roles": ["333333"],
+                "components": [action_row_payload],
+            }
+        }
+        message_snapshot: message_models.MessageSnapshot = entity_factory_impl.deserialize_message_snapshot(payload)
+        assert message_snapshot.type == message_models.MessageType.DEFAULT
+        assert message_snapshot.content == "test content"
+        assert message_snapshot.embeds == [entity_factory_impl.deserialize_embed(embed_payload)]
+        assert message_snapshot.attachments == [entity_factory_impl._deserialize_message_attachment(attachment_payload)]
+        assert message_snapshot.flags == message_models.MessageFlag.HAS_SNAPSHOT
+        assert message_snapshot.stickers[0].id == 469
+        assert list(message_snapshot.user_mentions.keys())[0] == entity_factory_impl.deserialize_user(user_payload).id
+        assert message_snapshot.user_mentions_ids == [entity_factory_impl.deserialize_user(user_payload).id]
+        assert message_snapshot.role_mention_ids == [snowflakes.Snowflake("333333")]
+        assert message_snapshot.components == entity_factory_impl._deserialize_top_level_components(
+            [action_row_payload]
+        )
+        assert message_snapshot.timestamp == datetime.datetime(2025, 6, 3, 5, 12, 59, 510000, tzinfo=datetime.UTC)
+        assert message_snapshot.edited_timestamp == datetime.datetime(2025, 6, 3, 5, 14, 6, 510000, tzinfo=datetime.UTC)
+
+    def test_deserialize_message_snapshot_sticker_items_field(
+        self,
+        entity_factory_impl,
+        embed_payload,
+        attachment_payload,
+        user_payload,
+        custom_emoji_payload,
+        action_row_payload,
+    ):
+        payload = {
+            "message": {
+                "type": message_models.MessageType.DEFAULT,
+                "content": "test content",
+                "embeds": [embed_payload],
+                "attachments": [attachment_payload],
+                "timestamp": "2025-06-03T05:12:59.510000+00:00",
+                "edited_timestamp": "2025-06-03T05:14:06.510000+00:00",
+                "flags": message_models.MessageFlag.HAS_SNAPSHOT,
+                "sticker_items": [
+                    {"id": "469", "name": "Dance_dance", "format_type": sticker_models.StickerFormatType.APNG}
+                ],
+                "mentions": [user_payload],
+                "mention_roles": ["333333"],
+                "components": [action_row_payload],
+            }
+        }
+        message_snapshot: message_models.MessageSnapshot = entity_factory_impl.deserialize_message_snapshot(payload)
+        assert message_snapshot.stickers[0].id == 469
+
+    def test_deserialize_message_snapshot_no_edit(
+        self,
+        entity_factory_impl,
+        embed_payload,
+        attachment_payload,
+        user_payload,
+        custom_emoji_payload,
+        action_row_payload,
+    ):
+        payload = {
+            "message": {
+                "type": message_models.MessageType.DEFAULT,
+                "content": "test content",
+                "embeds": [embed_payload],
+                "attachments": [attachment_payload],
+                "timestamp": "2025-06-03T05:12:59.510000+00:00",
+                "edited_timestamp": None,
+                "flags": message_models.MessageFlag.HAS_SNAPSHOT,
+                "stickers": [
+                    {"id": "469", "name": "Dance_dance", "format_type": sticker_models.StickerFormatType.APNG}
+                ],
+                "mentions": [user_payload],
+                "mention_roles": ["333333"],
+                "components": [action_row_payload],
+            }
+        }
+        message_snapshot: message_models.MessageSnapshot = entity_factory_impl.deserialize_message_snapshot(payload)
+        assert message_snapshot.edited_timestamp == None
+
+    def test_deserialize_message_snapshot_all_unset(
+        self,
+        entity_factory_impl,
+        embed_payload,
+        attachment_payload,
+        user_payload,
+        custom_emoji_payload,
+        action_row_payload,
+    ):
+        payload = {"message": {"type": 0}}
+        message_snapshot = entity_factory_impl.deserialize_message_snapshot(payload)
+        assert undefined.all_undefined(message_snapshot.flags, message_snapshot.timestamp)
+        assert message_snapshot.content is None
+        assert message_snapshot.embeds == []
+        assert message_snapshot.attachments == []
+        assert message_snapshot.stickers == []
+        assert message_snapshot.user_mentions == {}
+        assert message_snapshot.user_mentions_ids == []
+        assert message_snapshot.role_mention_ids == []
+        assert message_snapshot.components == []
+        assert message_snapshot.edited_timestamp is None
+
     def test_deserialize_message(
         self,
         entity_factory_impl,
@@ -6637,16 +7306,16 @@ class TestEntityFactoryImpl:
         assert message.app is mock_app
         assert message.id == 123
         assert message.channel_id == 456
+        assert message.channel_type is channel_models.ChannelType.GUILD_TEXT
         assert message.guild_id == 678
         assert message.author == entity_factory_impl.deserialize_user(user_payload)
+        assert message.actor == entity_factory_impl.deserialize_user(message_payload["actor"])
         assert message.member == entity_factory_impl.deserialize_member(
             member_payload, user=message.author, guild_id=snowflakes.Snowflake(678)
         )
         assert message.content == "some info"
-        assert message.timestamp == datetime.datetime(2020, 3, 21, 21, 20, 16, 510000, tzinfo=datetime.timezone.utc)
-        assert message.edited_timestamp == datetime.datetime(
-            2020, 4, 21, 21, 20, 16, 510000, tzinfo=datetime.timezone.utc
-        )
+        assert message.timestamp == datetime.datetime(2020, 3, 21, 21, 20, 16, 510000, tzinfo=datetime.UTC)
+        assert message.edited_timestamp == datetime.datetime(2020, 4, 21, 21, 20, 16, 510000, tzinfo=datetime.UTC)
         assert message.is_tts is True
         assert message.mentions_everyone is True
         assert message.user_mentions_ids == [5678]
@@ -6676,7 +7345,10 @@ class TestEntityFactoryImpl:
         # Reaction
         reaction = message.reactions[0]
         assert reaction.count == 100
+        assert reaction.count_details == message_models.ReactionCountDetails(burst=25, normal=75)
         assert reaction.is_me is True
+        assert reaction.is_me_burst is False
+        assert reaction.burst_colors == [color_models.Color(0x1E9AE0)]
         expected_emoji = entity_factory_impl.deserialize_emoji(custom_emoji_payload)
         assert reaction.emoji == expected_emoji
         assert isinstance(reaction, message_models.Reaction)
@@ -6732,7 +7404,27 @@ class TestEntityFactoryImpl:
         assert message.thread.flags == channel_models.ChannelFlag.PINNED
         assert message.thread.name == "e"
 
+    def test_deserialize_message_with_snapshot(self, entity_factory_impl, message_payload):
+        del message_payload["message_reference"]
+        del message_payload["referenced_message"]
+
+        message_payload["message_snapshots"] = [
+            {
+                "message": {
+                    "type": message_models.MessageType.DEFAULT,
+                    "content": "let there be light",
+                    "flags": message_models.MessageFlag.HAS_THREAD,
+                }
+            }
+        ]
+
+        message = entity_factory_impl.deserialize_message(message_payload)
+        assert (snapshot := message.message_snapshots[0]).content == "let there be light"
+        assert snapshot.flags == message_models.MessageFlag.HAS_THREAD
+        assert snapshot.type == message_models.MessageType.DEFAULT
+
     def test_deserialize_message_with_unset_sub_fields(self, entity_factory_impl, message_payload):
+        del message_payload["actor"]
         del message_payload["application"]["cover_image"]
         del message_payload["activity"]["party_id"]
         del message_payload["message_reference"]["message_id"]
@@ -6740,10 +7432,20 @@ class TestEntityFactoryImpl:
         del message_payload["mention_channels"]
         del message_payload["thread"]
         del message_payload["poll"]
+        del message_payload["reactions"][0]["count_details"]
+        del message_payload["reactions"][0]["me_burst"]
+        del message_payload["reactions"][0]["burst_colors"]
 
         message = entity_factory_impl.deserialize_message(message_payload)
 
+        assert message.actor is None
         assert message.channel_mentions == {}
+
+        # Reaction
+        reaction = message.reactions[0]
+        assert reaction.count_details == message_models.ReactionCountDetails(burst=0, normal=100)
+        assert reaction.is_me_burst is False
+        assert reaction.burst_colors == []
 
         # Activity
         assert message.activity.party_id is None
@@ -6765,8 +7467,11 @@ class TestEntityFactoryImpl:
         message.poll is None
 
     def test_deserialize_message_with_null_sub_fields(self, entity_factory_impl, message_payload):
+        message_payload["actor"] = None
         message_payload["application"]["icon"] = None
         message = entity_factory_impl.deserialize_message(message_payload)
+
+        assert message.actor is None
 
         # MessageApplication
         assert message.application.icon_hash is None
@@ -6794,7 +7499,9 @@ class TestEntityFactoryImpl:
         message = entity_factory_impl.deserialize_message(message_payload)
         assert message.app is mock_app
         assert message.content is None
+        assert message.channel_type is None
         assert message.guild_id is None
+        assert message.actor is None
         assert message.member is None
         assert message.edited_timestamp is None
         assert message.mentions_everyone is True
@@ -6840,6 +7547,53 @@ class TestEntityFactoryImpl:
         assert sticker.format_type is sticker_models.StickerFormatType.LOTTIE
         assert isinstance(sticker, sticker_models.PartialSticker)
 
+    def test_deserialize_message_search_result(
+        self, entity_factory_impl, message_payload, guild_public_thread_payload, thread_member_payload
+    ):
+        payload = {
+            "doing_deep_historical_index": True,
+            "documents_indexed": 100,
+            "total_results": 2,
+            "messages": [[message_payload]],
+            "threads": [guild_public_thread_payload],
+            "members": [thread_member_payload],
+        }
+
+        result = entity_factory_impl.deserialize_message_search_result(payload)
+
+        assert result.doing_deep_historical_index is True
+        assert result.documents_indexed == 100
+        assert result.total_results == 2
+        assert result.messages == [entity_factory_impl.deserialize_message(message_payload)]
+        assert result.threads == [entity_factory_impl.deserialize_guild_thread(guild_public_thread_payload)]
+        assert result.members == [entity_factory_impl.deserialize_thread_member(thread_member_payload)]
+        assert isinstance(result, message_models.MessageSearchResult)
+
+    def test_deserialize_message_search_result_skips_unknown_thread_type(
+        self, entity_factory_impl, guild_public_thread_payload
+    ):
+        payload = {
+            "doing_deep_historical_index": False,
+            "total_results": 0,
+            "messages": [],
+            "threads": [{"type": -99999}, guild_public_thread_payload],
+        }
+
+        result = entity_factory_impl.deserialize_message_search_result(payload)
+
+        assert result.threads == [entity_factory_impl.deserialize_guild_thread(guild_public_thread_payload)]
+
+    def test_deserialize_message_search_result_without_optional_fields(self, entity_factory_impl):
+        payload = {"doing_deep_historical_index": False, "total_results": 0, "messages": []}
+
+        result = entity_factory_impl.deserialize_message_search_result(payload)
+
+        assert result.doing_deep_historical_index is False
+        assert result.documents_indexed is None
+        assert result.messages == []
+        assert result.threads == []
+        assert result.members == []
+
     ###################
     # PRESENCE MODELS #
     ###################
@@ -6858,14 +7612,10 @@ class TestEntityFactoryImpl:
         assert activity.name == "an activity"
         assert activity.type == presence_models.ActivityType.STREAMING
         assert activity.url == "https://69.420.owouwunyaa"
-        assert activity.created_at == datetime.datetime(2020, 3, 23, 20, 53, 12, 798000, tzinfo=datetime.timezone.utc)
+        assert activity.created_at == datetime.datetime(2020, 3, 23, 20, 53, 12, 798000, tzinfo=datetime.UTC)
         # ActivityTimestamps
-        assert activity.timestamps.start == datetime.datetime(
-            2020, 3, 23, 20, 53, 12, 798000, tzinfo=datetime.timezone.utc
-        )
-        assert activity.timestamps.end == datetime.datetime(
-            2033, 5, 18, 3, 29, 52, 798000, tzinfo=datetime.timezone.utc
-        )
+        assert activity.timestamps.start == datetime.datetime(2020, 3, 23, 20, 53, 12, 798000, tzinfo=datetime.UTC)
+        assert activity.timestamps.end == datetime.datetime(2033, 5, 18, 3, 29, 52, 798000, tzinfo=datetime.UTC)
 
         assert activity.application_id == 40404040404040
         assert activity.details == "They are doing stuff"
@@ -6899,6 +7649,7 @@ class TestEntityFactoryImpl:
         assert presence.client_status.desktop == presence_models.Status.ONLINE
         assert presence.client_status.mobile == presence_models.Status.IDLE
         assert presence.client_status.web == presence_models.Status.DO_NOT_DISTURB
+        assert presence.client_status.vr == presence_models.Status.ONLINE
         assert isinstance(presence.client_status, presence_models.ClientStatus)
 
         assert activity.buttons == ["owo", "no"]
@@ -6922,6 +7673,7 @@ class TestEntityFactoryImpl:
         assert presence.client_status.desktop is presence_models.Status.OFFLINE
         assert presence.client_status.mobile is presence_models.Status.OFFLINE
         assert presence.client_status.web is presence_models.Status.OFFLINE
+        assert presence.client_status.vr is presence_models.Status.OFFLINE
 
     def test_deserialize_member_presence_with_unset_activity_fields(self, entity_factory_impl, user_payload):
         presence = entity_factory_impl.deserialize_member_presence(
@@ -7063,6 +7815,18 @@ class TestEntityFactoryImpl:
             "sku_ids": [],
             "creator": user_payload,
             "user_count": 2,
+            "recurrence_rule": {
+                "start": "2022-03-05T21:15:00.654000+00:00",
+                "end": "2023-03-05T21:15:00.654000+00:00",
+                "frequency": 2,
+                "interval": 2,
+                "by_weekday": [2, 4],
+                "by_n_weekday": [{"n": 4, "day": 2}],
+                "by_month": [7],
+                "by_month_day": [24],
+                "by_year_day": [180],
+                "count": 10,
+            },
         }
 
     def test_deserialize_scheduled_external_event(
@@ -7078,8 +7842,8 @@ class TestEntityFactoryImpl:
         assert event.guild_id == 1525593721265219296
         assert event.name == "bleep"
         assert event.description == "bloop"
-        assert event.start_time == datetime.datetime(2022, 3, 5, 21, 15, 0, 654000, tzinfo=datetime.timezone.utc)
-        assert event.end_time == datetime.datetime(2022, 3, 5, 23, 15, 0, 654000, tzinfo=datetime.timezone.utc)
+        assert event.start_time == datetime.datetime(2022, 3, 5, 21, 15, 0, 654000, tzinfo=datetime.UTC)
+        assert event.end_time == datetime.datetime(2022, 3, 5, 23, 15, 0, 654000, tzinfo=datetime.UTC)
         assert event.privacy_level is scheduled_event_models.EventPrivacyLevel.GUILD_ONLY
         assert event.status is scheduled_event_models.ScheduledEventStatus.COMPLETED
         assert event.entity_type is scheduled_event_models.ScheduledEventType.EXTERNAL
@@ -7087,6 +7851,25 @@ class TestEntityFactoryImpl:
         assert event.creator == entity_factory_impl.deserialize_user(user_payload)
         assert event.user_count == 2
         assert event.image_hash == "dsaasdasd"
+        assert event.recurrence_rule == scheduled_event_models.ScheduledEventRecurrenceRule(
+            start=datetime.datetime(2022, 3, 5, 21, 15, 0, 654000, tzinfo=datetime.UTC),
+            end=datetime.datetime(2023, 3, 5, 21, 15, 0, 654000, tzinfo=datetime.UTC),
+            frequency=scheduled_event_models.ScheduledEventRecurrenceFrequency.WEEKLY,
+            interval=2,
+            by_weekday=[
+                scheduled_event_models.ScheduledEventRecurrenceWeekday.WEDNESDAY,
+                scheduled_event_models.ScheduledEventRecurrenceWeekday.FRIDAY,
+            ],
+            by_n_weekday=[
+                scheduled_event_models.ScheduledEventRecurrenceNWeekday(
+                    n=4, day=scheduled_event_models.ScheduledEventRecurrenceWeekday.WEDNESDAY
+                )
+            ],
+            by_month=[scheduled_event_models.ScheduledEventRecurrenceMonth.JULY],
+            by_month_day=[24],
+            by_year_day=[180],
+            count=10,
+        )
         assert isinstance(event, scheduled_event_models.ScheduledExternalEvent)
 
     def test_deserialize_scheduled_external_event_with_null_fields(
@@ -7113,6 +7896,7 @@ class TestEntityFactoryImpl:
         del scheduled_external_event_payload["description"]
         del scheduled_external_event_payload["image"]
         del scheduled_external_event_payload["user_count"]
+        del scheduled_external_event_payload["recurrence_rule"]
 
         event = entity_factory_impl.deserialize_scheduled_external_event(scheduled_external_event_payload)
 
@@ -7120,6 +7904,33 @@ class TestEntityFactoryImpl:
         assert event.image_hash is None
         assert event.creator is None
         assert event.user_count is None
+        assert event.recurrence_rule is None
+
+    def test_deserialize_scheduled_external_event_with_minimal_recurrence_rule(
+        self,
+        entity_factory_impl: entity_factory.EntityFactoryImpl,
+        scheduled_external_event_payload: dict[str, typing.Any],
+    ):
+        scheduled_external_event_payload["recurrence_rule"] = {
+            "start": "2022-03-05T21:15:00.654000+00:00",
+            "end": None,
+            "frequency": 3,
+            "interval": 1,
+            "by_weekday": None,
+            "by_n_weekday": None,
+            "by_month": None,
+            "by_month_day": None,
+            "by_year_day": None,
+            "count": None,
+        }
+
+        event = entity_factory_impl.deserialize_scheduled_external_event(scheduled_external_event_payload)
+
+        assert event.recurrence_rule == scheduled_event_models.ScheduledEventRecurrenceRule(
+            start=datetime.datetime(2022, 3, 5, 21, 15, 0, 654000, tzinfo=datetime.UTC),
+            frequency=scheduled_event_models.ScheduledEventRecurrenceFrequency.DAILY,
+            interval=1,
+        )
 
     @pytest.fixture
     def scheduled_stage_event_payload(self, user_payload: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -7158,14 +7969,15 @@ class TestEntityFactoryImpl:
         assert event.channel_id == 9492384510463386001
         assert event.name == "dasd"
         assert event.description == "weqwe"
-        assert event.start_time == datetime.datetime(2022, 3, 5, 18, 15, 0, 904000, tzinfo=datetime.timezone.utc)
-        assert event.end_time == datetime.datetime(2022, 6, 5, 18, 15, 0, 904000, tzinfo=datetime.timezone.utc)
+        assert event.start_time == datetime.datetime(2022, 3, 5, 18, 15, 0, 904000, tzinfo=datetime.UTC)
+        assert event.end_time == datetime.datetime(2022, 6, 5, 18, 15, 0, 904000, tzinfo=datetime.UTC)
         assert event.privacy_level is scheduled_event_models.EventPrivacyLevel.GUILD_ONLY
         assert event.status is scheduled_event_models.ScheduledEventStatus.ACTIVE
         assert event.entity_type is scheduled_event_models.ScheduledEventType.STAGE_INSTANCE
         assert event.creator == entity_factory_impl.deserialize_user(user_payload)
         assert event.user_count == 3
         assert event.image_hash == "ooooooooggaaaaa"
+        assert event.recurrence_rule is None
         assert isinstance(event, scheduled_event_models.ScheduledStageEvent)
 
     def test_deserialize_scheduled_stage_event_with_null_fields(
@@ -7239,14 +8051,15 @@ class TestEntityFactoryImpl:
         assert event.channel_id == 152559372126519297
         assert event.name == "meep"
         assert event.description == "beeee"
-        assert event.start_time == datetime.datetime(2022, 3, 5, 21, 0, 0, 662000, tzinfo=datetime.timezone.utc)
-        assert event.end_time == datetime.datetime(2023, 3, 5, 21, 0, 0, 662000, tzinfo=datetime.timezone.utc)
+        assert event.start_time == datetime.datetime(2022, 3, 5, 21, 0, 0, 662000, tzinfo=datetime.UTC)
+        assert event.end_time == datetime.datetime(2023, 3, 5, 21, 0, 0, 662000, tzinfo=datetime.UTC)
         assert event.privacy_level is scheduled_event_models.EventPrivacyLevel.GUILD_ONLY
         assert event.status is scheduled_event_models.ScheduledEventStatus.SCHEDULED
         assert event.entity_type is scheduled_event_models.ScheduledEventType.VOICE
         assert event.creator == entity_factory_impl.deserialize_user(user_payload)
         assert event.user_count == 1
         assert event.image_hash == "eeeeeeeeeeeeeeeeeee"
+        assert event.recurrence_rule is None
         assert isinstance(event, scheduled_event_models.ScheduledVoiceEvent)
 
     def test_deserialize_scheduled_voice_event_with_null_fields(
@@ -7394,8 +8207,8 @@ class TestEntityFactoryImpl:
         assert template.description == "eee"
         assert template.usage_count == 42
         assert template.creator == entity_factory_impl.deserialize_user(user_payload)
-        assert template.created_at == datetime.datetime(2020, 12, 15, 1, 54, 35, tzinfo=datetime.timezone.utc)
-        assert template.updated_at == datetime.datetime(2020, 12, 15, 1, 57, 35, tzinfo=datetime.timezone.utc)
+        assert template.created_at == datetime.datetime(2020, 12, 15, 1, 54, 35, tzinfo=datetime.UTC)
+        assert template.updated_at == datetime.datetime(2020, 12, 15, 1, 57, 35, tzinfo=datetime.UTC)
 
         # TemplateGuild
         assert template.source_guild.app is mock_app
@@ -7491,7 +8304,7 @@ class TestEntityFactoryImpl:
         decoration = entity_factory_impl._deserialize_avatar_decoration(avatar_decoration_payload)
         assert decoration.asset_hash == "ahhhhhhvatardecoration"
         assert decoration.sku_id == 789
-        assert decoration.expires_at == datetime.datetime(2025, 4, 4, 8, 1, 1, tzinfo=datetime.timezone.utc)
+        assert decoration.expires_at == datetime.datetime(2025, 4, 4, 8, 1, 1, tzinfo=datetime.UTC)
 
     def test_deserialize_avatar_decoration_with_no_expiry(
         self, entity_factory_impl, mock_app: mock.Mock, avatar_decoration_payload: dict[str, typing.Any]
@@ -7509,7 +8322,29 @@ class TestEntityFactoryImpl:
         decoration = entity_factory_impl._deserialize_avatar_decoration(None)
         assert decoration is None
 
-    def test_deserialize_user(self, entity_factory_impl, mock_app, user_payload):
+    def test__deserialize_primary_guild(
+        self, entity_factory_impl, mock_app: mock.Mock, primary_guild_payload: dict[str, typing.Any]
+    ):
+        primary_guild = entity_factory_impl._deserialize_primary_guild(primary_guild_payload)
+        assert primary_guild.identity_guild_id == snowflakes.Snowflake(554454)
+        assert primary_guild.identity_enabled is True
+        assert primary_guild.tag == "HKRI"
+        assert primary_guild.badge_hash == "abcd1234"
+
+    def test__deserialize_primary_guild_with_empty_payload(self, entity_factory_impl, mock_app: mock.Mock):
+        primary_guild = entity_factory_impl._deserialize_primary_guild(None)
+        assert primary_guild is None
+
+    def test__deserialize_primary_guild_with_nullable_fields(self, entity_factory_impl, mock_app: mock.Mock):
+        primary_guild = entity_factory_impl._deserialize_primary_guild(
+            {"identity_guild_id": None, "identity_enabled": None, "tag": None, "badge": None}
+        )
+        assert primary_guild.identity_guild_id is None
+        assert primary_guild.identity_enabled is None
+        assert primary_guild.tag is None
+        assert primary_guild.badge_hash is None
+
+    def test_deserialize_user(self, entity_factory_impl, mock_app, user_payload, primary_guild_payload):
         user = entity_factory_impl.deserialize_user(user_payload)
         assert user.app is mock_app
         assert user.id == 115590097100865541
@@ -7522,6 +8357,7 @@ class TestEntityFactoryImpl:
         assert user.is_system is True
         assert user.flags == user_models.UserFlag.EARLY_VERIFIED_DEVELOPER | user_models.UserFlag.ACTIVE_DEVELOPER
         assert isinstance(user, user_models.UserImpl)
+        assert user.primary_guild == entity_factory_impl._deserialize_primary_guild(primary_guild_payload)
 
     def test_deserialize_user_with_unset_fields(self, entity_factory_impl, mock_app, user_payload):
         user = entity_factory_impl.deserialize_user(
@@ -7537,9 +8373,10 @@ class TestEntityFactoryImpl:
         assert user.is_bot is False
         assert user.is_system is False
         assert user.flags == user_models.UserFlag.NONE
+        assert user.primary_guild is None
 
     @pytest.fixture
-    def my_user_payload(self):
+    def my_user_payload(self, primary_guild_payload: dict[str, Any]):
         return {
             "id": "379953393319542784",
             "username": "qt pi",
@@ -7557,9 +8394,10 @@ class TestEntityFactoryImpl:
             "public_flags": int(user_models.UserFlag.EARLY_VERIFIED_DEVELOPER),
             "flags": int(user_models.UserFlag.PARTNERED_SERVER_OWNER | user_models.UserFlag.DISCORD_EMPLOYEE),
             "premium_type": 1,
+            "primary_guild": primary_guild_payload,
         }
 
-    def test_deserialize_my_user(self, entity_factory_impl, mock_app, my_user_payload):
+    def test_deserialize_my_user(self, entity_factory_impl, mock_app, my_user_payload, primary_guild_payload):
         my_user = entity_factory_impl.deserialize_my_user(my_user_payload)
         assert my_user.app is mock_app
         assert my_user.id == 379953393319542784
@@ -7578,6 +8416,7 @@ class TestEntityFactoryImpl:
         assert my_user.email == "blahblah@blah.blah"
         assert my_user.flags == user_models.UserFlag.PARTNERED_SERVER_OWNER | user_models.UserFlag.DISCORD_EMPLOYEE
         assert my_user.premium_type is user_models.PremiumType.NITRO_CLASSIC
+        assert my_user.primary_guild == entity_factory_impl._deserialize_primary_guild(primary_guild_payload)
         assert isinstance(my_user, user_models.OwnUser)
 
     def test_deserialize_my_user_with_unset_fields(self, entity_factory_impl, mock_app, my_user_payload):
@@ -7628,7 +8467,7 @@ class TestEntityFactoryImpl:
         assert voice_state.is_video_enabled is True
         assert voice_state.is_suppressed is False
         assert voice_state.requested_to_speak_at == datetime.datetime(
-            2021, 4, 17, 10, 11, 19, 970105, tzinfo=datetime.timezone.utc
+            2021, 4, 17, 10, 11, 19, 970105, tzinfo=datetime.UTC
         )
         assert isinstance(voice_state, voice_models.VoiceState)
 
@@ -7888,6 +8727,7 @@ class TestEntityFactoryImpl:
             "application_id": "123123123123123",
             "type": 8,
             "deleted": False,
+            "consumed": True,
             "starts_at": "2022-09-14T17:00:18.704163+00:00",
             "ends_at": "2022-10-14T17:00:18.704163+00:00",
             "guild_id": "1015034326372454400",
@@ -7929,8 +8769,9 @@ class TestEntityFactoryImpl:
         assert entitlement.application_id == 123123123123123
         assert entitlement.type is monetization_models.EntitlementType.APPLICATION_SUBSCRIPTION
         assert entitlement.is_deleted is False
-        assert entitlement.starts_at == datetime.datetime(2022, 9, 14, 17, 0, 18, 704163, tzinfo=datetime.timezone.utc)
-        assert entitlement.ends_at == datetime.datetime(2022, 10, 14, 17, 0, 18, 704163, tzinfo=datetime.timezone.utc)
+        assert entitlement.is_consumed is True
+        assert entitlement.starts_at == datetime.datetime(2022, 9, 14, 17, 0, 18, 704163, tzinfo=datetime.UTC)
+        assert entitlement.ends_at == datetime.datetime(2022, 10, 14, 17, 0, 18, 704163, tzinfo=datetime.UTC)
         assert entitlement.guild_id == 1015034326372454400
         assert entitlement.user_id == 115590097100865541
         assert entitlement.subscription_id == 1019653835926409216
@@ -7944,6 +8785,7 @@ class TestEntityFactoryImpl:
         assert entitlement.application_id == 123123123123123
         assert entitlement.type is monetization_models.EntitlementType.APPLICATION_SUBSCRIPTION
         assert entitlement.is_deleted is False
+        assert entitlement.is_consumed is False
         assert entitlement.starts_at is None
         assert entitlement.ends_at is None
         assert entitlement.guild_id == 1015034326372454400
@@ -8033,7 +8875,7 @@ class TestEntityFactoryImpl:
         assert answer_2_emoji.id == 88472
         assert answer_2_emoji.name == "platy"
 
-        assert poll.expiry == datetime.datetime(2021, 2, 1, 18, 3, 20, 888000, tzinfo=datetime.timezone.utc)
+        assert poll.expiry == datetime.datetime(2021, 2, 1, 18, 3, 20, 888000, tzinfo=datetime.UTC)
         assert poll.allow_multiselect is True
         assert poll.layout_type == poll_models.PollLayoutType.DEFAULT
 
@@ -8063,10 +8905,18 @@ class TestEntityFactoryImpl:
         assert poll.results is None
 
     def test_deserialize_auto_mod_action_for_block_message(self, entity_factory_impl):
-        result = entity_factory_impl.deserialize_auto_mod_action({"type": 1})
+        result = entity_factory_impl.deserialize_auto_mod_action(
+            {"type": 1, "metadata": {"custom_message": "Please keep it civil"}}
+        )
 
         assert result.type is auto_mod_models.AutoModActionType.BLOCK_MESSAGE
+        assert result.custom_message == "Please keep it civil"
         assert isinstance(result, auto_mod_models.AutoModBlockMessage)
+
+    def test_deserialize_auto_mod_action_for_block_message_with_unset_fields(self, entity_factory_impl):
+        result = entity_factory_impl.deserialize_auto_mod_action({"type": 1})
+
+        assert result.custom_message is None
 
     def test_deserialize_auto_mod_action_for_send_alert_message(self, entity_factory_impl):
         result = entity_factory_impl.deserialize_auto_mod_action({"type": 2, "metadata": {"channel_id": "43123123"}})

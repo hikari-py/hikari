@@ -64,12 +64,10 @@ if typing.TYPE_CHECKING:
     from hikari.interactions import modal_interactions
 
     _InteractionT_co = typing.TypeVar("_InteractionT_co", bound=base_interactions.PartialInteraction, covariant=True)
-    _MessageResponseBuilderT = typing.Union[
-        special_endpoints.InteractionDeferredBuilder,
-        special_endpoints.InteractionMessageBuilder,
-        special_endpoints.InteractionPremiumRequiredBuilder,
-    ]
-    _ModalOrMessageResponseBuilderT = typing.Union[_MessageResponseBuilderT, special_endpoints.InteractionModalBuilder]
+    _MessageResponseBuilderT = (
+        special_endpoints.InteractionDeferredBuilder | special_endpoints.InteractionMessageBuilder
+    )
+    _ModalOrMessageResponseBuilderT = _MessageResponseBuilderT | special_endpoints.InteractionModalBuilder
 
 _LOGGER: typing.Final[logging.Logger] = logging.getLogger("hikari.interaction_server")
 
@@ -176,7 +174,7 @@ class _FilePayload(aiohttp.Payload):
                 await writer.write(chunk)
 
 
-async def _consume_generator_listener(generator: typing.AsyncGenerator[typing.Any, None]) -> None:
+async def _consume_generator_listener(generator: typing.AsyncGenerator[typing.Any]) -> None:
     try:
         await generator.__anext__()
 
@@ -232,8 +230,8 @@ class InteractionServer(interaction_server.InteractionServer):
     ) -> None:
         # This is kept inline as pynacl is an optional dependency.
         try:
-            import nacl.exceptions
-            import nacl.signing
+            import nacl.exceptions  # noqa: PLC0415
+            import nacl.signing  # noqa: PLC0415
 
         except ModuleNotFoundError as exc:
             msg = "You must install the optional `hikari[server]` dependencies to use the default interaction server."
@@ -471,6 +469,7 @@ class InteractionServer(interaction_server.InteractionServer):
                 call = listener(interaction)
 
                 if inspect.isasyncgen(call):
+                    call = typing.cast("typing.AsyncGenerator[typing.Any, typing.Any]", call)
                     result = await call.__anext__()
                     task = asyncio.create_task(_consume_generator_listener(call))
 
@@ -501,6 +500,7 @@ class InteractionServer(interaction_server.InteractionServer):
 
     async def start(
         self,
+        *,
         backlog: int = 128,
         host: str | typing.Sequence[str] | None = None,
         port: int | None = None,

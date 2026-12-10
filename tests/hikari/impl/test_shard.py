@@ -23,8 +23,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import importlib.util
 import platform
 import re
+import sys
 
 import aiohttp
 import mock
@@ -37,11 +39,23 @@ from hikari import presences
 from hikari import urls
 from hikari.impl import config
 from hikari.impl import shard
+from hikari.api import shard as shard_api
 from hikari.internal import aio
 from hikari.internal import net
 from hikari.internal import time
 from hikari.internal import ux
 from tests.hikari import hikari_test_helpers
+
+zstd_present = False
+if sys.version_info >= (3, 14):
+    zstd_present = True
+else:
+    try:
+        import backports.zstd
+
+        zstd_present = True
+    except ModuleNotFoundError:
+        pass
 
 
 def test_log_filterer():
@@ -89,7 +103,7 @@ def test__serialize_datetime_when_datetime_is_None():
 
 
 def test__serialize_datetime_when_datetime_is_not_None():
-    dt = datetime.datetime(2004, 11, 22, tzinfo=datetime.timezone.utc)
+    dt = datetime.datetime(2004, 11, 22, tzinfo=datetime.UTC)
     assert shard._serialize_datetime(dt) == 1101081600000
 
 
@@ -113,59 +127,28 @@ class StubResponse:
 class TestGatewayTransport:
     @pytest.fixture
     def transport_impl(self):
-        return shard._GatewayTransport(
-            ws=mock.Mock(),
-            exit_stack=mock.AsyncMock(),
-            logger=mock.Mock(),
-            log_filterer=mock.Mock(),
-            loads=mock.Mock(return_value={}),
-            dumps=mock.Mock(),
-            transport_compression=True,
+        return hikari_test_helpers.mock_class_namespace(shard._GatewayTransport, slots_=False)(
+            ws=mock.Mock(), exit_stack=mock.AsyncMock(), logger=mock.Mock(), log_filterer=mock.Mock()
         )
-
-    def test_init_when_transport_compression(self):
-        transport = shard._GatewayTransport(
-            ws=mock.Mock(),
-            exit_stack=mock.AsyncMock(),
-            logger=mock.Mock(),
-            log_filterer=mock.Mock(),
-            loads=mock.Mock(),
-            dumps=mock.Mock(),
-            transport_compression=True,
-        )
-
-        assert transport._receive_and_check == transport._receive_and_check_zlib
-
-    def test_init_when_no_transport_compression(self):
-        transport = shard._GatewayTransport(
-            ws=mock.Mock(),
-            exit_stack=mock.AsyncMock(),
-            logger=mock.Mock(isEnabledFor=mock.Mock(return_value=False)),
-            log_filterer=mock.Mock(),
-            loads=mock.Mock(),
-            dumps=mock.Mock(),
-            transport_compression=False,
-        )
-
-        assert transport._receive_and_check == transport._receive_and_check_text
 
     @pytest.mark.asyncio
     async def test_send_close(self, transport_impl):
         transport_impl._sent_close = False
+        transport_impl._ws.close = mock.AsyncMock()
 
-        with mock.patch.object(asyncio, "wait_for", return_value=mock.AsyncMock()) as wait_for:
+        with mock.patch.object(asyncio, "timeout", wraps=asyncio.timeout) as timeout:
             with mock.patch.object(asyncio, "sleep") as sleep:
                 await transport_impl.send_close(code=1234, message=b"some message")
 
-        wait_for.assert_awaited_once_with(transport_impl._ws.close.return_value, timeout=5)
-        transport_impl._ws.close.assert_called_once_with(code=1234, message=b"some message")
+        timeout.assert_called_once_with(5)
+        transport_impl._ws.close.assert_awaited_once_with(code=1234, message=b"some message")
         transport_impl._exit_stack.aclose.assert_awaited_once_with()
         sleep.assert_awaited_once_with(0.25)
 
     @pytest.mark.asyncio
     async def test_send_close_when_TimeoutError(self, transport_impl):
         transport_impl._sent_close = False
-        transport_impl._ws.close.side_effect = asyncio.TimeoutError
+        transport_impl._ws.close.side_effect = TimeoutError
 
         with mock.patch.object(asyncio, "sleep") as sleep:
             await transport_impl.send_close(code=1234, message=b"some message")
@@ -178,7 +161,7 @@ class TestGatewayTransport:
     async def test_send_close_when_already_sent(self, transport_impl):
         transport_impl._sent_close = True
 
-        with mock.patch.object(aiohttp.ClientWebSocketResponse, "close", side_effect=asyncio.TimeoutError) as close:
+        with mock.patch.object(aiohttp.ClientWebSocketResponse, "close", side_effect=TimeoutError) as close:
             await transport_impl.send_close(code=1234, message=b"some message")
 
         close.assert_not_called()
@@ -186,24 +169,22 @@ class TestGatewayTransport:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("trace", [True, False])
     async def test_receive_json(self, transport_impl, trace):
-        transport_impl._receive_and_check = mock.AsyncMock()
+        transport_impl._receive_and_check = mock.AsyncMock(return_value=b'{"key": "value"}')
         transport_impl._logger = mock.Mock(enabled_for=mock.Mock(return_value=trace))
 
-        assert await transport_impl.receive_json() == transport_impl._loads.return_value
+        assert await transport_impl.receive_json() == {"key": "value"}
 
         transport_impl._receive_and_check.assert_awaited_once_with()
-        transport_impl._loads.assert_called_once_with(transport_impl._receive_and_check.return_value)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("trace", [True, False])
     async def test_send_json(self, transport_impl, trace):
         transport_impl._ws.send_bytes = mock.AsyncMock()
         transport_impl._logger = mock.Mock(enabled_for=mock.Mock(return_value=trace))
-        transport_impl._dumps = mock.Mock(return_value=b"some data")
 
         await transport_impl.send_json({"json_send": None})
 
-        transport_impl._ws.send_bytes.assert_awaited_once_with(b"some data")
+        transport_impl._ws.send_bytes.assert_awaited_once_with(b'{"json_send":null}')
 
     @pytest.mark.asyncio
     async def test__handle_other_message_when_TEXT(self, transport_impl):
@@ -275,80 +256,25 @@ class TestGatewayTransport:
 
         assert exc_info.value.__cause__ is exception
 
+    @pytest.mark.parametrize(
+        ("compression", "expected_instance"),
+        [
+            pytest.param(
+                shard_api.GatewayCompression.TRANSPORT_ZSTD_STREAM,
+                shard._GatewayZstdStreamTransport,
+                marks=pytest.mark.skipif(not zstd_present, reason="ZSTD not present"),
+            ),
+            (shard_api.GatewayCompression.TRANSPORT_ZLIB_STREAM, shard._GatewayZlibStreamTransport),
+            (shard_api.GatewayCompression.PAYLOAD_ZLIB_STREAM, shard._GatewayZlibMessageTransport),
+            (None, shard._GatewayBasicTransport),
+        ],
+    )
     @pytest.mark.asyncio
-    async def test__receive_and_check_text(self, transport_impl):
-        transport_impl._ws.receive = mock.AsyncMock(
-            return_value=StubResponse(type=aiohttp.WSMsgType.TEXT, data="some text")
-        )
-
-        assert await transport_impl._receive_and_check_text() == b"some text"
-
-        transport_impl._ws.receive.assert_awaited_once_with()
-
-    @pytest.mark.asyncio
-    async def test__receive_and_check_text_when_message_type_is_unknown(self, transport_impl):
-        transport_impl._ws.receive = mock.AsyncMock(return_value=StubResponse(type=aiohttp.WSMsgType.BINARY))
-
-        with pytest.raises(
-            errors.GatewayTransportError,
-            match="Gateway transport error: Unexpected message type received BINARY, expected TEXT",
-        ):
-            await transport_impl._receive_and_check_text()
-
-        transport_impl._ws.receive.assert_awaited_once_with()
-
-    @pytest.mark.asyncio
-    async def test__receive_and_check_zlib_when_payload_split_across_frames(self, transport_impl):
-        response1 = StubResponse(type=aiohttp.WSMsgType.BINARY, data=b"x\xda\xf2H\xcd\xc9")
-        response2 = StubResponse(type=aiohttp.WSMsgType.BINARY, data=b"\xc9W(\xcf/\xcaIQ\x04\x00\x00")
-        response3 = StubResponse(type=aiohttp.WSMsgType.BINARY, data=b"\x00\xff\xff")
-        transport_impl._ws.receive = mock.AsyncMock(side_effect=[response1, response2, response3])
-
-        assert await transport_impl._receive_and_check_zlib() == b"Hello world!"
-
-        assert transport_impl._ws.receive.call_count == 3
-
-    @pytest.mark.asyncio
-    async def test__receive_and_check_zlib_when_full_payload_in_one_frame(self, transport_impl):
-        response = StubResponse(type=aiohttp.WSMsgType.BINARY, data=b"x\xdaJLD\x07\x00\x00\x00\x00\xff\xff")
-        transport_impl._ws.receive = mock.AsyncMock(return_value=response)
-
-        assert await transport_impl._receive_and_check_zlib() == b"aaaaaaaaaaaaaaaaaa"
-
-        transport_impl._ws.receive.assert_awaited_once_with()
-
-    @pytest.mark.asyncio
-    async def test__receive_and_check_zlib_when_message_type_is_unknown(self, transport_impl):
-        transport_impl._ws.receive = mock.AsyncMock(return_value=StubResponse(type=aiohttp.WSMsgType.TEXT))
-
-        with pytest.raises(
-            errors.GatewayTransportError,
-            match="Gateway transport error: Unexpected message type received TEXT, expected BINARY",
-        ):
-            await transport_impl._receive_and_check_zlib()
-
-    @pytest.mark.asyncio
-    async def test__receive_and_check_zlib_when_issue_during_reception_of_multiple_frames(self, transport_impl):
-        response1 = StubResponse(type=aiohttp.WSMsgType.BINARY, data=b"x\xda\xf2H\xcd\xc9")
-        response2 = StubResponse(type=aiohttp.WSMsgType.ERROR, data="Something broke!")
-        response3 = StubResponse(type=aiohttp.WSMsgType.BINARY, data=b"\x00\xff\xff")
-        transport_impl._ws.receive = mock.AsyncMock(side_effect=[response1, response2, response3])
-        transport_impl._ws.exception = mock.Mock(return_value=None)
-
-        with pytest.raises(
-            errors.GatewayTransportError, match=r"Gateway transport error: 'Something broke!' \[extra=None, type=258\]"
-        ):
-            await transport_impl._receive_and_check_zlib()
-
-    @pytest.mark.parametrize("transport_compression", [True, False])
-    @pytest.mark.asyncio
-    async def test_connect(self, http_settings, proxy_settings, transport_compression):
+    async def test_connect(self, http_settings, proxy_settings, compression, expected_instance):
         logger = mock.Mock()
         log_filterer = mock.Mock()
         client_session = mock.Mock()
         websocket = mock.Mock()
-        loads = mock.Mock()
-        dumps = mock.Mock()
         exit_stack = mock.AsyncMock(enter_async_context=mock.AsyncMock(side_effect=[client_session, websocket]))
 
         stack = contextlib.ExitStack()
@@ -364,30 +290,21 @@ class TestGatewayTransport:
                 logger=logger,
                 url="testing.com",
                 log_filterer=log_filterer,
-                loads=loads,
-                dumps=dumps,
-                transport_compression=transport_compression,
+                compression=compression,
             )
 
-        assert isinstance(ws, shard._GatewayTransport)
+        assert isinstance(ws, expected_instance)
         assert ws._ws is websocket
         assert ws._exit_stack is exit_stack
         assert ws._logger is logger
         assert ws._log_filterer is log_filterer
-        assert ws._loads is loads
-        assert ws._dumps is dumps
-
-        if transport_compression:
-            assert ws._receive_and_check == ws._receive_and_check_zlib
-        else:
-            assert ws._receive_and_check == ws._receive_and_check_text
 
         assert exit_stack.enter_async_context.call_count == 2
         exit_stack.enter_async_context.assert_has_calls(
             [mock.call(create_client_session.return_value), mock.call(client_session.ws_connect.return_value)]
         )
 
-        create_tcp_connector.assert_called_once_with(http_settings=http_settings, dns_cache=False, limit=1)
+        create_tcp_connector.assert_called_once_with(http_settings=http_settings, dns_cache=False)
         create_client_session.assert_called_once_with(
             connector=create_tcp_connector.return_value,
             connector_owner=True,
@@ -400,6 +317,7 @@ class TestGatewayTransport:
             proxy=proxy_settings.url,
             proxy_headers=proxy_settings.headers,
             url="testing.com",
+            decode_text=False,
             autoclose=False,
         )
         exit_stack.aclose.assert_not_called()
@@ -426,9 +344,7 @@ class TestGatewayTransport:
                 logger=logger,
                 url="https://some.url",
                 log_filterer=log_filterer,
-                loads=object(),
-                dumps=object(),
-                transport_compression=True,
+                compression=True,
             )
 
         exit_stack.aclose.assert_awaited_once_with()
@@ -444,7 +360,7 @@ class TestGatewayTransport:
             ),
             (aiohttp.ClientOSError("some os error"), "some os error"),
             (aiohttp.ClientConnectionError("some error"), "some error"),
-            (asyncio.TimeoutError("some error"), "Timeout exceeded"),
+            (TimeoutError("some error"), "Timeout exceeded"),
         ],
     )
     async def test_connect_when_expected_error_while_connecting(self, http_settings, proxy_settings, error, reason):
@@ -469,13 +385,92 @@ class TestGatewayTransport:
                 logger=logger,
                 url="https://some.url",
                 log_filterer=log_filterer,
-                transport_compression=True,
-                loads=object(),
-                dumps=object(),
+                compression=True,
             )
 
         exit_stack.aclose.assert_awaited_once_with()
         sleep.assert_awaited_once_with(0.25)
+
+
+class TestGatewayBasicTransport:
+    @pytest.fixture
+    def transport_impl(self):
+        return shard._GatewayBasicTransport(
+            ws=mock.Mock(), exit_stack=mock.AsyncMock(), logger=mock.Mock(), log_filterer=mock.Mock()
+        )
+
+    @pytest.mark.asyncio
+    async def test__receive_and_check(self, transport_impl):
+        transport_impl._ws.receive = mock.AsyncMock(
+            return_value=StubResponse(type=aiohttp.WSMsgType.TEXT, data=b"some text")
+        )
+
+        assert await transport_impl._receive_and_check() == b"some text"
+
+        transport_impl._ws.receive.assert_awaited_once_with()
+
+    @pytest.mark.asyncio
+    async def test__receive_and_check_when_message_type_is_unknown(self, transport_impl):
+        transport_impl._ws.receive = mock.AsyncMock(return_value=StubResponse(type=aiohttp.WSMsgType.BINARY))
+
+        with pytest.raises(
+            errors.GatewayTransportError,
+            match="Gateway transport error: Unexpected message type received BINARY, expected TEXT",
+        ):
+            await transport_impl._receive_and_check()
+
+        transport_impl._ws.receive.assert_awaited_once_with()
+
+
+class TestGatewayZlibStreamTransport:
+    @pytest.fixture
+    def transport_impl(self):
+        return shard._GatewayZlibStreamTransport(
+            ws=mock.Mock(), exit_stack=mock.AsyncMock(), logger=mock.Mock(), log_filterer=mock.Mock()
+        )
+
+    @pytest.mark.asyncio
+    async def test__receive_and_check_when_payload_split_across_frames(self, transport_impl):
+        response1 = StubResponse(type=aiohttp.WSMsgType.BINARY, data=b"x\xda\xf2H\xcd\xc9")
+        response2 = StubResponse(type=aiohttp.WSMsgType.BINARY, data=b"\xc9W(\xcf/\xcaIQ\x04\x00\x00")
+        response3 = StubResponse(type=aiohttp.WSMsgType.BINARY, data=b"\x00\xff\xff")
+        transport_impl._ws.receive = mock.AsyncMock(side_effect=[response1, response2, response3])
+
+        assert await transport_impl._receive_and_check() == b"Hello world!"
+
+        assert transport_impl._ws.receive.call_count == 3
+
+    @pytest.mark.asyncio
+    async def test__receive_and_check_when_full_payload_in_one_frame(self, transport_impl):
+        response = StubResponse(type=aiohttp.WSMsgType.BINARY, data=b"x\xdaJLD\x07\x00\x00\x00\x00\xff\xff")
+        transport_impl._ws.receive = mock.AsyncMock(return_value=response)
+
+        assert await transport_impl._receive_and_check() == b"aaaaaaaaaaaaaaaaaa"
+
+        transport_impl._ws.receive.assert_awaited_once_with()
+
+    @pytest.mark.asyncio
+    async def test__receive_and_check_when_message_type_is_unknown(self, transport_impl):
+        transport_impl._ws.receive = mock.AsyncMock(return_value=StubResponse(type=aiohttp.WSMsgType.TEXT))
+
+        with pytest.raises(
+            errors.GatewayTransportError,
+            match="Gateway transport error: Unexpected message type received TEXT, expected BINARY",
+        ):
+            await transport_impl._receive_and_check()
+
+    @pytest.mark.asyncio
+    async def test__receive_and_check_when_issue_during_reception_of_multiple_frames(self, transport_impl):
+        response1 = StubResponse(type=aiohttp.WSMsgType.BINARY, data=b"x\xda\xf2H\xcd\xc9")
+        response2 = StubResponse(type=aiohttp.WSMsgType.ERROR, data="Something broke!")
+        response3 = StubResponse(type=aiohttp.WSMsgType.BINARY, data=b"\x00\xff\xff")
+        transport_impl._ws.receive = mock.AsyncMock(side_effect=[response1, response2, response3])
+        transport_impl._ws.exception = mock.Mock(return_value=None)
+
+        with pytest.raises(
+            errors.GatewayTransportError, match=r"Gateway transport error: 'Something broke!' \[extra=None, type=258\]"
+        ):
+            await transport_impl._receive_and_check()
 
 
 @pytest.fixture
@@ -492,20 +487,6 @@ def client(http_settings, proxy_settings):
 
 
 class TestGatewayShardImpl:
-    def test__init__when_unsupported_compression_format(self):
-        with pytest.raises(NotImplementedError, match=r"Unsupported compression format something"):
-            shard.GatewayShardImpl(
-                event_manager=mock.Mock(),
-                event_factory=mock.Mock(),
-                http_settings=http_settings,
-                proxy_settings=proxy_settings,
-                intents=intents.Intents.ALL,
-                url="wss://gaytewhuy.discord.meh",
-                data_format="json",
-                compression="something",
-                token="12345",
-            )
-
     def test_using_etf_is_unsupported(self, http_settings, proxy_settings):
         with pytest.raises(NotImplementedError, match="Unsupported gateway data format: etf"):
             shard.GatewayShardImpl(
@@ -527,6 +508,11 @@ class TestGatewayShardImpl:
     def test_id_property(self, client):
         client._shard_id = 101
         assert client.id == 101
+
+    def test_capabilities_property(self, client):
+        mock_capabilities = object()
+        client._capabilities = mock_capabilities
+        assert client.capabilities is mock_capabilities
 
     def test_intents_property(self, client):
         mock_intents = object()
@@ -698,12 +684,10 @@ class TestGatewayShardImplAsync:
     async def test_join(self, client):
         client._keep_alive_task = object()
 
-        with mock.patch.object(asyncio, "wait_for") as wait_for:
-            with mock.patch.object(asyncio, "shield", new=mock.Mock()) as shield:
-                await client.join()
+        with mock.patch.object(asyncio, "shield", new=mock.AsyncMock()) as shield:
+            await client.join()
 
-        shield.assert_called_once_with(client._keep_alive_task)
-        wait_for.assert_awaited_once_with(shield.return_value, timeout=None)
+        shield.assert_awaited_once_with(client._keep_alive_task)
 
     async def test__send_json(self, client):
         client._total_rate_limit = mock.AsyncMock()
@@ -811,6 +795,18 @@ class TestGatewayShardImplAsync:
         )
         check_if_alive.assert_called_once_with()
 
+    async def test_request_channel_info(self, client):
+        with mock.patch.object(shard.GatewayShardImpl, "_send_json") as send_json:
+            with mock.patch.object(shard.GatewayShardImpl, "_check_if_connected") as check_if_connected:
+                await client.request_channel_info(
+                    123, fields=[shard_api.ChannelInfoField.STATUS, shard_api.ChannelInfoField.VOICE_START_TIME]
+                )
+
+        send_json.assert_awaited_once_with(
+            {"op": 43, "d": {"guild_id": "123", "fields": ["status", "voice_start_time"]}}
+        )
+        check_if_connected.assert_called_once_with()
+
     @pytest.mark.parametrize("attr", ["_keep_alive_task", "_handshake_event"])
     async def test_start_when_already_running(self, client, attr):
         setattr(client, attr, object())
@@ -896,7 +892,7 @@ class TestGatewayShardImplAsync:
 
         stack = contextlib.ExitStack()
         sleep = stack.enter_context(mock.patch.object(asyncio, "sleep", side_effect=[None, ExitException]))
-        stack.enter_context(mock.patch.object(time, "monotonic", return_value=10))
+        stack.enter_context(mock.patch.object(time, "time", return_value=10))
         send_heartbeat = stack.enter_context(mock.patch.object(shard.GatewayShardImpl, "_send_heartbeat"))
         stack.enter_context(pytest.raises(ExitException))
 
@@ -913,7 +909,7 @@ class TestGatewayShardImplAsync:
         client._last_heartbeat_sent = 10
         client._logger = mock.Mock()
 
-        with mock.patch.object(time, "monotonic", return_value=5):
+        with mock.patch.object(time, "time", return_value=5):
             with mock.patch.object(asyncio, "sleep") as sleep:
                 await client._heartbeat(20)
 
@@ -928,7 +924,7 @@ class TestGatewayShardImplAsync:
     async def test__connect_when_not_reconnecting(self, client, http_settings, proxy_settings):
         ws = mock.AsyncMock()
         ws.receive_json.return_value = {"op": 10, "d": {"heartbeat_interval": 10}}
-        client._transport_compression = False
+        client._compression = shard_api.GatewayCompression.PAYLOAD_ZLIB_STREAM
         client._shard_id = 20
         client._shard_count = 100
         client._gateway_url = "wss://somewhere.com?somewhere=true"
@@ -939,6 +935,7 @@ class TestGatewayShardImplAsync:
         client._seq = None
         client._large_threshold = "your mom"
         client._intents = 9
+        client._capabilities = 32768
 
         heartbeat_task = object()
         poll_events_task = object()
@@ -978,9 +975,7 @@ class TestGatewayShardImplAsync:
             log_filterer=log_filterer.return_value,
             logger=client._logger,
             proxy_settings=proxy_settings,
-            transport_compression=False,
-            loads=client._loads,
-            dumps=client._dumps,
+            compression=shard_api.GatewayCompression.PAYLOAD_ZLIB_STREAM,
             url="wss://somewhere.com?somewhere=true&v=400&encoding=json",
         )
 
@@ -999,7 +994,7 @@ class TestGatewayShardImplAsync:
                 "op": 2,
                 "d": {
                     "token": "sometoken",
-                    "compress": False,
+                    "compress": True,
                     "large_threshold": "your mom",
                     "properties": {
                         "os": "Potato OS ARM64",
@@ -1008,6 +1003,7 @@ class TestGatewayShardImplAsync:
                     },
                     "shard": [20, 100],
                     "intents": 9,
+                    "capabilities": 32768,
                     "presence": serialize_and_store_presence_payload.return_value,
                 },
             }
@@ -1022,7 +1018,7 @@ class TestGatewayShardImplAsync:
     async def test__connect_when_reconnecting(self, client, http_settings, proxy_settings):
         ws = mock.AsyncMock()
         ws.receive_json.return_value = {"op": 10, "d": {"heartbeat_interval": 10}}
-        client._transport_compression = True
+        client._compression = shard_api.GatewayCompression.PAYLOAD_ZLIB_STREAM
         client._shard_id = 20
         client._gateway_url = "wss://somewhere.com?somewhere=false"
         client._resume_gateway_url = "wss://notsomewhere.com?somewhere=true"
@@ -1063,10 +1059,8 @@ class TestGatewayShardImplAsync:
             log_filterer=log_filterer.return_value,
             logger=client._logger,
             proxy_settings=proxy_settings,
-            loads=client._loads,
-            dumps=client._dumps,
-            transport_compression=True,
-            url="wss://notsomewhere.com?somewhere=true&v=400&encoding=json&compress=zlib-stream",
+            compression=shard_api.GatewayCompression.PAYLOAD_ZLIB_STREAM,
+            url="wss://notsomewhere.com?somewhere=true&v=400&encoding=json",
         )
 
         assert create_task.call_count == 2
@@ -1117,7 +1111,7 @@ class TestGatewayShardImplAsync:
         client._seq = 10
 
         with mock.patch.object(shard.GatewayShardImpl, "_send_json") as send_json:
-            with mock.patch.object(time, "monotonic", return_value=200):
+            with mock.patch.object(time, "time", return_value=200):
                 await client._send_heartbeat()
 
         send_json.assert_awaited_once_with({"op": 1, "d": 10}, priority=True)
@@ -1185,6 +1179,22 @@ class TestGatewayShardImplAsync:
         client._event_manager.consume_raw_event.assert_called_once_with("RESUMED", client, {"some": "test"})
         client._handshake_event.set.assert_called_once_with()
 
+    async def test__poll_events_on_dispatch_when_RATE_LIMITED(self, client):
+        data = {"opcode": 8, "retry_after": 12.5, "meta": {"guild_id": "123123", "nonce": "anonce"}}
+        payload = {"op": 0, "t": "RATE_LIMITED", "d": data, "s": 102}
+
+        client._ws = mock.Mock(receive_json=mock.AsyncMock(side_effect=[payload, RuntimeError]))
+        client._seq = 1000
+        client._event_manager.consume_raw_event = mock.Mock(side_effect=[LookupError])
+        client._handshake_event = mock.Mock()
+
+        with pytest.raises(RuntimeError):
+            await client._poll_events()
+
+        assert client._ws.receive_json.await_count == 2
+        assert client._seq == 102
+        client._event_manager.consume_raw_event.assert_called_once_with("RATE_LIMITED", client, data)
+
     async def test__poll_events_on_heartbeat_ack(self, client):
         payload = {"op": 11}
 
@@ -1194,7 +1204,7 @@ class TestGatewayShardImplAsync:
         client._last_heartbeat_sent = 1.5
         client._handshake_event = mock.Mock()
 
-        with mock.patch.object(time, "monotonic", return_value=3):
+        with mock.patch.object(time, "time", return_value=3):
             with pytest.raises(RuntimeError):
                 await client._poll_events()
 

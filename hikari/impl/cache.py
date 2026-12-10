@@ -418,6 +418,7 @@ class CacheImpl(cache.MutableCache):
 
             if not guild_record.stickers:
                 guild_record.stickers = None
+                self._remove_guild_record_if_empty(sticker_data.guild_id, guild_record)
 
         return self._build_sticker(sticker_data)
 
@@ -1415,7 +1416,7 @@ class CacheImpl(cache.MutableCache):
             return
 
         presence_data = cache_utility.MemberPresenceData.build_from_entity(presence)
-        for activity, activity_data in zip(presence.activities, presence_data.activities):
+        for activity, activity_data in zip(presence.activities, presence_data.activities, strict=True):
             emoji = activity.emoji
             if not isinstance(emoji, emojis.CustomEmoji):
                 continue
@@ -1809,6 +1810,9 @@ class CacheImpl(cache.MutableCache):
 
         self._garbage_collect_user(message.object.author, decrement=1)
 
+        if message.object.actor:
+            self._garbage_collect_user(message.object.actor, decrement=1)
+
         if message.object.member:
             guild_record = self._guild_entries.get(message.object.member.object.guild_id)
             if guild_record:
@@ -1888,6 +1892,7 @@ class CacheImpl(cache.MutableCache):
         self, message: messages.Message, /, *, is_reference: bool = True
     ) -> cache_utility.RefCell[cache_utility.MessageData]:
         author = self._set_user(message.author)
+        actor = self._set_user(message.actor) if message.actor else None
         member = self._set_member(message.member) if message.member else None
 
         user_mentions: undefined.UndefinedOr[
@@ -1907,6 +1912,9 @@ class CacheImpl(cache.MutableCache):
 
         # Only increment ref counts if this wasn't previously cached.
         if message.id not in self._referenced_messages and message.id not in self._message_entries:
+            if actor:
+                self._increment_ref_count(actor)
+
             if member:
                 self._increment_ref_count(member)
 
@@ -1918,7 +1926,12 @@ class CacheImpl(cache.MutableCache):
                     self._increment_ref_count(user)
 
         message_data = cache_utility.MessageData.build_from_entity(
-            message, author=author, member=member, user_mentions=user_mentions, referenced_message=referenced_message
+            message,
+            author=author,
+            actor=actor,
+            member=member,
+            user_mentions=user_mentions,
+            referenced_message=referenced_message,
         )
 
         # Ensure any previously set message ref cell is in the right place before updating the cache.

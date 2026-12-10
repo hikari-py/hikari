@@ -23,6 +23,7 @@ from __future__ import annotations
 import mock
 import pytest
 
+from hikari import colors
 from hikari import invites
 from hikari import urls
 from hikari.internal import routes
@@ -59,17 +60,11 @@ class TestInviteGuild:
         with mock.patch.object(
             routes, "CDN_GUILD_SPLASH", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
         ) as route:
-            assert model.make_splash_url(ext="JPEG") == "file"
+            assert model.make_splash_url(file_format="JPEG") == "file"
 
         route.compile_to_file.assert_called_once_with(
             urls.CDN_URL, guild_id=123321, hash="4o4o4o", size=4096, file_format="JPEG", lossless=True
         )
-
-    def test_splash_url(self, model: invites.InviteGuild):
-        splash = object()
-
-        with mock.patch.object(invites.InviteGuild, "make_splash_url", return_value=splash):
-            assert model.splash_url is splash
 
     def test_make_splash_url_when_hash(self, model: invites.InviteGuild):
         model.splash_hash = "18dnf8dfbakfdh"
@@ -77,7 +72,7 @@ class TestInviteGuild:
         with mock.patch.object(
             routes, "CDN_GUILD_SPLASH", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
         ) as route:
-            assert model.make_splash_url(ext="url", size=2) == "file"
+            assert model.make_splash_url(file_format="URL", size=2) == "file"
 
         route.compile_to_file.assert_called_once_with(
             urls.CDN_URL, guild_id=123321, hash="18dnf8dfbakfdh", size=2, file_format="URL", lossless=True
@@ -85,29 +80,23 @@ class TestInviteGuild:
 
     def test_make_splash_url_when_no_hash(self, model: invites.InviteGuild):
         model.splash_hash = None
-        assert model.make_splash_url(ext="png", size=1024) is None
+        assert model.make_splash_url(file_format="png", size=1024) is None
 
     def test_make_banner_url_format_set_to_deprecated_ext_argument_if_provided(self, model):
         with mock.patch.object(
             routes, "CDN_GUILD_BANNER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
         ) as route:
-            assert model.make_banner_url(ext="JPEG") == "file"
+            assert model.make_banner_url(file_format="JPEG") == "file"
 
         route.compile_to_file.assert_called_once_with(
             urls.CDN_URL, guild_id=123321, hash="fofoof", size=4096, file_format="JPEG", lossless=True
         )
 
-    def test_banner_url(self, model: invites.InviteGuild):
-        banner = object()
-
-        with mock.patch.object(invites.InviteGuild, "make_banner_url", return_value=banner):
-            assert model.banner_url is banner
-
     def test_make_banner_url_when_hash(self, model: invites.InviteGuild):
         with mock.patch.object(
             routes, "CDN_GUILD_BANNER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
         ) as route:
-            assert model.make_banner_url(ext="url", size=512) == "file"
+            assert model.make_banner_url(file_format="URL", size=512) == "file"
 
         route.compile_to_file.assert_called_once_with(
             urls.CDN_URL, guild_id=123321, hash="fofoof", size=512, file_format="URL", lossless=True
@@ -119,7 +108,7 @@ class TestInviteGuild:
         with mock.patch.object(
             routes, "CDN_GUILD_BANNER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
         ) as route:
-            assert model.make_banner_url(ext=None, size=4096) == "file"
+            assert model.make_banner_url(file_format=None, size=4096) == "file"
 
         route.compile_to_file.assert_called_once_with(
             urls.CDN_URL, guild_id=model.id, hash="a_18dnf8dfbakfdh", size=4096, file_format="GIF", lossless=True
@@ -131,7 +120,7 @@ class TestInviteGuild:
         with mock.patch.object(
             routes, "CDN_GUILD_BANNER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
         ) as route:
-            assert model.make_banner_url(ext=None, size=4096) == "file"
+            assert model.make_banner_url(file_format=None, size=4096) == "file"
 
         route.compile_to_file.assert_called_once_with(
             urls.CDN_URL, guild_id=model.id, hash=model.banner_hash, size=4096, file_format="PNG", lossless=True
@@ -139,7 +128,44 @@ class TestInviteGuild:
 
     def test_make_banner_url_when_no_hash(self, model: invites.InviteGuild):
         model.banner_hash = None
-        assert model.make_banner_url(ext="png", size=2048) is None
+        assert model.make_banner_url(file_format="png", size=2048) is None
+
+
+class TestInviteRole:
+    @pytest.fixture
+    def model(self):
+        return invites.InviteRole(
+            app=mock.Mock(),
+            id=123321,
+            name="everypony",
+            position=2,
+            color=colors.Color(0x1A2B3C),
+            colors=colors.ColorGradient(
+                primary_color=colors.Color(0x1A2B3C), secondary_color=colors.Color(0x2B3C4D), tertiary_color=None
+            ),
+            icon_hash="icon_hash",
+            unicode_emoji=None,
+        )
+
+    def test_colour_property(self, model):
+        assert model.colour is model.color
+
+    def test_colours_property(self, model):
+        assert model.colours is model.colors
+
+    def test_make_icon_url_when_hash(self, model):
+        with mock.patch.object(
+            routes, "CDN_ROLE_ICON", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
+        ) as route:
+            assert model.make_icon_url(file_format="JPEG", size=2) == "file"
+
+        route.compile_to_file.assert_called_once_with(
+            urls.CDN_URL, role_id=123321, hash="icon_hash", size=2, file_format="JPEG", lossless=True
+        )
+
+    def test_make_icon_url_when_no_hash(self, model):
+        model.icon_hash = None
+        assert model.make_icon_url() is None
 
 
 class TestInviteWithMetadata:
