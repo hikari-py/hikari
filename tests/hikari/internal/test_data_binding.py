@@ -34,6 +34,7 @@ from hikari import messages
 from hikari import snowflakes
 from hikari import undefined
 from hikari.internal import data_binding
+from hikari.internal import enums
 
 
 @attrs.define()
@@ -337,8 +338,12 @@ class TestJSONCodec:
         class CustomStr(str):
             __slots__ = ()
 
+        class FloatEnum(float, enums.Enum):
+            HALF = 0.5
+
         payload = {
             "enum": messages.MessageType.DEFAULT,
+            "float_enum": FloatEnum.HALF,
             "flag": messages.MessageFlag.EPHEMERAL,
             "snowflake": snowflakes.Snowflake(12345),
             "color": colors.Color(0xFF0000),
@@ -349,6 +354,7 @@ class TestJSONCodec:
         encoded = data_binding.default_json_dumps(payload)
         assert data_binding.default_json_loads(encoded) == {
             "enum": 0,
+            "float_enum": 0.5,
             "flag": 64,
             "snowflake": 12345,
             "color": 0xFF0000,
@@ -359,3 +365,8 @@ class TestJSONCodec:
     def test_default_json_dumps_raises_type_error_for_unsupported_type(self):
         with pytest.raises(TypeError, match="Encoding objects of type object is unsupported"):
             data_binding.default_json_dumps({"bad": object()})
+
+    def test_json_payload(self):
+        payload = data_binding.JSONPayload({"a": 1})
+        assert payload._value == b'{"a":1}'
+        assert payload.content_type == "application/json"
