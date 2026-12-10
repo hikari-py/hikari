@@ -348,8 +348,6 @@ class TestRESTApp:
             http_settings=rest_app._http_settings,
             max_retries=0,
             proxy_settings=rest_app._proxy_settings,
-            dumps=rest_app._dumps,
-            loads=rest_app._loads,
             token="token",
             token_type="Type",
             rest_url=rest_app._url,
@@ -381,8 +379,6 @@ class TestRESTApp:
             http_settings=rest_app._http_settings,
             max_retries=0,
             proxy_settings=rest_app._proxy_settings,
-            dumps=rest_app._dumps,
-            loads=rest_app._loads,
             token="token",
             token_type=applications.TokenType.BEARER,
             rest_url=rest_app._url,
@@ -2126,7 +2122,7 @@ class TestRESTClientImplAsync:
             with pytest.raises(exit_exception):
                 await rest_client._request(route, json={"some": "data"})
 
-        json_payload.assert_called_once_with({"some": "data"}, dumps=rest_client._dumps)
+        json_payload.assert_called_once_with({"some": "data"})
         _, kwargs = rest_client._client_session.request.call_args_list[0]
         assert kwargs["data"] is json_payload.return_value
 

@@ -128,12 +128,7 @@ class TestGatewayTransport:
     @pytest.fixture
     def transport_impl(self):
         return hikari_test_helpers.mock_class_namespace(shard._GatewayTransport, slots_=False)(
-            ws=mock.Mock(),
-            exit_stack=mock.AsyncMock(),
-            logger=mock.Mock(),
-            log_filterer=mock.Mock(),
-            loads=mock.Mock(return_value={}),
-            dumps=mock.Mock(),
+            ws=mock.Mock(), exit_stack=mock.AsyncMock(), logger=mock.Mock(), log_filterer=mock.Mock()
         )
 
     @pytest.mark.asyncio
@@ -174,24 +169,22 @@ class TestGatewayTransport:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("trace", [True, False])
     async def test_receive_json(self, transport_impl, trace):
-        transport_impl._receive_and_check = mock.AsyncMock()
+        transport_impl._receive_and_check = mock.AsyncMock(return_value=b'{"key": "value"}')
         transport_impl._logger = mock.Mock(enabled_for=mock.Mock(return_value=trace))
 
-        assert await transport_impl.receive_json() == transport_impl._loads.return_value
+        assert await transport_impl.receive_json() == {"key": "value"}
 
         transport_impl._receive_and_check.assert_awaited_once_with()
-        transport_impl._loads.assert_called_once_with(transport_impl._receive_and_check.return_value)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("trace", [True, False])
     async def test_send_json(self, transport_impl, trace):
         transport_impl._ws.send_bytes = mock.AsyncMock()
         transport_impl._logger = mock.Mock(enabled_for=mock.Mock(return_value=trace))
-        transport_impl._dumps = mock.Mock(return_value=b"some data")
 
         await transport_impl.send_json({"json_send": None})
 
-        transport_impl._ws.send_bytes.assert_awaited_once_with(b"some data")
+        transport_impl._ws.send_bytes.assert_awaited_once_with(b'{"json_send":null}')
 
     @pytest.mark.asyncio
     async def test__handle_other_message_when_TEXT(self, transport_impl):
@@ -282,8 +275,6 @@ class TestGatewayTransport:
         log_filterer = mock.Mock()
         client_session = mock.Mock()
         websocket = mock.Mock()
-        loads = mock.Mock()
-        dumps = mock.Mock()
         exit_stack = mock.AsyncMock(enter_async_context=mock.AsyncMock(side_effect=[client_session, websocket]))
 
         stack = contextlib.ExitStack()
@@ -299,8 +290,6 @@ class TestGatewayTransport:
                 logger=logger,
                 url="testing.com",
                 log_filterer=log_filterer,
-                loads=loads,
-                dumps=dumps,
                 compression=compression,
             )
 
@@ -309,8 +298,6 @@ class TestGatewayTransport:
         assert ws._exit_stack is exit_stack
         assert ws._logger is logger
         assert ws._log_filterer is log_filterer
-        assert ws._loads is loads
-        assert ws._dumps is dumps
 
         assert exit_stack.enter_async_context.call_count == 2
         exit_stack.enter_async_context.assert_has_calls(
@@ -357,8 +344,6 @@ class TestGatewayTransport:
                 logger=logger,
                 url="https://some.url",
                 log_filterer=log_filterer,
-                loads=object(),
-                dumps=object(),
                 compression=True,
             )
 
@@ -401,8 +386,6 @@ class TestGatewayTransport:
                 url="https://some.url",
                 log_filterer=log_filterer,
                 compression=True,
-                loads=object(),
-                dumps=object(),
             )
 
         exit_stack.aclose.assert_awaited_once_with()
@@ -413,12 +396,7 @@ class TestGatewayBasicTransport:
     @pytest.fixture
     def transport_impl(self):
         return shard._GatewayBasicTransport(
-            ws=mock.Mock(),
-            exit_stack=mock.AsyncMock(),
-            logger=mock.Mock(),
-            log_filterer=mock.Mock(),
-            loads=mock.Mock(return_value={}),
-            dumps=mock.Mock(),
+            ws=mock.Mock(), exit_stack=mock.AsyncMock(), logger=mock.Mock(), log_filterer=mock.Mock()
         )
 
     @pytest.mark.asyncio
@@ -448,12 +426,7 @@ class TestGatewayZlibStreamTransport:
     @pytest.fixture
     def transport_impl(self):
         return shard._GatewayZlibStreamTransport(
-            ws=mock.Mock(),
-            exit_stack=mock.AsyncMock(),
-            logger=mock.Mock(),
-            log_filterer=mock.Mock(),
-            loads=mock.Mock(return_value={}),
-            dumps=mock.Mock(),
+            ws=mock.Mock(), exit_stack=mock.AsyncMock(), logger=mock.Mock(), log_filterer=mock.Mock()
         )
 
     @pytest.mark.asyncio
@@ -1003,8 +976,6 @@ class TestGatewayShardImplAsync:
             logger=client._logger,
             proxy_settings=proxy_settings,
             compression=shard_api.GatewayCompression.PAYLOAD_ZLIB_STREAM,
-            loads=client._loads,
-            dumps=client._dumps,
             url="wss://somewhere.com?somewhere=true&v=400&encoding=json",
         )
 
@@ -1088,8 +1059,6 @@ class TestGatewayShardImplAsync:
             log_filterer=log_filterer.return_value,
             logger=client._logger,
             proxy_settings=proxy_settings,
-            loads=client._loads,
-            dumps=client._dumps,
             compression=shard_api.GatewayCompression.PAYLOAD_ZLIB_STREAM,
             url="wss://notsomewhere.com?somewhere=true&v=400&encoding=json",
         )

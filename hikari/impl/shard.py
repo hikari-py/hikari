@@ -150,7 +150,7 @@ class _GatewayTransport(abc.ABC):
     Payload logging is also performed here.
     """
 
-    __slots__ = ("_dumps", "_exit_stack", "_loads", "_log_filterer", "_logger", "_sent_close", "_ws")
+    __slots__ = ("_exit_stack", "_log_filterer", "_logger", "_sent_close", "_ws")
 
     def __init__(
         self,
@@ -159,16 +159,12 @@ class _GatewayTransport(abc.ABC):
         exit_stack: contextlib.AsyncExitStack,
         logger: logging.Logger,
         log_filterer: typing.Callable[[bytes], bytes],
-        dumps: data_binding.JSONEncoder,
-        loads: data_binding.JSONDecoder,
     ) -> None:
         self._logger = logger
         self._log_filterer = log_filterer
         self._exit_stack = exit_stack
         self._sent_close = False
         self._ws = ws
-        self._loads = loads
-        self._dumps = dumps
 
     async def send_close(self, *, code: int, message: bytes) -> None:
         if self._sent_close:
@@ -199,12 +195,12 @@ class _GatewayTransport(abc.ABC):
             filtered = self._log_filterer(pl)
             self._logger.log(ux.TRACE, "received payload with size %s\n    %s", len(pl), filtered)
 
-        val = self._loads(pl)
+        val = data_binding.default_json_loads(pl)
         assert isinstance(val, dict)
         return val
 
     async def send_json(self, data: data_binding.JSONObject) -> None:
-        pl = self._dumps(data)
+        pl = data_binding.default_json_dumps(data)
         if self._logger.isEnabledFor(ux.TRACE):
             filtered = self._log_filterer(pl)
             self._logger.log(ux.TRACE, "sending payload with size %s\n    %s", len(pl), filtered)
@@ -249,8 +245,6 @@ class _GatewayTransport(abc.ABC):
         logger: logging.Logger,
         proxy_settings: config.ProxySettings,
         log_filterer: typing.Callable[[bytes], bytes],
-        dumps: data_binding.JSONEncoder,
-        loads: data_binding.JSONDecoder,
         compression: shard.GatewayCompression | None,
         url: str,
     ) -> _GatewayTransport:
@@ -299,14 +293,7 @@ class _GatewayTransport(abc.ABC):
 
                 logger.debug("Using '%s' compression", compression)
 
-                return transport_cls(
-                    ws=web_socket,
-                    exit_stack=exit_stack,
-                    logger=logger,
-                    log_filterer=log_filterer,
-                    loads=loads,
-                    dumps=dumps,
-                )
+                return transport_cls(ws=web_socket, exit_stack=exit_stack, logger=logger, log_filterer=log_filterer)
 
             except (TimeoutError, aiohttp.ClientConnectionError, aiohttp.ClientResponseError) as ex:
                 # If we cannot do DNS lookup, this will fail with an aiohttp.ClientConnectionError
@@ -521,7 +508,6 @@ class GatewayShardImpl(shard.GatewayShard):
         "_activity",
         "_capabilities",
         "_compression",
-        "_dumps",
         "_event_factory",
         "_event_manager",
         "_gateway_url",
@@ -536,7 +522,6 @@ class GatewayShardImpl(shard.GatewayShard):
         "_large_threshold",
         "_last_heartbeat_ack_received",
         "_last_heartbeat_sent",
-        "_loads",
         "_logger",
         "_non_priority_rate_limit",
         "_proxy_settings",
@@ -556,8 +541,6 @@ class GatewayShardImpl(shard.GatewayShard):
         self,
         *,
         compression: shard.GatewayCompression | None = _DEFAULT_COMPRESS_TYPE,
-        dumps: data_binding.JSONEncoder = data_binding.default_json_dumps,
-        loads: data_binding.JSONDecoder = data_binding.default_json_loads,
         initial_activity: presences.Activity | None = None,
         initial_idle_since: datetime.datetime | None = None,
         initial_is_afk: bool = False,
@@ -611,8 +594,6 @@ class GatewayShardImpl(shard.GatewayShard):
             f"shard {shard_id} total rate limit", *_TOTAL_RATELIMIT
         )
         self._compression = compression
-        self._dumps = dumps
-        self._loads = loads
         self._user_id: snowflakes.Snowflake | None = None
         self._ws: _GatewayTransport | None = None
 
@@ -949,8 +930,6 @@ class GatewayShardImpl(shard.GatewayShard):
             logger=self._logger,
             proxy_settings=self._proxy_settings,
             compression=self._compression,
-            loads=self._loads,
-            dumps=self._dumps,
             url=url,
         )
 

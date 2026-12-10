@@ -40,12 +40,14 @@ import datetime
 import typing
 
 import aiohttp
+import msgspec.json
 import multidict
 
 from hikari import errors
 from hikari import files
 from hikari import snowflakes
 from hikari import undefined
+from hikari.internal import enums
 
 if typing.TYPE_CHECKING:
     import concurrent.futures
@@ -76,17 +78,13 @@ Stringish = str | int | bool | datetime.datetime | undefined.UndefinedType | Non
 """Type hint for any valid that can be put in a StringMapBuilder"""
 
 JSONEncoder = typing.Callable[[JSONArray | JSONObject], bytes]
-"""Type hint for hikari-compatible JSON encoders.
-
-A hikari-compatible JSON encoder is one which will take in a JSON-ish object and output either [`str`][]
-or [`bytes`][].
-"""
+"""Type hint for a JSON encoder that serializes a JSON-ish object to [`bytes`][]."""
 
 JSONDecoder = typing.Callable[[str | bytes], JSONArray | JSONObject]
-"""Type hint for hikari-compatible JSON decoder.
+"""Type hint for a JSON decoder.
 
-A hikari-compatible JSON decoder is one which will take either a [`str`][] or [`bytes`][] and outputs
-the JSON-ish object, as well as raises a [`ValueError`][] on an incorrect JSON payload being passed in.
+Takes either a [`str`][] or [`bytes`][] and outputs the JSON-ish object, raising
+[`msgspec.DecodeError`][] on an invalid JSON payload.
 """
 
 _StringMapBuilderArg = typing.Mapping[str, str] | multidict.MultiMapping[str] | typing.Iterable[tuple[str, str]]
@@ -95,38 +93,35 @@ _APPLICATION_OCTET_STREAM: typing.Final[str] = "application/octet-stream"
 _JSON_CONTENT_TYPE: typing.Final[str] = "application/json"
 _UTF_8: typing.Final[str] = "utf-8"
 
-default_json_dumps: JSONEncoder
+
+def encode_hook(value: object) -> object:
+    # msgspec only natively encodes exact built-in primitives and stdlib enum.Enum
+    # subclasses in C, so subclasses like Snowflake, Color, and hikari's custom
+    # enums.Enum / enums.Flag need to be unwrapped to their base value here.
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, str):
+        return str(value)
+    if isinstance(value, enums.Enum):
+        return value.__objtype__(value)  # type: ignore[attr-defined]
+
+    msg = f"Encoding objects of type {type(value).__name__} is unsupported"
+    raise TypeError(msg)
+
+
+default_json_dumps: JSONEncoder = msgspec.json.Encoder(enc_hook=encode_hook).encode
 """Default JSON encoder to use."""
 
-default_json_loads: JSONDecoder
+default_json_loads: JSONDecoder = msgspec.json.Decoder().decode
 """Default JSON decoder to use."""
-
-try:
-    import orjson
-
-    def default_json_dumps(obj: JSONArray | JSONObject) -> bytes:
-        """Encode a JSON object to [`bytes`][]."""
-        return orjson.dumps(obj, option=orjson.OPT_NON_STR_KEYS)
-
-    default_json_loads = orjson.loads
-except ModuleNotFoundError:
-    import json
-
-    _json_separators = (",", ":")
-
-    def default_json_dumps(obj: JSONArray | JSONObject) -> bytes:
-        """Encode a JSON object to [`bytes`][]."""
-        return json.dumps(obj, separators=_json_separators).encode(_UTF_8)
-
-    default_json_loads = json.loads
 
 
 @typing.final
 class JSONPayload(aiohttp.BytesPayload):
     """A JSON payload to use in an aiohttp request."""
 
-    def __init__(self, value: JSONArray | JSONObject, dumps: JSONEncoder = default_json_dumps) -> None:
-        super().__init__(dumps(value), content_type=_JSON_CONTENT_TYPE, encoding=_UTF_8)
+    def __init__(self, value: JSONArray | JSONObject) -> None:
+        super().__init__(default_json_dumps(value), content_type=_JSON_CONTENT_TYPE, encoding=_UTF_8)
 
 
 @typing.final
