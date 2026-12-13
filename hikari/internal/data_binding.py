@@ -95,9 +95,6 @@ _UTF_8: typing.Final[str] = "utf-8"
 
 
 def encode_hook(value: object) -> object:
-    # msgspec only natively encodes exact built-in primitives and stdlib enum.Enum
-    # subclasses in C, so subclasses like Snowflake, Color, and hikari's custom
-    # enums.Enum / enums.Flag need to be unwrapped to their base value here.
     if isinstance(value, int):
         return int(value)
     if isinstance(value, str):
