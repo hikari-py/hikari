@@ -274,10 +274,6 @@ class RESTApp(traits.ExecutorAware):
     http_settings
         HTTP settings to use. Sane defaults are used if this is
         [`None`][].
-    dumps
-        The JSON encoder this application should use.
-    loads
-        The JSON decoder this application should use.
     max_rate_limit
         Maximum number of seconds to sleep for when rate limited. If a rate
         limit occurs that is longer than this value, then a
@@ -303,10 +299,8 @@ class RESTApp(traits.ExecutorAware):
     __slots__: typing.Sequence[str] = (
         "_bucket_manager",
         "_client_session",
-        "_dumps",
         "_executor",
         "_http_settings",
-        "_loads",
         "_max_retries",
         "_proxy_settings",
         "_url",
@@ -317,8 +311,6 @@ class RESTApp(traits.ExecutorAware):
         *,
         executor: concurrent.futures.Executor | None = None,
         http_settings: config_impl.HTTPSettings | None = None,
-        dumps: data_binding.JSONEncoder = data_binding.default_json_dumps,
-        loads: data_binding.JSONDecoder = data_binding.default_json_loads,
         max_rate_limit: float = 300.0,
         max_retries: int = 3,
         proxy_settings: config_impl.ProxySettings | None = None,
@@ -326,8 +318,6 @@ class RESTApp(traits.ExecutorAware):
     ) -> None:
         self._http_settings = config_impl.HTTPSettings() if http_settings is None else http_settings
         self._proxy_settings = config_impl.ProxySettings() if proxy_settings is None else proxy_settings
-        self._loads = loads
-        self._dumps = dumps
         self._executor = executor
         self._max_retries = max_retries
         self._url = url
@@ -448,8 +438,6 @@ class RESTApp(traits.ExecutorAware):
             http_settings=self._http_settings,
             max_retries=self._max_retries,
             proxy_settings=self._proxy_settings,
-            loads=self._loads,
-            dumps=self._dumps,
             token=token,
             token_type=token_type,
             rest_url=self._url,
@@ -568,10 +556,6 @@ class RESTClientImpl(rest_api.RESTClient):
         it fails with a `5xx` status.
 
         Defaults to 3 if set to [`None`][].
-    dumps
-        The JSON encoder this application should use.
-    loads
-        The JSON decoder this application should use.
     token
         The bot or bearer token. If no token is to be used,
         this can be undefined.
@@ -601,11 +585,9 @@ class RESTClientImpl(rest_api.RESTClient):
         "_client_session",
         "_client_session_owner",
         "_close_event",
-        "_dumps",
         "_entity_factory",
         "_executor",
         "_http_settings",
-        "_loads",
         "_max_retries",
         "_proxy_settings",
         "_rest_url",
@@ -627,8 +609,6 @@ class RESTClientImpl(rest_api.RESTClient):
         max_rate_limit: float = 300.0,
         max_retries: int = 3,
         proxy_settings: config_impl.ProxySettings,
-        dumps: data_binding.JSONEncoder = data_binding.default_json_dumps,
-        loads: data_binding.JSONDecoder = data_binding.default_json_loads,
         token: str | rest_api.TokenStrategy | None,
         token_type: applications.TokenType | str | None,
         rest_url: str | None,
@@ -654,8 +634,6 @@ class RESTClientImpl(rest_api.RESTClient):
         self._http_settings = http_settings
         self._max_retries = max_retries
         self._proxy_settings = proxy_settings
-        self._dumps = dumps
-        self._loads = loads
         self._bucket_manager = (
             buckets_impl.RESTBucketManager(max_rate_limit) if bucket_manager is None else bucket_manager
         )
@@ -829,7 +807,7 @@ class RESTClientImpl(rest_api.RESTClient):
                 msg = "Can only provide one of 'json' or 'form_builder', not both"
                 raise ValueError(msg)
 
-            data = data_binding.JSONPayload(json, dumps=self._dumps)
+            data = data_binding.JSONPayload(json)
 
         url = compiled_route.create_url(self._rest_url)
 
@@ -860,7 +838,7 @@ class RESTClientImpl(rest_api.RESTClient):
                             uuid,
                             compiled_route.method,
                             url,
-                            _stringify_http_message(headers, self._dumps(json)) if json else None,
+                            _stringify_http_message(headers, data_binding.default_json_dumps(json)) if json else None,
                         )
                         start = time.time()
 
@@ -930,7 +908,7 @@ class RESTClientImpl(rest_api.RESTClient):
                 if 200 <= response.status < 300:
                     if response.content_type == _APPLICATION_JSON:
                         # Only deserializing here stops Cloudflare shenanigans messing us around.
-                        return self._loads(await response.read())
+                        return data_binding.default_json_loads(await response.read())
 
                     real_url = str(response.real_url)
                     msg = f"Expected JSON [{response.content_type=}, {real_url=}]"
@@ -1047,7 +1025,7 @@ class RESTClientImpl(rest_api.RESTClient):
                 f"received rate limited response with unexpected response type {response.content_type}",
             )
 
-        body = self._loads(await response.read())
+        body = data_binding.default_json_loads(await response.read())
         assert isinstance(body, dict)
         if "retry_after" not in body:
             # This is most probably a Cloudflare ban, so just output the entire
@@ -1756,7 +1734,9 @@ class RESTClientImpl(rest_api.RESTClient):
             body.put("message_reference", message_reference)
 
         if form_builder is not None:
-            form_builder.add_field("payload_json", self._dumps(body), content_type=_APPLICATION_JSON)
+            form_builder.add_field(
+                "payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON
+            )
             response = await self._request(route, form_builder=form_builder)
         else:
             response = await self._request(route, json=body)
@@ -1788,7 +1768,7 @@ class RESTClientImpl(rest_api.RESTClient):
             mentions_reply=mentions_reply,
             flags=flags,
         )
-        form_builder.add_field("payload_json", self._dumps(body), content_type=_APPLICATION_JSON)
+        form_builder.add_field("payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON)
 
         response = await self._request(route, form_builder=form_builder)
         assert isinstance(response, dict)
@@ -1881,7 +1861,9 @@ class RESTClientImpl(rest_api.RESTClient):
         )
 
         if form_builder is not None:
-            form_builder.add_field("payload_json", self._dumps(body), content_type=_APPLICATION_JSON)
+            form_builder.add_field(
+                "payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON
+            )
             response = await self._request(route, form_builder=form_builder)
         else:
             response = await self._request(route, json=body)
@@ -2176,7 +2158,7 @@ class RESTClientImpl(rest_api.RESTClient):
         )
         body.put("username", username)
         body.put("avatar_url", avatar_url, conversion=str)
-        form_builder.add_field("payload_json", self._dumps(body), content_type=_APPLICATION_JSON)
+        form_builder.add_field("payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON)
 
         response = await self._request(route, form_builder=form_builder, query=query, auth=None)
         assert isinstance(response, dict)
@@ -2237,7 +2219,9 @@ class RESTClientImpl(rest_api.RESTClient):
         body.put("avatar_url", avatar_url, conversion=str)
 
         if form_builder is not None:
-            form_builder.add_field("payload_json", self._dumps(body), content_type=_APPLICATION_JSON)
+            form_builder.add_field(
+                "payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON
+            )
             response = await self._request(route, form_builder=form_builder, query=query, auth=None)
         else:
             response = await self._request(route, json=body, query=query, auth=None)
@@ -2312,7 +2296,9 @@ class RESTClientImpl(rest_api.RESTClient):
         )
 
         if form_builder is not None:
-            form_builder.add_field("payload_json", self._dumps(body), content_type=_APPLICATION_JSON)
+            form_builder.add_field(
+                "payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON
+            )
             response = await self._request(route, form_builder=form_builder, query=query, auth=None)
         else:
             response = await self._request(route, json=body, query=query, auth=None)
@@ -3665,7 +3651,9 @@ class RESTClientImpl(rest_api.RESTClient):
         body.put("message", message_body)
 
         if form_builder is not None:
-            form_builder.add_field("payload_json", self._dumps(body), content_type=_APPLICATION_JSON)
+            form_builder.add_field(
+                "payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON
+            )
             response = await self._request(route, form_builder=form_builder, reason=reason)
         else:
             response = await self._request(route, json=body, reason=reason)
@@ -4932,7 +4920,7 @@ class RESTClientImpl(rest_api.RESTClient):
         query.put("with_response", True)
 
         if form is not None:
-            form.add_field("payload_json", self._dumps(body), content_type=_APPLICATION_JSON)
+            form.add_field("payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON)
             response = await self._request(route, form_builder=form, query=query, auth=None)
         else:
             response = await self._request(route, json=body, query=query, auth=None)
@@ -4961,7 +4949,7 @@ class RESTClientImpl(rest_api.RESTClient):
         body.put("type", base_interactions.ResponseType.MESSAGE_CREATE)
         body.put("data", data)
 
-        form_builder.add_field("payload_json", self._dumps(body), content_type=_APPLICATION_JSON)
+        form_builder.add_field("payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON)
 
         query = data_binding.StringMapBuilder()
         query.put("with_response", True)
@@ -5013,7 +5001,9 @@ class RESTClientImpl(rest_api.RESTClient):
         )
 
         if form_builder is not None:
-            form_builder.add_field("payload_json", self._dumps(body), content_type=_APPLICATION_JSON)
+            form_builder.add_field(
+                "payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON
+            )
             response = await self._request(route, form_builder=form_builder, auth=None)
         else:
             response = await self._request(route, json=body, auth=None)
@@ -5035,7 +5025,7 @@ class RESTClientImpl(rest_api.RESTClient):
         body, form_builder = self._build_voice_message_payload(
             attachment=attachment, waveform=waveform, duration=duration
         )
-        form_builder.add_field("payload_json", self._dumps(body), content_type=_APPLICATION_JSON)
+        form_builder.add_field("payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON)
 
         response = await self._request(route, form_builder=form_builder, auth=None)
         assert isinstance(response, dict)

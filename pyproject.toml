@@ -35,6 +35,7 @@ dependencies = [
     "aiohttp~=3.14",
     "attrs~=26.1",
     "colorlog~=6.10",
+    "msgspec~=0.23",
     "multidict~=7.2",
 ]
 scripts = { "hikari" = "hikari.cli:main" }
@@ -67,7 +68,6 @@ speedups = [
     "aiohttp[speedups]",
     "hikari[zstd]",
     "ciso8601~=2.3",
-    "orjson~=3.11",
 ]
 server = ["pynacl~=1.6"]
 zstd = ["backports.zstd; python_version < '3.14'"]
