@@ -1912,6 +1912,8 @@ class CacheImpl(cache.MutableCache):
 
         # Only increment ref counts if this wasn't previously cached.
         if message.id not in self._referenced_messages and message.id not in self._message_entries:
+            self._increment_ref_count(author)
+
             if actor:
                 self._increment_ref_count(actor)
 
