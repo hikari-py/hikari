@@ -2969,9 +2969,543 @@ class TestCacheImpl:
         assert result.application_id is None
         assert result.interaction_metadata is None
 
-    @pytest.mark.skip(reason="TODO")
+    def test_clear_messages_when_empty(self, cache_impl):
+        assert cache_impl.clear_messages() == cache_utilities.EmptyCacheView()
+
     def test_clear_messages(self, cache_impl):
-        raise NotImplementedError
+        guild_id = snowflakes.Snowflake(5555555)
+        standalone_author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        actor_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(222))
+        mentioned_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(333))
+        cached_member_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(444))
+
+        inline_member = guilds.Member(
+            guild_id=guild_id,
+            user=standalone_author,
+            nickname=None,
+            role_ids=[],
+            joined_at=datetime.datetime(2020, 7, 15, 23, 30, 59, 501602, tzinfo=datetime.UTC),
+            premium_since=None,
+            is_deaf=False,
+            guild_avatar_decoration=None,
+            guild_avatar_hash=None,
+            guild_banner_hash=None,
+            is_mute=False,
+            is_pending=False,
+            raw_communication_disabled_until=None,
+            guild_flags=guilds.GuildMemberFlags.NONE,
+        )
+        cached_member = guilds.Member(
+            guild_id=guild_id,
+            user=cached_member_user,
+            nickname=None,
+            role_ids=[],
+            joined_at=datetime.datetime(2020, 7, 15, 23, 30, 59, 501602, tzinfo=datetime.UTC),
+            premium_since=None,
+            is_deaf=False,
+            guild_avatar_decoration=None,
+            guild_avatar_hash=None,
+            guild_banner_hash=None,
+            is_mute=False,
+            is_pending=False,
+            raw_communication_disabled_until=None,
+            guild_flags=guilds.GuildMemberFlags.NONE,
+        )
+        message_1 = messages.Message(
+            app=cache_impl._app,
+            id=snowflakes.Snowflake(32123100),
+            channel_id=snowflakes.Snowflake(3123123123),
+            guild_id=guild_id,
+            channel_type=channels.ChannelType.GUILD_TEXT,
+            author=standalone_author,
+            actor=actor_user,
+            member=inline_member,
+            content="first",
+            timestamp=datetime.datetime(2020, 7, 30, 7, 10, 9, 550233, tzinfo=datetime.UTC),
+            edited_timestamp=None,
+            is_tts=False,
+            user_mentions={mentioned_user.id: mentioned_user},
+            role_mention_ids=undefined.UNDEFINED,
+            channel_mentions=undefined.UNDEFINED,
+            mentions_everyone=undefined.UNDEFINED,
+            attachments=(),
+            embeds=(),
+            poll=None,
+            reactions=(),
+            is_pinned=False,
+            webhook_id=None,
+            type=messages.MessageType.DEFAULT,
+            activity=None,
+            application=None,
+            message_reference=None,
+            message_snapshots=(),
+            flags=messages.MessageFlag.NONE,
+            nonce=None,
+            referenced_message=None,
+            stickers=(),
+            application_id=None,
+            components=(),
+            thread=None,
+            interaction_metadata=None,
+        )
+        message_2 = messages.Message(
+            app=cache_impl._app,
+            id=snowflakes.Snowflake(32123101),
+            channel_id=snowflakes.Snowflake(3123123123),
+            guild_id=guild_id,
+            channel_type=channels.ChannelType.GUILD_TEXT,
+            author=cached_member_user,
+            actor=None,
+            member=cached_member,
+            content="second",
+            timestamp=datetime.datetime(2020, 7, 30, 7, 10, 10, 550233, tzinfo=datetime.UTC),
+            edited_timestamp=None,
+            is_tts=False,
+            user_mentions=undefined.UNDEFINED,
+            role_mention_ids=undefined.UNDEFINED,
+            channel_mentions=undefined.UNDEFINED,
+            mentions_everyone=undefined.UNDEFINED,
+            attachments=(),
+            embeds=(),
+            poll=None,
+            reactions=(),
+            is_pinned=False,
+            webhook_id=None,
+            type=messages.MessageType.DEFAULT,
+            activity=None,
+            application=None,
+            message_reference=None,
+            message_snapshots=(),
+            flags=messages.MessageFlag.NONE,
+            nonce=None,
+            referenced_message=None,
+            stickers=(),
+            application_id=None,
+            components=(),
+            thread=None,
+            interaction_metadata=None,
+        )
+
+        cache_impl.set_member(cached_member)
+        cache_impl.set_message(message_1)
+        cache_impl.set_message(message_2)
+
+        msg_1_cell = cache_impl._message_entries[message_1.id]
+        msg_2_cell = cache_impl._message_entries[message_2.id]
+        author_cell = cache_impl._user_entries[standalone_author.id]
+        actor_cell = cache_impl._user_entries[actor_user.id]
+        mentioned_cell = cache_impl._user_entries[mentioned_user.id]
+        cached_user_cell = cache_impl._user_entries[cached_member_user.id]
+        inline_member_cell = cache_impl._guild_entries[guild_id].members[standalone_author.id]
+        cached_member_cell = cache_impl._guild_entries[guild_id].members[cached_member_user.id]
+
+        assert author_cell.ref_count == 2
+        assert actor_cell.ref_count == 1
+        assert mentioned_cell.ref_count == 1
+        assert cached_user_cell.ref_count == 2
+        assert inline_member_cell.ref_count == 1
+        assert cached_member_cell.ref_count == 1
+
+        result = cache_impl.clear_messages()
+
+        assert set(result.keys()) == {message_1.id, message_2.id}
+        assert result[message_1.id].id == message_1.id
+        assert result[message_2.id].id == message_2.id
+        assert cache_impl._message_entries == {}
+        assert cache_impl._referenced_messages == {}
+
+        assert cache_impl.get_user(standalone_author.id) is None
+        assert cache_impl.get_user(actor_user.id) is None
+        assert cache_impl.get_user(mentioned_user.id) is None
+        assert cache_impl.get_member(guild_id, standalone_author.id) is None
+
+        assert cache_impl.get_member(guild_id, cached_member_user.id) is not None
+        assert cache_impl.get_user(cached_member_user.id) == cached_member_user
+        assert cached_member_cell.ref_count == 0
+        assert cached_user_cell.ref_count == 1
+
+        for cell in (
+            msg_1_cell,
+            msg_2_cell,
+            author_cell,
+            actor_cell,
+            mentioned_cell,
+            cached_user_cell,
+            inline_member_cell,
+            cached_member_cell,
+        ):
+            assert cell.ref_count >= 0
+
+        assert cache_impl.delete_member(guild_id, cached_member_user.id) is not None
+        assert cache_impl.get_member(guild_id, cached_member_user.id) is None
+        assert cache_impl.get_user(cached_member_user.id) is None
+        assert cached_user_cell.ref_count == 0
+
+    @pytest.mark.parametrize("promote_parent", [False, True])
+    def test_clear_messages_with_reply_chain_in_message_entries(self, cache_impl, promote_parent):
+        guild_id = snowflakes.Snowflake(5555555)
+        cached_member_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        user_2 = mock.MagicMock(users.User, id=snowflakes.Snowflake(222))
+        user_3 = mock.MagicMock(users.User, id=snowflakes.Snowflake(333))
+        mentioned_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(444))
+
+        cached_member = guilds.Member(
+            guild_id=guild_id,
+            user=cached_member_user,
+            nickname=None,
+            role_ids=[],
+            joined_at=datetime.datetime(2020, 7, 15, 23, 30, 59, 501602, tzinfo=datetime.UTC),
+            premium_since=None,
+            is_deaf=False,
+            guild_avatar_decoration=None,
+            guild_avatar_hash=None,
+            guild_banner_hash=None,
+            is_mute=False,
+            is_pending=False,
+            raw_communication_disabled_until=None,
+            guild_flags=guilds.GuildMemberFlags.NONE,
+        )
+        msg_1 = messages.Message(
+            app=cache_impl._app,
+            id=snowflakes.Snowflake(32123201),
+            channel_id=snowflakes.Snowflake(3123123123),
+            guild_id=guild_id,
+            channel_type=channels.ChannelType.GUILD_TEXT,
+            author=cached_member_user,
+            actor=None,
+            member=cached_member,
+            content="root",
+            timestamp=datetime.datetime(2020, 7, 30, 7, 10, 9, 550233, tzinfo=datetime.UTC),
+            edited_timestamp=None,
+            is_tts=False,
+            user_mentions=undefined.UNDEFINED,
+            role_mention_ids=undefined.UNDEFINED,
+            channel_mentions=undefined.UNDEFINED,
+            mentions_everyone=undefined.UNDEFINED,
+            attachments=(),
+            embeds=(),
+            poll=None,
+            reactions=(),
+            is_pinned=False,
+            webhook_id=None,
+            type=messages.MessageType.DEFAULT,
+            activity=None,
+            application=None,
+            message_reference=None,
+            message_snapshots=(),
+            flags=messages.MessageFlag.NONE,
+            nonce=None,
+            referenced_message=None,
+            stickers=(),
+            application_id=None,
+            components=(),
+            thread=None,
+            interaction_metadata=None,
+        )
+        msg_2 = messages.Message(
+            app=cache_impl._app,
+            id=snowflakes.Snowflake(32123202),
+            channel_id=snowflakes.Snowflake(3123123123),
+            guild_id=guild_id,
+            channel_type=channels.ChannelType.GUILD_TEXT,
+            author=user_2,
+            actor=None,
+            member=None,
+            content="reply 1",
+            timestamp=datetime.datetime(2020, 7, 30, 7, 10, 10, 550233, tzinfo=datetime.UTC),
+            edited_timestamp=None,
+            is_tts=False,
+            user_mentions=undefined.UNDEFINED,
+            role_mention_ids=undefined.UNDEFINED,
+            channel_mentions=undefined.UNDEFINED,
+            mentions_everyone=undefined.UNDEFINED,
+            attachments=(),
+            embeds=(),
+            poll=None,
+            reactions=(),
+            is_pinned=False,
+            webhook_id=None,
+            type=messages.MessageType.REPLY,
+            activity=None,
+            application=None,
+            message_reference=None,
+            message_snapshots=(),
+            flags=messages.MessageFlag.NONE,
+            nonce=None,
+            referenced_message=msg_1,
+            stickers=(),
+            application_id=None,
+            components=(),
+            thread=None,
+            interaction_metadata=None,
+        )
+        msg_3 = messages.Message(
+            app=cache_impl._app,
+            id=snowflakes.Snowflake(32123203),
+            channel_id=snowflakes.Snowflake(3123123123),
+            guild_id=guild_id,
+            channel_type=channels.ChannelType.GUILD_TEXT,
+            author=user_3,
+            actor=None,
+            member=None,
+            content="reply 2",
+            timestamp=datetime.datetime(2020, 7, 30, 7, 10, 11, 550233, tzinfo=datetime.UTC),
+            edited_timestamp=None,
+            is_tts=False,
+            user_mentions={mentioned_user.id: mentioned_user},
+            role_mention_ids=undefined.UNDEFINED,
+            channel_mentions=undefined.UNDEFINED,
+            mentions_everyone=undefined.UNDEFINED,
+            attachments=(),
+            embeds=(),
+            poll=None,
+            reactions=(),
+            is_pinned=False,
+            webhook_id=None,
+            type=messages.MessageType.REPLY,
+            activity=None,
+            application=None,
+            message_reference=None,
+            message_snapshots=(),
+            flags=messages.MessageFlag.NONE,
+            nonce=None,
+            referenced_message=msg_2,
+            stickers=(),
+            application_id=None,
+            components=(),
+            thread=None,
+            interaction_metadata=None,
+        )
+
+        cache_impl.set_member(cached_member)
+        cache_impl.set_message(msg_1)
+        cache_impl.set_message(msg_2)
+        cache_impl.set_message(msg_3)
+
+        if promote_parent:
+            cache_impl.delete_message(msg_1.id)
+            cache_impl.set_message(msg_1)
+
+        assert set(cache_impl._message_entries.keys()) == {msg_1.id, msg_2.id, msg_3.id}
+        assert cache_impl._referenced_messages == {}
+
+        msg_1_cell = cache_impl._message_entries[msg_1.id]
+        msg_2_cell = cache_impl._message_entries[msg_2.id]
+        msg_3_cell = cache_impl._message_entries[msg_3.id]
+        member_cell = cache_impl._guild_entries[guild_id].members[cached_member_user.id]
+        user_1_cell = cache_impl._user_entries[cached_member_user.id]
+        user_2_cell = cache_impl._user_entries[user_2.id]
+        user_3_cell = cache_impl._user_entries[user_3.id]
+        mentioned_cell = cache_impl._user_entries[mentioned_user.id]
+
+        result = cache_impl.clear_messages()
+
+        assert set(result.keys()) == {msg_1.id, msg_2.id, msg_3.id}
+        assert result[msg_1.id].id == msg_1.id
+        assert result[msg_2.id].id == msg_2.id
+        assert result[msg_3.id].id == msg_3.id
+        assert cache_impl._message_entries == {}
+        assert cache_impl._referenced_messages == {}
+
+        assert msg_1_cell.ref_count == 0
+        assert msg_2_cell.ref_count == 0
+        assert msg_3_cell.ref_count == 0
+        assert member_cell.ref_count == 0
+        assert user_1_cell.ref_count == 1
+        assert user_2_cell.ref_count == 0
+        assert user_3_cell.ref_count == 0
+        assert mentioned_cell.ref_count == 0
+
+        assert cache_impl.get_user(cached_member_user.id) == cached_member_user
+        assert cache_impl.get_user(user_2.id) is None
+        assert cache_impl.get_user(user_3.id) is None
+        assert cache_impl.get_user(mentioned_user.id) is None
+
+        assert cache_impl.delete_member(guild_id, cached_member_user.id) is not None
+        assert cache_impl.get_member(guild_id, cached_member_user.id) is None
+        assert cache_impl.get_user(cached_member_user.id) is None
+        assert user_1_cell.ref_count == 0
+
+    def test_clear_messages_with_reply_chain_parent_in_referenced_messages(self, app_impl):
+        cache_impl = cache_impl_.CacheImpl(app=app_impl, settings=config.CacheSettings(max_messages=1))
+        guild_id = snowflakes.Snowflake(5555555)
+        cached_member_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        user_2 = mock.MagicMock(users.User, id=snowflakes.Snowflake(222))
+        user_3 = mock.MagicMock(users.User, id=snowflakes.Snowflake(333))
+        mentioned_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(444))
+
+        cached_member = guilds.Member(
+            guild_id=guild_id,
+            user=cached_member_user,
+            nickname=None,
+            role_ids=[],
+            joined_at=datetime.datetime(2020, 7, 15, 23, 30, 59, 501602, tzinfo=datetime.UTC),
+            premium_since=None,
+            is_deaf=False,
+            guild_avatar_decoration=None,
+            guild_avatar_hash=None,
+            guild_banner_hash=None,
+            is_mute=False,
+            is_pending=False,
+            raw_communication_disabled_until=None,
+            guild_flags=guilds.GuildMemberFlags.NONE,
+        )
+        msg_1 = messages.Message(
+            app=app_impl,
+            id=snowflakes.Snowflake(32123301),
+            channel_id=snowflakes.Snowflake(3123123123),
+            guild_id=guild_id,
+            channel_type=channels.ChannelType.GUILD_TEXT,
+            author=cached_member_user,
+            actor=None,
+            member=cached_member,
+            content="root",
+            timestamp=datetime.datetime(2020, 7, 30, 7, 10, 9, 550233, tzinfo=datetime.UTC),
+            edited_timestamp=None,
+            is_tts=False,
+            user_mentions=undefined.UNDEFINED,
+            role_mention_ids=undefined.UNDEFINED,
+            channel_mentions=undefined.UNDEFINED,
+            mentions_everyone=undefined.UNDEFINED,
+            attachments=(),
+            embeds=(),
+            poll=None,
+            reactions=(),
+            is_pinned=False,
+            webhook_id=None,
+            type=messages.MessageType.DEFAULT,
+            activity=None,
+            application=None,
+            message_reference=None,
+            message_snapshots=(),
+            flags=messages.MessageFlag.NONE,
+            nonce=None,
+            referenced_message=None,
+            stickers=(),
+            application_id=None,
+            components=(),
+            thread=None,
+            interaction_metadata=None,
+        )
+        msg_2 = messages.Message(
+            app=app_impl,
+            id=snowflakes.Snowflake(32123302),
+            channel_id=snowflakes.Snowflake(3123123123),
+            guild_id=guild_id,
+            channel_type=channels.ChannelType.GUILD_TEXT,
+            author=user_2,
+            actor=None,
+            member=None,
+            content="reply 1",
+            timestamp=datetime.datetime(2020, 7, 30, 7, 10, 10, 550233, tzinfo=datetime.UTC),
+            edited_timestamp=None,
+            is_tts=False,
+            user_mentions=undefined.UNDEFINED,
+            role_mention_ids=undefined.UNDEFINED,
+            channel_mentions=undefined.UNDEFINED,
+            mentions_everyone=undefined.UNDEFINED,
+            attachments=(),
+            embeds=(),
+            poll=None,
+            reactions=(),
+            is_pinned=False,
+            webhook_id=None,
+            type=messages.MessageType.REPLY,
+            activity=None,
+            application=None,
+            message_reference=None,
+            message_snapshots=(),
+            flags=messages.MessageFlag.NONE,
+            nonce=None,
+            referenced_message=msg_1,
+            stickers=(),
+            application_id=None,
+            components=(),
+            thread=None,
+            interaction_metadata=None,
+        )
+        msg_3 = messages.Message(
+            app=app_impl,
+            id=snowflakes.Snowflake(32123303),
+            channel_id=snowflakes.Snowflake(3123123123),
+            guild_id=guild_id,
+            channel_type=channels.ChannelType.GUILD_TEXT,
+            author=user_3,
+            actor=None,
+            member=None,
+            content="reply 2",
+            timestamp=datetime.datetime(2020, 7, 30, 7, 10, 11, 550233, tzinfo=datetime.UTC),
+            edited_timestamp=None,
+            is_tts=False,
+            user_mentions={mentioned_user.id: mentioned_user},
+            role_mention_ids=undefined.UNDEFINED,
+            channel_mentions=undefined.UNDEFINED,
+            mentions_everyone=undefined.UNDEFINED,
+            attachments=(),
+            embeds=(),
+            poll=None,
+            reactions=(),
+            is_pinned=False,
+            webhook_id=None,
+            type=messages.MessageType.REPLY,
+            activity=None,
+            application=None,
+            message_reference=None,
+            message_snapshots=(),
+            flags=messages.MessageFlag.NONE,
+            nonce=None,
+            referenced_message=msg_2,
+            stickers=(),
+            application_id=None,
+            components=(),
+            thread=None,
+            interaction_metadata=None,
+        )
+
+        cache_impl.set_member(cached_member)
+        cache_impl.set_message(msg_1)
+        cache_impl.set_message(msg_2)
+        cache_impl.set_message(msg_3)
+
+        assert set(cache_impl._message_entries.keys()) == {msg_3.id}
+        assert set(cache_impl._referenced_messages.keys()) == {msg_1.id, msg_2.id}
+
+        msg_1_cell = cache_impl._referenced_messages[msg_1.id]
+        msg_2_cell = cache_impl._referenced_messages[msg_2.id]
+        msg_3_cell = cache_impl._message_entries[msg_3.id]
+        member_cell = cache_impl._guild_entries[guild_id].members[cached_member_user.id]
+        user_1_cell = cache_impl._user_entries[cached_member_user.id]
+        user_2_cell = cache_impl._user_entries[user_2.id]
+        user_3_cell = cache_impl._user_entries[user_3.id]
+        mentioned_cell = cache_impl._user_entries[mentioned_user.id]
+
+        result = cache_impl.clear_messages()
+
+        assert set(result.keys()) == {msg_1.id, msg_2.id, msg_3.id}
+        assert result[msg_1.id].id == msg_1.id
+        assert result[msg_2.id].id == msg_2.id
+        assert result[msg_3.id].id == msg_3.id
+        assert cache_impl._message_entries == {}
+        assert cache_impl._referenced_messages == {}
+
+        assert msg_1_cell.ref_count == 0
+        assert msg_2_cell.ref_count == 0
+        assert msg_3_cell.ref_count == 0
+        assert member_cell.ref_count == 0
+        assert user_1_cell.ref_count == 1
+        assert user_2_cell.ref_count == 0
+        assert user_3_cell.ref_count == 0
+        assert mentioned_cell.ref_count == 0
+
+        assert cache_impl.get_user(cached_member_user.id) == cached_member_user
+        assert cache_impl.get_user(user_2.id) is None
+        assert cache_impl.get_user(user_3.id) is None
+        assert cache_impl.get_user(mentioned_user.id) is None
+
+        assert cache_impl.delete_member(guild_id, cached_member_user.id) is not None
+        assert cache_impl.get_member(guild_id, cached_member_user.id) is None
+        assert cache_impl.get_user(cached_member_user.id) is None
+        assert user_1_cell.ref_count == 0
 
     @pytest.mark.skip(reason="TODO")
     def test_delete_message(self, cache_impl):
