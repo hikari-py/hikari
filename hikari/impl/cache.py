@@ -1796,16 +1796,12 @@ class CacheImpl(cache.MutableCache):
         return message.object.id not in self._message_entries and message.ref_count < 1
 
     def _garbage_collect_message(
-        self,
-        message: cache_utility.RefCell[cache_utility.MessageData],
-        *,
-        decrement: int | None = None,
-        override_ref: bool = False,
+        self, message: cache_utility.RefCell[cache_utility.MessageData], *, decrement: int | None = None
     ) -> cache_utility.RefCell[cache_utility.MessageData] | None:
         if decrement is not None:
             self._increment_ref_count(message, -decrement)
 
-        if not self._can_remove_message(message) or override_ref:
+        if not self._can_remove_message(message):
             return None
 
         self._garbage_collect_user(message.object.author, decrement=1)
@@ -1841,15 +1837,13 @@ class CacheImpl(cache.MutableCache):
         if not self._is_cache_enabled_for(config_api.CacheComponents.MESSAGES) or not self._message_entries:
             return cache_utility.EmptyCacheView()
 
-        # As the only entry which references messages is other messages, this is enough for now.
         cached_messages = self._message_entries.freeze()
-        self._message_entries.clear()
-        cached_messages.update(self._referenced_messages)
-        self._referenced_messages.clear()
+        referenced_messages = self._referenced_messages.freeze()
 
-        for message in cached_messages.values():
-            self._garbage_collect_message(message, override_ref=True)
+        for message_id in cached_messages:
+            self._on_message_expire(self._message_entries.pop(message_id))
 
+        cached_messages.update(referenced_messages)
         return cache_utility.CacheMappingView(cached_messages, builder=self._build_message)  # type: ignore[type-var]
 
     @typing_extensions.override
@@ -1912,6 +1906,8 @@ class CacheImpl(cache.MutableCache):
 
         # Only increment ref counts if this wasn't previously cached.
         if message.id not in self._referenced_messages and message.id not in self._message_entries:
+            self._increment_ref_count(author)
+
             if actor:
                 self._increment_ref_count(actor)
 
