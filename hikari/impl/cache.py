@@ -1115,7 +1115,7 @@ class CacheImpl(cache.MutableCache):
         *,
         decrement: int | None = None,
         deleting: bool = False,
-    ) -> cache_utility.RefCell[cache_utility.MemberData] | None:
+    ) -> None:
         if deleting:
             member.object.has_been_deleted = True
 
@@ -1124,10 +1124,10 @@ class CacheImpl(cache.MutableCache):
 
         user_id = member.object.user.object.id
         if not guild_record.members or user_id not in guild_record.members:
-            return None
+            return
 
         if not self._can_remove_member(member):
-            return None
+            return
 
         del guild_record.members[user_id]
         self._garbage_collect_user(member.object.user, decrement=1)
@@ -1135,8 +1135,6 @@ class CacheImpl(cache.MutableCache):
         if not guild_record.members:
             guild_record.members = None
             self._remove_guild_record_if_empty(member.object.guild_id, guild_record)
-
-        return member
 
     @typing_extensions.override
     def clear_members(
@@ -1160,10 +1158,12 @@ class CacheImpl(cache.MutableCache):
         if not guild_record or not guild_record.members:
             return cache_utility.EmptyCacheView()
 
-        cached_members = guild_record.members.freeze()
-        members_gen = (self._garbage_collect_member(guild_record, m, deleting=True) for m in cached_members.values())
-        # _garbage_collect_member will only return the member data object if they could be removed, else None.
-        cached_members = {member.object.user.object.id: member for member in members_gen if member}
+        cached_members = {
+            user_id: member for user_id, member in guild_record.members.items() if not member.object.has_been_deleted
+        }
+        for member in cached_members.values():
+            self._garbage_collect_member(guild_record, member, deleting=True)
+
         self._remove_guild_record_if_empty(guild_id, guild_record)
         return cache_utility.CacheMappingView(cached_members, builder=self._build_member)  # type: ignore[type-var]
 
@@ -1184,16 +1184,11 @@ class CacheImpl(cache.MutableCache):
             return None
 
         member_data = guild_record.members.get(user_id)
-        if not member_data:
+        if not member_data or member_data.object.has_been_deleted:
             return None
 
-        if not guild_record.members:
-            guild_record.members = None
-            self._remove_guild_record_if_empty(guild_id, guild_record)
-
-        # _garbage_collect_member will only return the member data object if they could be removed, else None.
-        garbage_collected = self._garbage_collect_member(guild_record, member_data, deleting=True)
-        return self._build_member(member_data) if garbage_collected else None
+        self._garbage_collect_member(guild_record, member_data, deleting=True)
+        return self._build_member(member_data)
 
     @typing_extensions.override
     def get_member(
@@ -1622,8 +1617,9 @@ class CacheImpl(cache.MutableCache):
 
         cached_voice_states = {}
 
-        for user_id, voice_state in guild_record.voice_states.items():
+        for user_id, voice_state in guild_record.voice_states.freeze().items():
             if voice_state.channel_id == channel_id:
+                del guild_record.voice_states[user_id]
                 cached_voice_states[user_id] = voice_state
                 if voice_state.member:
                     self._garbage_collect_member(guild_record, voice_state.member, decrement=1)
@@ -1859,7 +1855,6 @@ class CacheImpl(cache.MutableCache):
 
         if not self._garbage_collect_message(message_data):
             self._referenced_messages[message_id] = message_data
-            return None
 
         return self._build_message(message_data)
 

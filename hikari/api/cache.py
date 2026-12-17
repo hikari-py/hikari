@@ -1378,8 +1378,9 @@ class MutableCache(Cache, abc.ABC):
         """Remove the members for a specific guild from the cache.
 
         !!! note
-            This will skip members that are being referenced by other entries in
-            the cache; a matching voice state will keep a member entry alive.
+            Members that are still referenced by other entries in the cache,
+            such as a message or a voice state, are also returned. Their data
+            is kept for those entries.
 
         Parameters
         ----------
@@ -1403,9 +1404,9 @@ class MutableCache(Cache, abc.ABC):
         """Remove a member object from the cache.
 
         !!! note
-            You cannot delete a member entry that's being referenced by other
-            entries in the cache; a matching voice state will keep a member
-            entry alive.
+            A member that is still referenced by other entries in the cache,
+            such as a message or a voice state, is also returned. Its data is
+            kept for those entries, and deleting it again returns [`None`][].
 
         Parameters
         ----------
