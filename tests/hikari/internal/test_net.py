@@ -223,4 +223,4 @@ async def test_generate_error_response_ignores_json_fields_with_unexpected_types
     assert returned.message == expected_message
     assert returned.code == 0
     assert returned.errors is None
-    assert "https://some.url" in str(returned)
+    assert str(returned).startswith("Bad Request 400:")
