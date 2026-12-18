@@ -35,6 +35,7 @@ __all__: typing.Sequence[str] = (
 
 import abc
 import contextvars
+import copy
 import operator
 import typing
 
@@ -57,6 +58,9 @@ class ABCStructMeta(abc.ABCMeta, msgspec.StructMeta):
     """Metaclass that lets Structs implement [`abc.ABC`][] interfaces."""
 
 
+_SKIP_DEEP_COPY: typing.Final[frozenset[str]] = frozenset(("app", "shard"))
+
+
 class Model(msgspec.Struct, metaclass=ABCStructMeta, frozen=True, kw_only=True):
     """Base for all frozen models.
 
@@ -72,6 +76,15 @@ class Model(msgspec.Struct, metaclass=ABCStructMeta, frozen=True, kw_only=True):
         names = self.__repr_fields__ or tuple(name for name in self.__struct_fields__ if name != "app")
         args = ", ".join(f"{name}={getattr(self, name)!r}" for name in names)
         return f"{type(self).__name__}({args})"
+
+    def __deepcopy__(self, memo: dict[int, typing.Any]) -> Self:
+        # Like the old attrs models: the app and shard are shared, not copied.
+        copied = copy.copy(self)
+        memo[id(self)] = copied
+        for name in self.__struct_fields__:
+            if name not in _SKIP_DEEP_COPY:
+                msgspec.structs.force_setattr(copied, name, copy.deepcopy(getattr(self, name), memo))
+        return copied
 
     def replace(self, **changes: object) -> Self:
         """Return a copy of this model with the given fields changed."""

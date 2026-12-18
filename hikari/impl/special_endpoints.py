@@ -69,6 +69,7 @@ __all__: typing.Sequence[str] = (
 
 import abc
 import asyncio
+import copy
 import dataclasses
 import typing
 
@@ -245,6 +246,15 @@ class ChannelRepositioner(special_endpoints.ChannelRepositioner):
         self._request_call = request_call
         self._positions = []
         self._reason = reason
+
+    def __deepcopy__(self, memo: dict[int, typing.Any]) -> Self:
+        # The request callback is bound to the REST client, which must not be copied.
+        new = copy.copy(self)
+        memo[id(self)] = new
+        for field in dataclasses.fields(self):
+            if field.name != "_request_call":
+                setattr(new, field.name, copy.deepcopy(getattr(self, field.name), memo))
+        return new
 
     @property
     @typing_extensions.override

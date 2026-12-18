@@ -230,6 +230,17 @@ class TestRateLimitTooLongError:
         assert copied.args == error.args
         assert vars(copied) == vars(error)
 
+    def test_deepcopy(self):
+        error = errors.RateLimitTooLongError(
+            route=["some route"], is_global=False, retry_after=0, max_retry_after=60, reset_at=0, limit=0, period=0
+        )
+
+        copied = copy.deepcopy(error)
+
+        assert copied.args == error.args
+        assert copied.route == error.route
+        assert copied.route is not error.route
+
 
 class TestBulkDeleteError:
     @pytest.fixture

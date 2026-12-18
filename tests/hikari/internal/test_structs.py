@@ -121,6 +121,17 @@ class TestModel:
         assert copied == thing
         assert copied.app is thing.app
 
+    def test_deepcopy_shares_app(self):
+        app = object()
+        holder = _Holder(thing=_Thing(id=snowflakes.Snowflake(1), name="a", app=app), things=[])  # type: ignore[arg-type]
+
+        copied = copy.deepcopy(holder)
+
+        assert copied == holder
+        assert copied.things is not holder.things
+        assert copied.thing is not holder.thing
+        assert copied.thing.app is app
+
 
 class TestDecHook:
     def test_snowflake(self):

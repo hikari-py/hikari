@@ -49,6 +49,7 @@ __all__: typing.Sequence[str] = (
     "VoiceError",
 )
 
+import copy
 import dataclasses
 import http
 import typing
@@ -81,6 +82,13 @@ def _copy_error(error: _ErrorT) -> _ErrorT:
     return copied
 
 
+def _deepcopy_error(error: _ErrorT, memo: dict[int, typing.Any]) -> _ErrorT:
+    copied = type(error).__new__(type(error), *copy.deepcopy(error.args, memo))
+    memo[id(error)] = copied
+    copied.__dict__.update(copy.deepcopy(error.__dict__, memo))
+    return copied
+
+
 class HikariError(RuntimeError):
     """Base for an error raised by this API.
 
@@ -95,8 +103,8 @@ class HikariError(RuntimeError):
     def __post_init__(self) -> None:
         _set_args(self)
 
-    # Copied by the REST client before re-raising.
     __copy__ = _copy_error
+    __deepcopy__ = _deepcopy_error
 
 
 class HikariWarning(RuntimeWarning):
@@ -109,6 +117,9 @@ class HikariWarning(RuntimeWarning):
     """
 
     __match_args__: typing.ClassVar[tuple[str, ...]] = ()
+
+    __copy__ = _copy_error
+    __deepcopy__ = _deepcopy_error
 
 
 @dataclasses.dataclass(eq=False, repr=False)
