@@ -125,7 +125,7 @@ types = [
 ]
 
 [tool.uv]
-required-version = "~=0.13.0"
+required-version = "~=0.14.0"
 
 [tool.coverage.run]
 relative_files = true
