@@ -190,7 +190,7 @@ class RESTClient(traits.NetworkSettingsAware, abc.ABC):
         channel: snowflakes.SnowflakeishOr[channels_.GuildChannel],
         user: snowflakes.SnowflakeishOr[users_.PartialUser],
         *,
-        implicit: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        implicit: bool = True,
     ) -> permissions_.Permissions:
         """Fetch the permissions of a member in a channel.
 
@@ -238,7 +238,7 @@ class RESTClient(traits.NetworkSettingsAware, abc.ABC):
         channel: snowflakes.SnowflakeishOr[channels_.GuildChannel],
         role: snowflakes.SnowflakeishOr[guilds.PartialRole],
         *,
-        implicit: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        implicit: bool = True,
     ) -> permissions_.Permissions:
         """Fetch the permissions a role grants in a channel.
 

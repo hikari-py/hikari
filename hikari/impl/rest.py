@@ -1088,7 +1088,7 @@ class RESTClientImpl(rest_api.RESTClient):
         channel: snowflakes.SnowflakeishOr[channels_.GuildChannel],
         user: snowflakes.SnowflakeishOr[users_.PartialUser],
         *,
-        implicit: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        implicit: bool = True,
     ) -> permissions_.Permissions:
         route = routes.GET_CHANNEL_MEMBER_PERMISSIONS.compile(channel=channel, user=user)
         query = data_binding.StringMapBuilder()
@@ -1103,7 +1103,7 @@ class RESTClientImpl(rest_api.RESTClient):
         channel: snowflakes.SnowflakeishOr[channels_.GuildChannel],
         role: snowflakes.SnowflakeishOr[guilds.PartialRole],
         *,
-        implicit: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        implicit: bool = True,
     ) -> permissions_.Permissions:
         route = routes.GET_CHANNEL_ROLE_PERMISSIONS.compile(channel=channel, role=role)
         query = data_binding.StringMapBuilder()
