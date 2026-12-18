@@ -172,11 +172,11 @@ class TestRole:
         assert model.mention == "<@&979899100>"
 
     def test_mention_property_when_is_everyone_role(self, model):
-        model.id = model.guild_id
+        model = model.replace(id=model.guild_id)
         assert model.mention == "@everyone"
 
     def test_make_icon_url_when_hash_is_None(self, model):
-        model.icon_hash = None
+        model = model.replace(icon_hash=None)
 
         with mock.patch.object(
             routes, "CDN_ROLE_ICON", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -221,7 +221,7 @@ class TestGuildWidget:
     @pytest.mark.asyncio
     async def test_fetch_channel_when_None(self, model):
         model.app.rest.fetch_channel = mock.AsyncMock()
-        model.channel_id = None
+        model = model.replace(channel_id=None)
 
         assert await model.fetch_channel() is None
 
@@ -670,7 +670,7 @@ class TestPartialGuild:
         assert model.shard_id == 0
 
     def test_shard_id_when_not_shard_aware(self, model):
-        model.app = object()
+        model = model.replace(app=object())
 
         assert model.shard_id is None
 
@@ -685,12 +685,12 @@ class TestPartialGuild:
         )
 
     def test_make_icon_url_when_no_hash(self, model):
-        model.icon_hash = None
+        model = model.replace(icon_hash=None)
 
         assert model.make_icon_url(file_format="PNG", size=2048) is None
 
     def test_make_icon_url_when_format_is_None_and_avatar_hash_is_for_animated(self, model):
-        model.icon_hash = "a_yeet"
+        model = model.replace(icon_hash="a_yeet")
 
         with mock.patch.object(
             routes, "CDN_GUILD_ICON", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -1053,7 +1053,7 @@ class TestGuildPreview:
         )
 
     def test_make_discovery_splash_url_format_set_to_deprecated_ext_argument_if_provided(self, model):
-        model.discovery_splash_hash = "18dnf8dfbakfdh"
+        model = model.replace(discovery_splash_hash="18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_GUILD_DISCOVERY_SPLASH", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -1065,7 +1065,7 @@ class TestGuildPreview:
         )
 
     def test_make_splash_url_when_hash(self, model):
-        model.splash_hash = "18dnf8dfbakfdh"
+        model = model.replace(splash_hash="18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_GUILD_SPLASH", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -1077,11 +1077,11 @@ class TestGuildPreview:
         )
 
     def test_make_splash_url_when_no_hash(self, model):
-        model.splash_hash = None
+        model = model.replace(splash_hash=None)
         assert model.make_splash_url(file_format="png", size=512) is None
 
     def test_make_discovery_splash_url_when_hash(self, model):
-        model.discovery_splash_hash = "18dnf8dfbakfdh"
+        model = model.replace(discovery_splash_hash="18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_GUILD_DISCOVERY_SPLASH", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -1093,7 +1093,7 @@ class TestGuildPreview:
         )
 
     def test_make_discovery_splash_url_when_no_hash(self, model):
-        model.discovery_splash_hash = None
+        model = model.replace(discovery_splash_hash=None)
         assert model.make_discovery_splash_url(file_format="PNG", size=4096) is None
 
 
@@ -1143,7 +1143,7 @@ class TestGuild:
         model.app.cache.get_guild_channels_view_for_guild.assert_called_once_with(123)
 
     def test_get_channels_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_channels() == {}
 
     def test_get_members(self, model):
@@ -1151,7 +1151,7 @@ class TestGuild:
         model.app.cache.get_members_view_for_guild.assert_called_once_with(123)
 
     def test_get_members_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_members() == {}
 
     def test_get_presences(self, model):
@@ -1159,7 +1159,7 @@ class TestGuild:
         model.app.cache.get_presences_view_for_guild.assert_called_once_with(123)
 
     def test_get_presences_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_presences() == {}
 
     def test_get_voice_states(self, model):
@@ -1167,7 +1167,7 @@ class TestGuild:
         model.app.cache.get_voice_states_view_for_guild.assert_called_once_with(123)
 
     def test_get_voice_states_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_voice_states() == {}
 
     def test_get_emojis(self, model):
@@ -1175,7 +1175,7 @@ class TestGuild:
         model.app.cache.get_emojis_view_for_guild.assert_called_once_with(123)
 
     def test_emojis_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_emojis() == {}
 
     def test_get_sticker(self, model):
@@ -1191,7 +1191,7 @@ class TestGuild:
         model.app.cache.get_sticker.assert_called_once_with(456)
 
     def test_get_sticker_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_sticker(1234) is None
 
     def test_get_stickers(self, model):
@@ -1199,7 +1199,7 @@ class TestGuild:
         model.app.cache.get_stickers_view_for_guild.assert_called_once_with(123)
 
     def test_get_stickers_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_stickers() == {}
 
     def test_roles(self, model):
@@ -1207,7 +1207,7 @@ class TestGuild:
         model.app.cache.get_roles_view_for_guild.assert_called_once_with(123)
 
     def test_get_roles_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_roles() == {}
 
     def test_get_emoji(self, model):
@@ -1223,7 +1223,7 @@ class TestGuild:
         model.app.cache.get_emoji.assert_called_once_with(456)
 
     def test_get_emoji_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_emoji(456) is None
 
     def test_get_role(self, model):
@@ -1239,7 +1239,7 @@ class TestGuild:
         model.app.cache.get_role.assert_called_once_with(456)
 
     def test_get_role_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_role(456) is None
 
     @pytest.mark.asyncio
@@ -1248,11 +1248,13 @@ class TestGuild:
 
     @pytest.mark.asyncio
     async def test_invites_disabled_via_incidents(self, model):
-        model.incidents = guilds.GuildIncidents(
-            invites_disabled_until=datetime.datetime(2021, 11, 17),
-            dms_disabled_until=None,
-            dm_spam_detected_at=None,
-            raid_detected_at=None,
+        model = model.replace(
+            incidents=guilds.GuildIncidents(
+                invites_disabled_until=datetime.datetime(2021, 11, 17),
+                dms_disabled_until=None,
+                dm_spam_detected_at=None,
+                raid_detected_at=None,
+            )
         )
         assert model.invites_disabled is True
 
@@ -1262,7 +1264,7 @@ class TestGuild:
         assert model.invites_disabled is True
 
     def test_make_splash_url_when_hash(self, model):
-        model.splash_hash = "18dnf8dfbakfdh"
+        model = model.replace(splash_hash="18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_GUILD_SPLASH", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -1274,11 +1276,11 @@ class TestGuild:
         )
 
     def test_make_splash_url_when_no_hash(self, model):
-        model.splash_hash = None
+        model = model.replace(splash_hash=None)
         assert model.make_splash_url(file_format="PNG", size=1024) is None
 
     def test_make_discovery_splash_url_when_hash(self, model):
-        model.discovery_splash_hash = "18dnf8dfbakfdh"
+        model = model.replace(discovery_splash_hash="18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_GUILD_DISCOVERY_SPLASH", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -1290,7 +1292,7 @@ class TestGuild:
         )
 
     def test_make_discovery_splash_url_when_no_hash(self, model):
-        model.discovery_splash_hash = None
+        model = model.replace(discovery_splash_hash=None)
         assert model.make_discovery_splash_url(file_format="png", size=2048) is None
 
     def test_make_banner_url_when_hash(self, model):
@@ -1304,7 +1306,7 @@ class TestGuild:
         )
 
     def test_make_banner_url_when_format_is_None_and_banner_hash_is_for_animated(self, model):
-        model.banner_hash = "a_18dnf8dfbakfdh"
+        model = model.replace(banner_hash="a_18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_GUILD_BANNER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -1316,7 +1318,7 @@ class TestGuild:
         )
 
     def test_make_banner_url_when_format_is_None_and_banner_hash_is_not_for_animated(self, model):
-        model.banner_hash = "18dnf8dfbakfdh"
+        model = model.replace(banner_hash="18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_GUILD_BANNER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -1328,7 +1330,7 @@ class TestGuild:
         )
 
     def test_make_banner_url_when_no_hash(self, model):
-        model.banner_hash = None
+        model = model.replace(banner_hash=None)
         assert model.make_banner_url(file_format="PNG", size=2048) is None
 
     @pytest.mark.asyncio
@@ -1348,7 +1350,7 @@ class TestGuild:
 
     @pytest.mark.asyncio
     async def test_fetch_widget_channel_when_None(self, model):
-        model.widget_channel_id = None
+        model = model.replace(widget_channel_id=None)
 
         assert await model.fetch_widget_channel() is None
 
@@ -1362,7 +1364,7 @@ class TestGuild:
 
     @pytest.mark.asyncio
     async def test_fetch_rules_channel_when_None(self, model):
-        model.rules_channel_id = None
+        model = model.replace(rules_channel_id=None)
 
         assert await model.fetch_rules_channel() is None
 
@@ -1376,7 +1378,7 @@ class TestGuild:
 
     @pytest.mark.asyncio
     async def test_fetch_system_channel_when_None(self, model):
-        model.system_channel_id = None
+        model = model.replace(system_channel_id=None)
 
         assert await model.fetch_system_channel() is None
 
@@ -1390,7 +1392,7 @@ class TestGuild:
 
     @pytest.mark.asyncio
     async def test_fetch_public_updates_channel_when_None(self, model):
-        model.public_updates_channel_id = None
+        model = model.replace(public_updates_channel_id=None)
 
         assert await model.fetch_public_updates_channel() is None
 
@@ -1404,7 +1406,7 @@ class TestGuild:
 
     @pytest.mark.asyncio
     async def test_fetch_afk_channel_when_None(self, model):
-        model.afk_channel_id = None
+        model = model.replace(afk_channel_id=None)
 
         assert await model.fetch_afk_channel() is None
 
@@ -1421,7 +1423,7 @@ class TestGuild:
         model.app.cache.get_guild_channel.assert_called_once_with(456)
 
     def test_get_channel_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_channel(456) is None
 
     def test_get_member(self, model):
@@ -1429,7 +1431,7 @@ class TestGuild:
         model.app.cache.get_member.assert_called_once_with(123, 456)
 
     def test_get_member_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_member(456) is None
 
     def test_get_presence(self, model):
@@ -1437,7 +1439,7 @@ class TestGuild:
         model.app.cache.get_presence.assert_called_once_with(123, 456)
 
     def test_get_presence_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_presence(456) is None
 
     def test_get_voice_state(self, model):
@@ -1445,11 +1447,11 @@ class TestGuild:
         model.app.cache.get_voice_state.assert_called_once_with(123, 456)
 
     def test_get_voice_state_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_voice_state(456) is None
 
     def test_get_my_member_when_not_shardaware(self, model):
-        model.app = object()
+        model = model.replace(app=object())
         assert model.get_my_member() is None
 
     def test_get_my_member_when_no_me(self, model):

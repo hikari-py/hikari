@@ -62,6 +62,10 @@ import attrs
 import msgspec
 
 from hikari import channels as channels_
+from hikari import colors as colors_
+from hikari import emojis as emojis_
+from hikari import locales
+from hikari import permissions as permissions_
 from hikari import snowflakes
 from hikari import stickers
 from hikari import traits
@@ -76,12 +80,8 @@ from hikari.internal import time
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    from hikari import colors as colors_
     from hikari import colours as colours_
-    from hikari import emojis as emojis_
     from hikari import files
-    from hikari import locales
-    from hikari import permissions as permissions_
     from hikari import presences as presences_
     from hikari import voices as voices_
 
@@ -335,20 +335,18 @@ class GuildNSFWLevel(int, enums.Enum):
     """Guild may contain NSFW content."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildWidget:
+class GuildWidget(structs.AppAware, kw_only=True):
     """Represents a guild widget."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__ = ("channel_id", "is_enabled")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    channel_id: snowflakes.Snowflake | None = attrs.field(repr=True)
+    channel_id: snowflakes.Snowflake | None
     """The ID of the channel the invite for this embed targets, if enabled."""
 
-    is_enabled: bool = attrs.field(repr=True)
+    is_enabled: bool = msgspec.field(name="enabled")
     """Whether this embed is enabled."""
 
     async def fetch_channel(self) -> channels_.GuildChannel | None:
@@ -425,11 +423,10 @@ class GuildMemberFlags(enums.Flag):
     """Member's guild tag is blocked by auto moderation."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildIncidents:
+class GuildIncidents(structs.Model, kw_only=True):
     """Represents the incidents of a guild."""
 
-    invites_disabled_until: datetime.datetime | None = attrs.field(repr=True)
+    invites_disabled_until: datetime.datetime | None = None
     """The datetime when the invites will be enabled again.
 
     This will be [`None`][] if the invites are not temporarily disabled.
@@ -439,19 +436,19 @@ class GuildIncidents:
         used to indefinitely disable invites.
     """
 
-    dms_disabled_until: datetime.datetime | None = attrs.field(repr=True)
+    dms_disabled_until: datetime.datetime | None = None
     """The datetime when direct messages between non-friend guild members will be enabled again.
 
     This will be [`None`][] if the direct messages are not temporarily disabled.
     """
 
-    dm_spam_detected_at: datetime.datetime | None = attrs.field(repr=True)
+    dm_spam_detected_at: datetime.datetime | None = None
     """The datetime when the spam detection was triggered for the current incident session.
 
     This will be [`None`][] if no spam detection was triggered.
     """
 
-    raid_detected_at: datetime.datetime | None = attrs.field(repr=True)
+    raid_detected_at: datetime.datetime | None = None
     """The datetime when the raid was detected for the current incident session.
 
     This will be [`None`][] if no raid was detected.
@@ -1200,20 +1197,18 @@ class Member(users.User, structs.Model, kw_only=True):
         return self.user == other
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PartialRole(snowflakes.Unique):
+class PartialRole(snowflakes.Unique, structs.AppAware, kw_only=True):
     """Represents a partial guild bound role object."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("id", "name")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
+    name: str
     """The role's name."""
 
     @property
@@ -1226,83 +1221,106 @@ class PartialRole(snowflakes.Unique):
         return self.name
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class Role(PartialRole):
+class Role(PartialRole, kw_only=True):
     """Represents a guild bound role object."""
 
-    color: colors_.Color = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = (
+        "id",
+        "name",
+        "color",
+        "colors",
+        "guild_id",
+        "is_hoisted",
+        "position",
+        "bot_id",
+        "integration_id",
+        "is_premium_subscriber_role",
+        "subscription_listing_id",
+        "is_available_for_purchase",
+        "is_guild_linked_role",
+    )
+
+    color: colors_.Color
     """The colour of this role.
 
     This will be applied to a member's name in chat if it's their top coloured role.
     """
 
-    colors: colors_.ColorGradient = attrs.field(eq=False, hash=False, repr=True)
+    colors: colors_.ColorGradient
     """The colors of this role.
 
     Unlike the [`color`][hikari.guilds.Role.color] field, this can also hold
     the role's gradient or holographic colors if set.
     """
 
-    guild_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    guild_id: snowflakes.Snowflake = msgspec.field(default=typing.cast("snowflakes.Snowflake", None))
     """The ID of the guild this role belongs to."""
 
-    is_hoisted: bool = attrs.field(eq=False, hash=False, repr=True)
+    is_hoisted: bool = msgspec.field(name="hoist")
     """Whether this role is hoisting the members it's attached to in the member list.
 
     Members will be hoisted under their highest role where this is set to [`True`][].
     """
 
-    icon_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    icon_hash: str | None = msgspec.field(default=None, name="icon")
     """Hash of the role's icon if set, else [`None`][]."""
 
-    unicode_emoji: emojis_.UnicodeEmoji | None = attrs.field(eq=False, hash=False, repr=False)
+    unicode_emoji: emojis_.UnicodeEmoji | None = None
     """Role's icon as an unicode emoji if set, else [`None`][]."""
 
-    is_managed: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_managed: bool = msgspec.field(name="managed")
     """Whether this role is managed by an integration."""
 
-    is_mentionable: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_mentionable: bool = msgspec.field(name="mentionable")
     """Whether this role can be mentioned by all regardless of permissions."""
 
-    permissions: permissions_.Permissions = attrs.field(eq=False, hash=False, repr=False)
+    permissions: permissions_.Permissions
     """The guild wide permissions this role gives to the members it's attached to.
 
     This may be overridden by channel overwrites.
     """
 
-    position: int = attrs.field(eq=False, hash=False, repr=True)
+    position: int
     """The position of this role in the role hierarchy.
 
     This will start at `0` for the lowest role (@everyone)
     and increase as you go up the hierarchy.
     """
 
-    bot_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    bot_id: snowflakes.Snowflake | None = None
     """The ID of the bot this role belongs to.
 
     If [`None`][], this is not a bot role.
     """
 
-    integration_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    integration_id: snowflakes.Snowflake | None = None
     """The ID of the integration this role belongs to.
 
     If [`None`][], this is not a integration role.
     """
 
-    is_premium_subscriber_role: bool = attrs.field(eq=False, hash=False, repr=True)
+    is_premium_subscriber_role: bool = msgspec.field(default=False, name="premium_subscriber")
     """Whether this role is the guild's nitro subscriber role."""
 
-    subscription_listing_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    subscription_listing_id: snowflakes.Snowflake | None = None
     """The ID of this role's subscription SKU and listing.
 
     If [`None`][], this is not a purchasable role.
     """
 
-    is_available_for_purchase: bool = attrs.field(eq=False, hash=False, repr=True)
+    is_available_for_purchase: bool = msgspec.field(default=False, name="available_for_purchase")
     """Whether this role is available for purchase."""
 
-    is_guild_linked_role: bool = attrs.field(eq=False, hash=False, repr=True)
+    is_guild_linked_role: bool = msgspec.field(default=False, name="guild_connections")
     """Whether this role is a linked role in the guild."""
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        # Discord leaves the guild ID out of role payloads.
+        guild_id = typing.cast("snowflakes.Snowflake | None", self.guild_id)
+        if guild_id is None and (context := structs.current_context()) is not None:
+            msgspec.structs.force_setattr(self, "guild_id", context.guild_id)
 
     @property
     def colour(self) -> colours_.Colour:
@@ -1401,16 +1419,30 @@ class IntegrationExpireBehaviour(int, enums.Enum):
     """Kick the subscriber."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class IntegrationAccount:
+class IntegrationAccount(structs.Model, kw_only=True):
     """An account that's linked to an integration."""
 
-    id: str = attrs.field(hash=True, repr=True)
+    id: str
     """The string ID of this (likely) third party account."""
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
+    name: str
     """The name of this account."""
+
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.id == other.id
+
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash(self.id)
 
     @typing_extensions.override
     def __str__(self) -> str:
@@ -1499,21 +1531,21 @@ class IntegrationApplication(PartialApplication):
     """The bot associated with this application."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PartialIntegration(snowflakes.Unique):
+class PartialIntegration(snowflakes.Unique, structs.Model, kw_only=True):
     """A partial representation of an integration, found in audit logs."""
 
-    account: IntegrationAccount = attrs.field(eq=False, hash=False, repr=False)
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("id", "name", "type")
+
+    account: IntegrationAccount
     """The account connected to this integration."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
+    name: str
     """The name of this integration."""
 
-    type: IntegrationType | str = attrs.field(eq=False, hash=False, repr=True)
+    type: IntegrationType
     """The type of this integration."""
 
     @typing_extensions.override
@@ -1521,14 +1553,15 @@ class PartialIntegration(snowflakes.Unique):
         return self.name
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class Integration(PartialIntegration):
+class Integration(PartialIntegration, kw_only=True):
     """Represents a guild integration object."""
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    __repr_fields__ = ("id", "name", "type", "guild_id", "is_enabled")
+
+    guild_id: snowflakes.Snowflake
     """The ID of the guild this integration belongs to."""
 
-    expire_behavior: IntegrationExpireBehaviour | int | None = attrs.field(eq=False, hash=False, repr=False)
+    expire_behavior: IntegrationExpireBehaviour | None = None
     """How members should be treated after their connected subscription expires.
 
     This will not be enacted until after `GuildIntegration.expire_grace_period`
@@ -1538,57 +1571,72 @@ class Integration(PartialIntegration):
         This will always be [`None`][] for Discord integrations.
     """
 
-    expire_grace_period: datetime.timedelta | None = attrs.field(eq=False, hash=False, repr=False)
+    expire_grace_period: datetime.timedelta | None = None
     """How many days users with expired subscriptions are given until the expire behavior is enacted out on them.
 
     !!! note
         This will always be [`None`][] for Discord integrations.
     """
 
-    is_enabled: bool = attrs.field(eq=False, hash=False, repr=True)
+    is_enabled: bool = msgspec.field(name="enabled")
     """Whether this integration is enabled."""
 
-    is_syncing: bool | None = attrs.field(eq=False, hash=False, repr=False)
+    is_syncing: bool | None = msgspec.field(default=None, name="syncing")
     """Whether this integration is syncing subscribers/emojis."""
 
-    is_emojis_enabled: bool | None = attrs.field(eq=False, hash=False, repr=False)
+    is_emojis_enabled: bool | None = msgspec.field(default=None, name="enable_emoticons")
     """Whether users under this integration are allowed to use it's custom emojis."""
 
-    is_revoked: bool | None = attrs.field(eq=False, hash=False, repr=False)
+    is_revoked: bool | None = msgspec.field(default=None, name="revoked")
     """Whether the integration has been revoked."""
 
-    last_synced_at: datetime.datetime | None = attrs.field(eq=False, hash=False, repr=False)
+    last_synced_at: datetime.datetime | None = msgspec.field(default=None, name="synced_at")
     """The datetime of when this integration's subscribers were last synced."""
 
-    role_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    role_id: snowflakes.Snowflake | None = None
     """The ID of the managed role used for this integration's subscribers."""
 
-    user: users.User | None = attrs.field(eq=False, hash=False, repr=False)
+    user: users.UserImpl | None = None
     """The user this integration belongs to."""
 
-    subscriber_count: int | None = attrs.field(eq=False, hash=False, repr=False)
+    subscriber_count: int | None = None
     """The number of subscribers this integration has."""
 
-    application: IntegrationApplication | None = attrs.field(eq=False, hash=False, repr=False)
+    application: IntegrationApplication | None = None
     """The bot/OAuth2 application associated with this integration.
 
     !!! note
         This is only available for Discord integrations.
     """
 
+    def __post_init__(self) -> None:
+        # Discord sends the grace period in days, which msgspec would read as seconds.
+        if self.expire_grace_period is not None and structs.current_context() is not None:
+            msgspec.structs.force_setattr(self, "expire_grace_period", self.expire_grace_period * 86400)
 
-@attrs_extensions.with_copy
-@attrs.define(weakref_slot=False)
-class WelcomeChannel:
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.id == other.id and self.guild_id == other.guild_id
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.id, self.guild_id))
+
+
+class WelcomeChannel(structs.Model, kw_only=True):
     """Used to represent channels on guild welcome screens."""
 
-    channel_id: snowflakes.Snowflake = attrs.field(hash=False, repr=True)
+    __repr_fields__ = ("channel_id", "emoji_name", "emoji_id")
+
+    channel_id: snowflakes.Snowflake
     """ID of the channel shown in the welcome screen."""
 
-    description: str = attrs.field(hash=False, repr=False)
+    description: str
     """The description shown for this channel."""
 
-    emoji_name: str | emojis_.UnicodeEmoji | None = attrs.field(default=None, kw_only=True, hash=False, repr=True)
+    emoji_name: str | None = None
     """The emoji shown in the welcome screen channel if set to a unicode emoji.
 
     !!! warning
@@ -1596,141 +1644,133 @@ class WelcomeChannel:
         to be provided nor accurate.
     """
 
-    emoji_id: snowflakes.Snowflake | None = attrs.field(default=None, kw_only=True, hash=False, repr=True)
+    emoji_id: snowflakes.Snowflake | None = None
     """ID of the emoji shown in the welcome screen channel if it's set to a custom emoji."""
 
+    def __post_init__(self) -> None:
+        if self.emoji_name and not self.emoji_id and structs.current_context() is not None:
+            msgspec.structs.force_setattr(self, "emoji_name", emojis_.UnicodeEmoji(self.emoji_name))
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class WelcomeScreen:
+
+class WelcomeScreen(structs.Model, kw_only=True):
     """Used to represent guild welcome screens on Discord."""
 
-    description: str | None = attrs.field(hash=False, repr=True)
+    description: str | None
     """The guild's description shown in the welcome screen."""
 
-    channels: typing.Sequence[WelcomeChannel] = attrs.field(hash=False, repr=True)
+    channels: typing.Sequence[WelcomeChannel] = msgspec.field(name="welcome_channels")
     """An array of up to 5 of the channels shown in the welcome screen."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildOnboarding:
+class GuildOnboarding(structs.Model, kw_only=True):
     """Used to represent the Guild Onboarding Object."""
 
-    guild_id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    guild_id: snowflakes.Snowflake
     """The ID of the Guild this Onboarding belongs to."""
 
-    default_channel_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(hash=False, repr=True)
+    default_channel_ids: typing.Sequence[snowflakes.Snowflake]
     """Channel IDs that members get opted into automatically."""
 
-    enabled: bool = attrs.field(hash=False, repr=True)
+    enabled: bool
     """Whether onboarding is enabled in the guild."""
 
-    mode: GuildOnboardingMode = attrs.field(hash=False, repr=True)
+    mode: GuildOnboardingMode
     """Current mode of onboarding."""
 
-    prompts: typing.Sequence[GuildOnboardingPrompt] = attrs.field(hash=False, repr=True)
+    prompts: typing.Sequence[GuildOnboardingPrompt]
     """Prompts shown during onboarding and in customize community."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildOnboardingPromptOption(snowflakes.Unique):
+class GuildOnboardingPromptOption(structs.Model, snowflakes.Unique, kw_only=True):
     """Used to represent a Guild Onboarding Prompt Option."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    __repr_fields__ = ("id", "channel_ids", "role_ids", "title", "description")
+
+    id: snowflakes.Snowflake
     """The ID of the option"""
 
-    channel_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(hash=False, repr=True)
+    channel_ids: typing.Sequence[snowflakes.Snowflake]
     """The IDs of the channels a user is opted into when selecting this option."""
 
-    role_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(hash=False, repr=True)
+    role_ids: typing.Sequence[snowflakes.Snowflake]
     """The IDs of the roles a user will get assigned when selecting this option."""
 
-    title: str = attrs.field(hash=False, repr=True)
+    title: str
     """The title of the option."""
 
-    description: str | None = attrs.field(hash=False, repr=True)
+    description: str | None = None
     """The description of the option."""
 
-    emoji: emojis_.Emoji = attrs.field(hash=False, repr=False)
+    emoji: emojis_.Emoji
     """Emoji of the option."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildOnboardingPrompt(snowflakes.Unique):
+class GuildOnboardingPrompt(structs.Model, snowflakes.Unique, kw_only=True):
     """Used to represent a Guild Onboarding Prompt."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     """The ID of the prompt."""
 
-    type: GuildOnboardingPromptType = attrs.field(hash=False, repr=True)
+    type: GuildOnboardingPromptType
     """The type of the prompt."""
 
-    options: typing.Sequence[GuildOnboardingPromptOption] = attrs.field(hash=False, repr=True)
+    options: typing.Sequence[GuildOnboardingPromptOption]
     """The options of the prompt."""
 
-    title: str = attrs.field(hash=False, repr=True)
+    title: str
     """The title of the prompt."""
 
-    single_select: bool = attrs.field(hash=False, repr=True)
+    single_select: bool
     """Indicates whether users are limited to selecting one option for the prompt."""
 
-    required: bool = attrs.field(hash=False, repr=True)
+    required: bool
     """Indicates whether the prompt is required before a user completes the onboarding flow."""
 
-    in_onboarding: bool = attrs.field(hash=False, repr=True)
+    in_onboarding: bool
     """Indicates whether the prompt is present in the onboarding flow.
 
     If [`False`][], the prompt will only appear in the Channels & Roles tab
     """
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildBan:
+class GuildBan(structs.Model, kw_only=True):
     """Used to represent guild bans."""
 
-    reason: str | None = attrs.field(repr=True)
+    reason: str | None
     """The reason for this ban, will be [`None`][] if no reason was given."""
 
-    user: users.User = attrs.field(repr=True)
+    user: users.UserImpl
     """The object of the user this ban targets."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class BulkBanResponse:
+class BulkBanResponse(structs.Model, kw_only=True):
     """The result of a bulk ban."""
 
-    banned_users: typing.Sequence[snowflakes.Snowflake] = attrs.field(repr=True)
+    banned_users: typing.Sequence[snowflakes.Snowflake]
     """IDs of the users which were successfully banned."""
 
-    failed_users: typing.Sequence[snowflakes.Snowflake] = attrs.field(repr=True)
+    failed_users: typing.Sequence[snowflakes.Snowflake]
     """IDs of the users which could not be banned.
 
     A user ends up here when they could not be banned or were already banned.
     """
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PartialGuild(snowflakes.Unique):
+class PartialGuild(snowflakes.Unique, structs.AppAware, kw_only=True):
     """Base object for any partial guild objects."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("id", "name")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    icon_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    icon_hash: str | None = msgspec.field(default=None, name="icon")
     """The hash for the guild icon, if there is one."""
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
+    name: str
     """The name of the guild."""
 
     @typing_extensions.override
@@ -2875,31 +2915,30 @@ class PartialGuild(snowflakes.Unique):
         return await self.app.rest.fetch_roles(self.id)
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GuildPreview(PartialGuild):
+class GuildPreview(PartialGuild, kw_only=True):
     """A preview of a guild with the [`hikari.guilds.GuildFeature.DISCOVERABLE`][] feature."""
 
-    features: typing.Sequence[str | GuildFeature] = attrs.field(eq=False, hash=False, repr=False)
+    __repr_fields__ = ("id", "name", "approximate_active_member_count", "approximate_member_count")
+
+    features: typing.Sequence[GuildFeature]
     """A list of the features in this guild."""
 
-    splash_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    splash_hash: str | None = msgspec.field(name="splash")
     """The hash of the splash for the guild, if there is one."""
 
-    discovery_splash_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    discovery_splash_hash: str | None = msgspec.field(name="discovery_splash")
     """The hash of the discovery splash for the guild, if there is one."""
 
-    emojis: typing.Mapping[snowflakes.Snowflake, emojis_.KnownCustomEmoji] = attrs.field(
-        eq=False, hash=False, repr=False
-    )
+    emojis: typing.Mapping[snowflakes.Snowflake, emojis_.KnownCustomEmoji]
     """The mapping of IDs to the emojis this guild provides."""
 
-    approximate_active_member_count: int = attrs.field(eq=False, hash=False, repr=True)
+    approximate_active_member_count: int = msgspec.field(name="approximate_presence_count")
     """The approximate amount of presences in this guild."""
 
-    approximate_member_count: int = attrs.field(eq=False, hash=False, repr=True)
+    approximate_member_count: int
     """The approximate amount of members in this guild."""
 
-    description: str | None = attrs.field(eq=False, hash=False, repr=False)
+    description: str | None
     """The guild's description, if set."""
 
     def make_discovery_splash_url(
@@ -2998,138 +3037,140 @@ class GuildPreview(PartialGuild):
         )
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class Guild(PartialGuild):
+class Guild(PartialGuild, kw_only=True):
     """A representation of a guild on Discord."""
 
-    features: typing.Sequence[str | GuildFeature] = attrs.field(eq=False, hash=False, repr=False)
+    __repr_fields__ = ("id", "name", "owner_id")
+
+    features: typing.Sequence[GuildFeature]
     """A list of the features in this guild."""
 
-    incidents: GuildIncidents = attrs.field(eq=False, hash=False, repr=False)
+    incidents: GuildIncidents = msgspec.field(default_factory=GuildIncidents, name="incidents_data")
     """The state of the active incidents in this guild."""
 
-    application_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    application_id: snowflakes.Snowflake | None
     """The ID of the application that created this guild.
 
     This will always be [`None`][] for guilds that weren't created by a bot.
     """
 
-    afk_channel_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    afk_channel_id: snowflakes.Snowflake | None
     """The ID for the channel that AFK voice users get sent to.
 
     If [`None`][], then no AFK channel is set up for this guild.
     """
 
-    afk_timeout: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    afk_timeout: datetime.timedelta
     """Timeout for activity before a member is classed as AFK.
 
     How long a voice user has to be AFK for before they are classed as being
     AFK and are moved to the AFK channel ([`hikari.guilds.Guild.afk_channel_id`][]).
     """
 
-    banner_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    banner_hash: str | None = msgspec.field(name="banner")
     """The hash for the guild's banner.
 
     This is only present if the guild has [`hikari.guilds.GuildFeature.BANNER`][] in
     [`hikari.guilds.Guild.features`][] for this guild. For all other purposes, it is [`None`][].
     """
 
-    default_message_notifications: GuildMessageNotificationsLevel | int = attrs.field(eq=False, hash=False, repr=False)
+    default_message_notifications: GuildMessageNotificationsLevel
     """The default setting for message notifications in this guild."""
 
-    description: str | None = attrs.field(eq=False, hash=False, repr=False)
+    description: str | None
     """The guild's description.
 
     This is only present if certain [`hikari.guilds.GuildFeature`][]'s are set in
     [`hikari.guilds.Guild.features`][] for this guild. Otherwise, this will always be [`None`][].
     """
 
-    discovery_splash_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    # Documented as always present, but missing on some old guilds.
+    discovery_splash_hash: str | None = msgspec.field(default=None, name="discovery_splash")
     """The hash of the discovery splash for the guild, if there is one."""
 
-    explicit_content_filter: GuildExplicitContentFilterLevel | int = attrs.field(eq=False, hash=False, repr=False)
+    explicit_content_filter: GuildExplicitContentFilterLevel
     """The setting for the explicit content filter in this guild."""
 
-    is_widget_enabled: bool | None = attrs.field(eq=False, hash=False, repr=False)
+    is_widget_enabled: bool | None = msgspec.field(default=None, name="widget_enabled")
     """Describes whether the guild widget is enabled or not.
 
     If this information is not present, this will be [`None`][].
     """
 
-    max_video_channel_users: int | None = attrs.field(eq=False, hash=False, repr=False)
+    max_video_channel_users: int | None = None
     """The maximum number of users allowed in a video channel together.
 
     This information may not be present, in which case, it will be [`None`][].
     """
 
-    mfa_level: GuildMFALevel | int = attrs.field(eq=False, hash=False, repr=False)
+    mfa_level: GuildMFALevel
     """The required MFA level for users wishing to participate in this guild."""
 
-    owner_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    owner_id: snowflakes.Snowflake
     """The ID of the owner of this guild."""
 
-    preferred_locale: str | locales.Locale = attrs.field(eq=False, hash=False, repr=False)
+    preferred_locale: locales.Locale
     """The preferred locale to use for this guild.
 
     This can only be change if [`hikari.guilds.GuildFeature.COMMUNITY`][] is in [`hikari.guilds.Guild.features`][]
     for this guild and will otherwise default to `en-US`.
     """
 
-    premium_subscription_count: int | None = attrs.field(eq=False, hash=False, repr=False)
+    premium_subscription_count: int | None = None
     """The number of nitro boosts that the server currently has.
 
     This information may not be present, in which case, it will be [`None`][].
     """
 
-    premium_tier: GuildPremiumTier | int = attrs.field(eq=False, hash=False, repr=False)
+    premium_tier: GuildPremiumTier
     """The premium tier for this guild."""
 
-    public_updates_channel_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    public_updates_channel_id: snowflakes.Snowflake | None
     """The channel ID of the channel where admins and moderators receive notices from Discord.
 
     This is only present if [`hikari.guilds.GuildFeature.COMMUNITY`][] is in [`hikari.guilds.Guild.features`][] for
     this guild. For all other purposes, it should be considered to be [`None`][].
     """
 
-    rules_channel_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    rules_channel_id: snowflakes.Snowflake | None
     """The ID of the channel where rules and guidelines will be displayed.
 
     If the [`hikari.guilds.GuildFeature.COMMUNITY`][] feature is not defined, then this is [`None`][].
     """
 
-    splash_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    splash_hash: str | None = msgspec.field(name="splash")
     """The hash of the splash for the guild, if there is one."""
 
-    system_channel_flags: GuildSystemChannelFlag = attrs.field(eq=False, hash=False, repr=False)
+    system_channel_flags: GuildSystemChannelFlag
     """Return flags for the guild system channel.
 
     These are used to describe which notifications are suppressed.
     """
 
-    system_channel_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    system_channel_id: snowflakes.Snowflake | None
     """The ID of the system channel or [`None`][] if it is not enabled.
 
     Welcome messages and Nitro boost messages may be sent to this channel.
     """
 
-    vanity_url_code: str | None = attrs.field(eq=False, hash=False, repr=False)
+    vanity_url_code: str | None
     """The vanity URL code for the guild's vanity URL.
 
     This is only present if [`hikari.guilds.GuildFeature.VANITY_URL`][] is in [`hikari.guilds.Guild.features`][] for
     this guild. If not, this will always be [`None`][].
     """
 
-    verification_level: GuildVerificationLevel | int = attrs.field(eq=False, hash=False, repr=False)
+    verification_level: GuildVerificationLevel
     """The verification level needed for a user to participate in this guild."""
 
-    widget_channel_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    widget_channel_id: snowflakes.Snowflake | None = None
     """The channel ID that the widget's generated invite will send the user to.
 
     If this information is unavailable or this is not enabled for the guild then
     this will be [`None`][].
     """
 
-    nsfw_level: GuildNSFWLevel = attrs.field(eq=False, hash=False, repr=False)
+    nsfw_level: GuildNSFWLevel
     """The NSFW level of the guild."""
 
     @property
@@ -3725,50 +3766,44 @@ class Guild(PartialGuild):
         return updates_channel
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class RESTGuild(Guild):
+class RESTGuild(Guild, kw_only=True):
     """Guild specialization that is sent via the REST API only."""
 
-    emojis: typing.Mapping[snowflakes.Snowflake, emojis_.KnownCustomEmoji] = attrs.field(
-        eq=False, hash=False, repr=False
-    )
+    emojis: typing.Mapping[snowflakes.Snowflake, emojis_.KnownCustomEmoji]
     """A mapping of emoji IDs to the objects of the emojis this guild provides."""
 
-    stickers: typing.Mapping[snowflakes.Snowflake, stickers.GuildSticker] = attrs.field(
-        eq=False, hash=False, repr=False
-    )
+    stickers: typing.Mapping[snowflakes.Snowflake, stickers.GuildSticker]
     """A mapping of sticker IDs to the objects of the stickers this guild provides."""
 
-    roles: typing.Mapping[snowflakes.Snowflake, Role] = attrs.field(eq=False, hash=False, repr=False)
+    roles: typing.Mapping[snowflakes.Snowflake, Role]
     """The roles in this guild, represented as a mapping of role ID to role object."""
 
-    approximate_active_member_count: int | None = attrs.field(eq=False, hash=False, repr=False)
+    approximate_active_member_count: int | None = msgspec.field(default=None, name="approximate_presence_count")
     """The approximate number of members in the guild that are not offline.
 
     This will be [`None`][] when creating a guild.
     """
 
-    approximate_member_count: int | None = attrs.field(eq=False, hash=False, repr=False)
+    approximate_member_count: int | None = None
     """The approximate number of members in the guild.
 
     This will be [`None`][] when creating a guild.
     """
 
-    max_presences: int | None = attrs.field(eq=False, hash=False, repr=False)
+    max_presences: int | None
     """The maximum number of presences for the guild.
 
     If [`None`][], then there is no limit.
     """
 
-    max_members: int = attrs.field(eq=False, hash=False, repr=False)
+    max_members: int
     """The maximum number of members allowed in this guild."""
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GatewayGuild(Guild):
+class GatewayGuild(Guild, kw_only=True):
     """Guild specialization that is sent via the gateway only."""
 
-    is_large: bool | None = attrs.field(eq=False, hash=False, repr=False)
+    is_large: bool | None = msgspec.field(default=None, name="large")
     """Whether the guild is considered to be large or not.
 
     This information is only available if the guild was sent via a `GUILD_CREATE`
@@ -3779,7 +3814,7 @@ class GatewayGuild(Guild):
     sent about members who are offline or invisible.
     """
 
-    joined_at: datetime.datetime | None = attrs.field(eq=False, hash=False, repr=False)
+    joined_at: datetime.datetime | None = None
     """The date and time that the bot user joined this guild.
 
     This information is only available if the guild was sent via a `GUILD_CREATE`
@@ -3787,7 +3822,7 @@ class GatewayGuild(Guild):
     [`None`][].
     """
 
-    member_count: int | None = attrs.field(eq=False, hash=False, repr=False)
+    member_count: int | None = None
     """The number of members in this guild.
 
     This information is only available if the guild was sent via a `GUILD_CREATE`

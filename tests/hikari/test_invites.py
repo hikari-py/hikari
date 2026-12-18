@@ -67,7 +67,7 @@ class TestInviteGuild:
         )
 
     def test_make_splash_url_when_hash(self, model: invites.InviteGuild):
-        model.splash_hash = "18dnf8dfbakfdh"
+        model = model.replace(splash_hash="18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_GUILD_SPLASH", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -79,7 +79,7 @@ class TestInviteGuild:
         )
 
     def test_make_splash_url_when_no_hash(self, model: invites.InviteGuild):
-        model.splash_hash = None
+        model = model.replace(splash_hash=None)
         assert model.make_splash_url(file_format="png", size=1024) is None
 
     def test_make_banner_url_format_set_to_deprecated_ext_argument_if_provided(self, model):
@@ -103,7 +103,7 @@ class TestInviteGuild:
         )
 
     def test_make_banner_url_when_format_is_None_and_banner_hash_is_for_gif(self, model: invites.InviteGuild):
-        model.banner_hash = "a_18dnf8dfbakfdh"
+        model = model.replace(banner_hash="a_18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_GUILD_BANNER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -115,7 +115,7 @@ class TestInviteGuild:
         )
 
     def test_make_banner_url_when_format_is_None_and_banner_hash_is_not_for_gif(self, model: invites.InviteGuild):
-        model.banner_hash = "18dnf8dfbakfdh"
+        model = model.replace(banner_hash="18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_GUILD_BANNER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -127,7 +127,7 @@ class TestInviteGuild:
         )
 
     def test_make_banner_url_when_no_hash(self, model: invites.InviteGuild):
-        model.banner_hash = None
+        model = model.replace(banner_hash=None)
         assert model.make_banner_url(file_format="png", size=2048) is None
 
 
@@ -164,7 +164,7 @@ class TestInviteRole:
         )
 
     def test_make_icon_url_when_no_hash(self, model):
-        model.icon_hash = None
+        model = model.replace(icon_hash=None)
         assert model.make_icon_url() is None
 
 

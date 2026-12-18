@@ -28,8 +28,6 @@ import datetime
 import logging
 import typing
 
-import attrs
-
 from hikari import applications as application_models
 from hikari import audit_logs as audit_log_models
 from hikari import auto_mod as auto_mod_models
@@ -65,7 +63,6 @@ from hikari.interactions import base_interactions
 from hikari.interactions import command_interactions
 from hikari.interactions import component_interactions
 from hikari.interactions import modal_interactions
-from hikari.internal import attrs_extensions
 from hikari.internal import data_binding
 from hikari.internal import structs
 from hikari.internal import time
@@ -143,149 +140,66 @@ def _reshape_embed_payload(payload: data_binding.JSONObject) -> data_binding.JSO
     return payload
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
-class _IntegrationFields:
-    id: snowflakes.Snowflake = attrs.field()
-    name: str = attrs.field()
-    type: guild_models.IntegrationType | str = attrs.field()
-    account: guild_models.IntegrationAccount = attrs.field()
+def _by_id(payloads: data_binding.JSONArray) -> dict[str, typing.Any]:
+    return {payload["id"]: payload for payload in payloads}
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
-class _GuildFields:
-    id: snowflakes.Snowflake = attrs.field()
-    name: str = attrs.field()
-    icon_hash: str = attrs.field()
-    features: list[guild_models.GuildFeature | str] = attrs.field()
-    splash_hash: str | None = attrs.field()
-    discovery_splash_hash: str | None = attrs.field()
-    owner_id: snowflakes.Snowflake = attrs.field()
-    afk_channel_id: snowflakes.Snowflake | None = attrs.field()
-    afk_timeout: datetime.timedelta = attrs.field()
-    verification_level: guild_models.GuildVerificationLevel | int = attrs.field()
-    default_message_notifications: guild_models.GuildMessageNotificationsLevel | int = attrs.field()
-    explicit_content_filter: guild_models.GuildVerificationLevel | int = attrs.field()
-    mfa_level: guild_models.GuildMFALevel | int = attrs.field()
-    application_id: snowflakes.Snowflake | None = attrs.field()
-    widget_channel_id: snowflakes.Snowflake | None = attrs.field()
-    system_channel_id: snowflakes.Snowflake | None = attrs.field()
-    is_widget_enabled: bool | None = attrs.field()
-    system_channel_flags: guild_models.GuildSystemChannelFlag = attrs.field()
-    rules_channel_id: snowflakes.Snowflake | None = attrs.field()
-    max_video_channel_users: int | None = attrs.field()
-    vanity_url_code: str | None = attrs.field()
-    description: str | None = attrs.field()
-    banner_hash: str | None = attrs.field()
-    premium_tier: guild_models.GuildPremiumTier | int = attrs.field()
-    premium_subscription_count: int | None = attrs.field()
-    preferred_locale: str | locales.Locale = attrs.field()
-    public_updates_channel_id: snowflakes.Snowflake | None = attrs.field()
-    nsfw_level: guild_models.GuildNSFWLevel = attrs.field()
+def _role_payload(payload: data_binding.JSONObject) -> data_binding.JSONObject:
+    reshaped = {**payload, "colors": payload.get("colors") or {"primary_color": payload["color"]}}
+    if tags := payload.get("tags"):
+        reshaped.update(tags)
+        # These tags are null when set, so only their presence matters.
+        for key in ("premium_subscriber", "available_for_purchase", "guild_connections"):
+            if key in tags:
+                reshaped[key] = True
 
-    @classmethod
-    def from_payload(cls, payload: data_binding.JSONObject) -> _GuildFields:
-        afk_channel_id = payload["afk_channel_id"]
-        default_message_notifications = guild_models.GuildMessageNotificationsLevel(
-            payload["default_message_notifications"]
-        )
-        application_id = payload["application_id"]
-        widget_channel_id = payload.get("widget_channel_id")
-        system_channel_id = payload["system_channel_id"]
-        rules_channel_id = payload["rules_channel_id"]
-        max_video_channel_users = (
-            int(payload["max_video_channel_users"]) if "max_video_channel_users" in payload else None
-        )
-        public_updates_channel_id = payload["public_updates_channel_id"]
-        public_updates_channel_id = (
-            snowflakes.Snowflake(public_updates_channel_id) if public_updates_channel_id is not None else None
-        )
-        return _GuildFields(
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload["name"],
-            icon_hash=payload["icon"],
-            features=[guild_models.GuildFeature(feature) for feature in payload["features"]],
-            splash_hash=payload["splash"],
-            # This is documented as always being present, but we have found old guilds where this is
-            # not present. Quicker to just assume the documentation is wrong at this point than try
-            # to contest whether this is right or not with Discord.
-            discovery_splash_hash=payload.get("discovery_splash"),
-            owner_id=snowflakes.Snowflake(payload["owner_id"]),
-            afk_channel_id=snowflakes.Snowflake(afk_channel_id) if afk_channel_id is not None else None,
-            afk_timeout=datetime.timedelta(seconds=payload["afk_timeout"]),
-            verification_level=guild_models.GuildVerificationLevel(payload["verification_level"]),
-            default_message_notifications=default_message_notifications,
-            explicit_content_filter=guild_models.GuildExplicitContentFilterLevel(payload["explicit_content_filter"]),
-            mfa_level=guild_models.GuildMFALevel(payload["mfa_level"]),
-            application_id=snowflakes.Snowflake(application_id) if application_id is not None else None,
-            widget_channel_id=snowflakes.Snowflake(widget_channel_id) if widget_channel_id is not None else None,
-            system_channel_id=snowflakes.Snowflake(system_channel_id) if system_channel_id is not None else None,
-            is_widget_enabled=payload.get("widget_enabled"),
-            system_channel_flags=guild_models.GuildSystemChannelFlag(payload["system_channel_flags"]),
-            rules_channel_id=snowflakes.Snowflake(rules_channel_id) if rules_channel_id is not None else None,
-            max_video_channel_users=max_video_channel_users,
-            vanity_url_code=payload["vanity_url_code"],
-            description=payload["description"],
-            banner_hash=payload["banner"],
-            premium_tier=guild_models.GuildPremiumTier(payload["premium_tier"]),
-            premium_subscription_count=payload.get("premium_subscription_count"),
-            preferred_locale=locales.Locale(payload["preferred_locale"]),
-            public_updates_channel_id=public_updates_channel_id,
-            nsfw_level=guild_models.GuildNSFWLevel(payload["nsfw_level"]),
-        )
+    return reshaped
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
-class _InviteFields:
-    code: str = attrs.field()
-    type: invite_models.InviteType | int = attrs.field()
-    guild: invite_models.InviteGuild | None = attrs.field()
-    guild_id: snowflakes.Snowflake | None = attrs.field()
-    channel: channel_models.PartialChannel | None = attrs.field()
-    channel_id: snowflakes.Snowflake | None = attrs.field()
-    inviter: user_models.User | None = attrs.field()
-    target_user: user_models.User | None = attrs.field()
-    target_application: application_models.InviteApplication | None = attrs.field()
-    target_type: invite_models.TargetType | int | None = attrs.field()
-    guild_scheduled_event: scheduled_events_models.ScheduledEvent | None = attrs.field()
-    flags: invite_models.InviteFlags = attrs.field()
-    roles: list[invite_models.InviteRole] = attrs.field()
-    role_ids: list[snowflakes.Snowflake] = attrs.field()
-    approximate_active_member_count: int | None = attrs.field()
-    approximate_member_count: int | None = attrs.field()
+def _guild_payload(payload: data_binding.JSONObject) -> data_binding.JSONObject:
+    return {**payload, "incidents_data": payload.get("incidents_data") or {}}
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
-    id: snowflakes.Snowflake = attrs.field()
-    _payload: data_binding.JSONObject = attrs.field(alias="payload")
-    _entity_factory: EntityFactoryImpl = attrs.field(alias="entity_factory")
-    _user_id: snowflakes.Snowflake = attrs.field(alias="user_id")
-    # These will get deserialized as needed
-    _channels: UndefinedSnowflakeMapping[channel_models.PermissibleGuildChannel] = attrs.field(
-        init=False, default=undefined.UNDEFINED
+    __slots__: typing.Sequence[str] = (
+        "_channels",
+        "_emojis",
+        "_entity_factory",
+        "_guild",
+        "_members",
+        "_payload",
+        "_presences",
+        "_roles",
+        "_stickers",
+        "_threads",
+        "_user_id",
+        "_voice_states",
+        "id",
     )
-    _guild: undefined.UndefinedOr[guild_models.GatewayGuild] = attrs.field(init=False, default=undefined.UNDEFINED)
-    _emojis: UndefinedSnowflakeMapping[emoji_models.KnownCustomEmoji] = attrs.field(
-        init=False, default=undefined.UNDEFINED
-    )
-    _stickers: UndefinedSnowflakeMapping[sticker_models.GuildSticker] = attrs.field(
-        init=False, default=undefined.UNDEFINED
-    )
-    _members: UndefinedSnowflakeMapping[guild_models.Member] = attrs.field(init=False, default=undefined.UNDEFINED)
-    _presences: UndefinedSnowflakeMapping[presence_models.MemberPresence] = attrs.field(
-        init=False, default=undefined.UNDEFINED
-    )
-    _roles: UndefinedSnowflakeMapping[guild_models.Role] = attrs.field(init=False, default=undefined.UNDEFINED)
-    _threads: UndefinedSnowflakeMapping[channel_models.GuildThreadChannel] = attrs.field(
-        init=False, default=undefined.UNDEFINED
-    )
-    _voice_states: UndefinedSnowflakeMapping[voice_models.VoiceState] = attrs.field(
-        init=False, default=undefined.UNDEFINED
-    )
+
+    id: snowflakes.Snowflake
+
+    def __init__(
+        self,
+        guild_id: snowflakes.Snowflake,
+        payload: data_binding.JSONObject,
+        factory: EntityFactoryImpl,
+        user_id: snowflakes.Snowflake,
+    ) -> None:
+        self.id = guild_id
+        self._payload = payload
+        self._entity_factory = factory
+        self._user_id = user_id
+        # These get deserialized as needed
+        self._channels: UndefinedSnowflakeMapping[channel_models.PermissibleGuildChannel] = undefined.UNDEFINED
+        self._guild: undefined.UndefinedOr[guild_models.GatewayGuild] = undefined.UNDEFINED
+        self._emojis: UndefinedSnowflakeMapping[emoji_models.KnownCustomEmoji] = undefined.UNDEFINED
+        self._stickers: UndefinedSnowflakeMapping[sticker_models.GuildSticker] = undefined.UNDEFINED
+        self._members: UndefinedSnowflakeMapping[guild_models.Member] = undefined.UNDEFINED
+        self._presences: UndefinedSnowflakeMapping[presence_models.MemberPresence] = undefined.UNDEFINED
+        self._roles: UndefinedSnowflakeMapping[guild_models.Role] = undefined.UNDEFINED
+        self._threads: UndefinedSnowflakeMapping[channel_models.GuildThreadChannel] = undefined.UNDEFINED
+        self._voice_states: UndefinedSnowflakeMapping[voice_models.VoiceState] = undefined.UNDEFINED
 
     @typing_extensions.override
     def channels(self) -> typing.Mapping[snowflakes.Snowflake, channel_models.PermissibleGuildChannel]:
@@ -331,44 +245,8 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
     @typing_extensions.override
     def guild(self) -> guild_models.GatewayGuild:
         if self._guild is undefined.UNDEFINED:
-            payload = self._payload
-            guild_fields = _GuildFields.from_payload(payload)
-            self._guild = guild_models.GatewayGuild(
-                app=self._entity_factory.app,
-                id=guild_fields.id,
-                name=guild_fields.name,
-                icon_hash=guild_fields.icon_hash,
-                features=guild_fields.features,
-                incidents=self._entity_factory.deserialize_guild_incidents(payload.get("incidents_data")),
-                splash_hash=guild_fields.splash_hash,
-                discovery_splash_hash=guild_fields.discovery_splash_hash,
-                owner_id=guild_fields.owner_id,
-                afk_channel_id=guild_fields.afk_channel_id,
-                afk_timeout=guild_fields.afk_timeout,
-                verification_level=guild_fields.verification_level,
-                default_message_notifications=guild_fields.default_message_notifications,
-                explicit_content_filter=guild_fields.explicit_content_filter,
-                mfa_level=guild_fields.mfa_level,
-                application_id=guild_fields.application_id,
-                widget_channel_id=guild_fields.widget_channel_id,
-                system_channel_id=guild_fields.system_channel_id,
-                is_widget_enabled=guild_fields.is_widget_enabled,
-                system_channel_flags=guild_fields.system_channel_flags,
-                rules_channel_id=guild_fields.rules_channel_id,
-                max_video_channel_users=guild_fields.max_video_channel_users,
-                vanity_url_code=guild_fields.vanity_url_code,
-                description=guild_fields.description,
-                banner_hash=guild_fields.banner_hash,
-                premium_tier=guild_fields.premium_tier,
-                premium_subscription_count=guild_fields.premium_subscription_count,
-                preferred_locale=guild_fields.preferred_locale,
-                public_updates_channel_id=guild_fields.public_updates_channel_id,
-                nsfw_level=guild_fields.nsfw_level,
-                is_large=payload.get("large"),
-                joined_at=(
-                    time.iso8601_datetime_string_to_datetime(payload["joined_at"]) if "joined_at" in payload else None
-                ),
-                member_count=int(payload["member_count"]) if "member_count" in payload else None,
+            self._guild = structs.convert(
+                _guild_payload(self._payload), guild_models.GatewayGuild, self._entity_factory.app
             )
 
         return self._guild
@@ -682,17 +560,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_own_guild(self, payload: data_binding.JSONObject) -> application_models.OwnGuild:
-        return application_models.OwnGuild(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload["name"],
-            icon_hash=payload["icon"],
-            features=[guild_models.GuildFeature(feature) for feature in payload["features"]],
-            is_owner=bool(payload["owner"]),
-            my_permissions=permission_models.Permissions(int(payload["permissions"])),
-            approximate_member_count=int(payload["approximate_member_count"]),
-            approximate_active_member_count=int(payload["approximate_presence_count"]),
-        )
+        return structs.convert(payload, application_models.OwnGuild, self._app)
 
     @typing_extensions.override
     def deserialize_own_application_role_connection(
@@ -1543,34 +1411,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_guild_widget(self, payload: data_binding.JSONObject) -> guild_models.GuildWidget:
-        channel_id: snowflakes.Snowflake | None = None
-        if (raw_channel_id := payload["channel_id"]) is not None:
-            channel_id = snowflakes.Snowflake(raw_channel_id)
-
-        return guild_models.GuildWidget(app=self._app, channel_id=channel_id, is_enabled=payload["enabled"])
+        return structs.convert(payload, guild_models.GuildWidget, self._app)
 
     @typing_extensions.override
     def deserialize_welcome_screen(self, payload: data_binding.JSONObject) -> guild_models.WelcomeScreen:
-        channels: list[guild_models.WelcomeChannel] = []
-
-        for channel_payload in payload["welcome_channels"]:
-            raw_emoji_id = channel_payload["emoji_id"]
-            emoji_id = snowflakes.Snowflake(raw_emoji_id) if raw_emoji_id else None
-
-            emoji_name: emoji_models.UnicodeEmoji | str | None
-            if (emoji_name := channel_payload["emoji_name"]) and not emoji_id:
-                emoji_name = emoji_models.UnicodeEmoji(emoji_name)
-
-            channels.append(
-                guild_models.WelcomeChannel(
-                    channel_id=snowflakes.Snowflake(channel_payload["channel_id"]),
-                    description=channel_payload["description"],
-                    emoji_id=emoji_id,
-                    emoji_name=emoji_name,
-                )
-            )
-
-        return guild_models.WelcomeScreen(description=payload["description"], channels=channels)
+        return structs.convert(payload, guild_models.WelcomeScreen, self._app)
 
     @typing_extensions.override
     def serialize_welcome_channel(self, welcome_channel: guild_models.WelcomeChannel) -> data_binding.JSONObject:
@@ -1590,49 +1435,24 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def _deserialize_guild_onboarding_prompt(
         self, payload: data_binding.JSONObject
     ) -> guild_models.GuildOnboardingPrompt:
-        options: list[guild_models.GuildOnboardingPromptOption] = []
-        for option_payload in payload["options"]:
-            emoji = self.deserialize_emoji(option_payload["emoji"])
-            channel_ids: list[snowflakes.Snowflake] = [
-                snowflakes.Snowflake(channel_id) for channel_id in option_payload["channel_ids"]
-            ]
-            role_ids: list[snowflakes.Snowflake] = [
-                snowflakes.Snowflake(role_id) for role_id in option_payload["role_ids"]
-            ]
-            options.append(
-                guild_models.GuildOnboardingPromptOption(
-                    id=snowflakes.Snowflake(option_payload["id"]),
-                    channel_ids=channel_ids,
-                    role_ids=role_ids,
-                    title=option_payload["title"],
-                    description=option_payload.get("description"),
-                    emoji=emoji,
-                )
+        # Option emojis are untagged unicode/custom emojis, which msgspec can't decode, so options are built here.
+        options = [
+            guild_models.GuildOnboardingPromptOption(
+                id=snowflakes.Snowflake(option_payload["id"]),
+                channel_ids=[snowflakes.Snowflake(channel_id) for channel_id in option_payload["channel_ids"]],
+                role_ids=[snowflakes.Snowflake(role_id) for role_id in option_payload["role_ids"]],
+                title=option_payload["title"],
+                description=option_payload.get("description"),
+                emoji=self.deserialize_emoji(option_payload["emoji"]),
             )
-
-        return guild_models.GuildOnboardingPrompt(
-            id=snowflakes.Snowflake(payload["id"]),
-            type=guild_models.GuildOnboardingPromptType(payload["type"]),
-            in_onboarding=payload["in_onboarding"],
-            required=payload["required"],
-            single_select=payload["single_select"],
-            title=payload["title"],
-            options=options,
-        )
+            for option_payload in payload["options"]
+        ]
+        return structs.convert({**payload, "options": options}, guild_models.GuildOnboardingPrompt, self._app)
 
     @typing_extensions.override
     def deserialize_guild_onboarding(self, payload: data_binding.JSONObject) -> guild_models.GuildOnboarding:
-        default_channel_ids = [
-            snowflakes.Snowflake(default_channel_id) for default_channel_id in payload["default_channel_ids"]
-        ]
-        prompts = [self._deserialize_guild_onboarding_prompt(prompt_payload) for prompt_payload in payload["prompts"]]
-        return guild_models.GuildOnboarding(
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            enabled=payload["enabled"],
-            mode=guild_models.GuildOnboardingMode(payload["mode"]),
-            default_channel_ids=default_channel_ids,
-            prompts=prompts,
-        )
+        prompts = [self._deserialize_guild_onboarding_prompt(prompt) for prompt in payload["prompts"]]
+        return structs.convert({**payload, "prompts": prompts}, guild_models.GuildOnboarding, self._app)
 
     @typing_extensions.override
     def deserialize_member(
@@ -1653,78 +1473,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def deserialize_role(
         self, payload: data_binding.JSONObject, *, guild_id: snowflakes.Snowflake
     ) -> guild_models.Role:
-        bot_id: snowflakes.Snowflake | None = None
-        integration_id: snowflakes.Snowflake | None = None
-        subscription_listing_id: snowflakes.Snowflake | None = None
-        is_premium_subscriber_role: bool = False
-        is_available_for_purchase: bool = False
-        is_guild_linked_role: bool = False
-        if "tags" in payload:
-            tags_payload = payload["tags"]
-            if "bot_id" in tags_payload:
-                bot_id = snowflakes.Snowflake(tags_payload["bot_id"])
-            if "integration_id" in tags_payload:
-                integration_id = snowflakes.Snowflake(tags_payload["integration_id"])
-            if "premium_subscriber" in tags_payload:
-                is_premium_subscriber_role = True
-            if "subscription_listing_id" in tags_payload:
-                subscription_listing_id = snowflakes.Snowflake(tags_payload["subscription_listing_id"])
-            if "available_for_purchase" in tags_payload:
-                is_available_for_purchase = True
-            if "guild_connections" in tags_payload:
-                is_guild_linked_role = True
-
-        emoji: emoji_models.UnicodeEmoji | None = None
-        if (raw_emoji := payload.get("unicode_emoji")) is not None:
-            emoji = emoji_models.UnicodeEmoji(raw_emoji)
-
-        if colors_payload := payload.get("colors"):
-            role_colors = _deserialize_color_gradient(colors_payload)
-        else:
-            role_colors = color_models.ColorGradient.of(payload["color"])
-
-        return guild_models.Role(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            guild_id=guild_id,
-            name=payload["name"],
-            color=color_models.Color(payload["color"]),
-            colors=role_colors,
-            is_hoisted=payload["hoist"],
-            icon_hash=payload.get("icon"),
-            unicode_emoji=emoji,
-            position=int(payload["position"]),
-            permissions=permission_models.Permissions(int(payload["permissions"])),
-            is_managed=payload["managed"],
-            is_mentionable=payload["mentionable"],
-            bot_id=bot_id,
-            integration_id=integration_id,
-            is_premium_subscriber_role=is_premium_subscriber_role,
-            subscription_listing_id=subscription_listing_id,
-            is_available_for_purchase=is_available_for_purchase,
-            is_guild_linked_role=is_guild_linked_role,
-        )
-
-    @staticmethod
-    def _set_partial_integration_attributes(payload: data_binding.JSONObject) -> _IntegrationFields:
-        account_payload = payload["account"]
-        account = guild_models.IntegrationAccount(id=account_payload["id"], name=account_payload["name"])
-        return _IntegrationFields(
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload["name"],
-            type=guild_models.IntegrationType(payload["type"]),
-            account=account,
-        )
+        return structs.convert(_role_payload(payload), guild_models.Role, self._app, guild_id=guild_id)
 
     @typing_extensions.override
     def deserialize_partial_integration(self, payload: data_binding.JSONObject) -> guild_models.PartialIntegration:
-        integration_fields = self._set_partial_integration_attributes(payload)
-        return guild_models.PartialIntegration(
-            id=integration_fields.id,
-            name=integration_fields.name,
-            type=integration_fields.type,
-            account=integration_fields.account,
-        )
+        return structs.convert(payload, guild_models.PartialIntegration, self._app)
 
     @typing_extensions.override
     def deserialize_integration(
@@ -1733,35 +1486,16 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> guild_models.Integration:
-        integration_fields = self._set_partial_integration_attributes(payload)
+        payload = dict(payload)
+        if guild_id is not undefined.UNDEFINED:
+            payload["guild_id"] = guild_id
 
-        role_id: snowflakes.Snowflake | None = None
-        if (raw_role_id := payload.get("role_id")) is not None:
-            role_id = snowflakes.Snowflake(raw_role_id)
-
-        last_synced_at: datetime.datetime | None = None
-        if (raw_last_synced_at := payload.get("synced_at")) is not None:
-            last_synced_at = time.iso8601_datetime_string_to_datetime(raw_last_synced_at)
-
-        expire_grace_period: datetime.timedelta | None = None
-        if (raw_expire_grace_period := payload.get("expire_grace_period")) is not None:
-            expire_grace_period = datetime.timedelta(days=raw_expire_grace_period)
-
-        expire_behavior: guild_models.IntegrationExpireBehaviour | int | None = None
-        if (raw_expire_behavior := payload.get("expire_behavior")) is not None:
-            expire_behavior = guild_models.IntegrationExpireBehaviour(raw_expire_behavior)
-
-        user: user_models.User | None = None
-        if (raw_user := payload.get("user")) is not None:
-            user = self.deserialize_user(raw_user)
-
-        application: guild_models.IntegrationApplication | None = None
         if (raw_application := payload.get("application")) is not None:
             bot: user_models.User | None = None
             if (raw_application_bot := raw_application.get("bot")) is not None:
                 bot = self.deserialize_user(raw_application_bot)
 
-            application = guild_models.IntegrationApplication(
+            payload["application"] = guild_models.IntegrationApplication(
                 id=snowflakes.Snowflake(raw_application["id"]),
                 name=raw_application["name"],
                 icon_hash=raw_application["icon"],
@@ -1769,163 +1503,44 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
                 bot=bot,
             )
 
-        return guild_models.Integration(
-            id=integration_fields.id,
-            guild_id=guild_id if guild_id is not undefined.UNDEFINED else snowflakes.Snowflake(payload["guild_id"]),
-            name=integration_fields.name,
-            type=integration_fields.type,
-            account=integration_fields.account,
-            is_enabled=payload["enabled"],
-            is_syncing=payload.get("syncing"),
-            is_revoked=payload.get("revoked"),
-            role_id=role_id,
-            is_emojis_enabled=payload.get("enable_emoticons"),
-            expire_behavior=expire_behavior,
-            expire_grace_period=expire_grace_period,
-            user=user,
-            last_synced_at=last_synced_at,
-            subscriber_count=payload.get("subscriber_count"),
-            application=application,
-        )
+        return structs.convert(payload, guild_models.Integration, self._app)
 
     @typing_extensions.override
     def deserialize_guild_member_ban(self, payload: data_binding.JSONObject) -> guild_models.GuildBan:
-        return guild_models.GuildBan(reason=payload["reason"], user=self.deserialize_user(payload["user"]))
+        return structs.convert(payload, guild_models.GuildBan, self._app)
 
     @typing_extensions.override
     def deserialize_bulk_ban_response(self, payload: data_binding.JSONObject) -> guild_models.BulkBanResponse:
-        return guild_models.BulkBanResponse(
-            banned_users=[snowflakes.Snowflake(user_id) for user_id in payload["banned_users"]],
-            failed_users=[snowflakes.Snowflake(user_id) for user_id in payload["failed_users"]],
-        )
+        return structs.convert(payload, guild_models.BulkBanResponse, self._app)
 
     @typing_extensions.override
     def deserialize_guild_preview(self, payload: data_binding.JSONObject) -> guild_models.GuildPreview:
-        guild_id = snowflakes.Snowflake(payload["id"])
-        emojis = {
-            snowflakes.Snowflake(emoji["id"]): self.deserialize_known_custom_emoji(emoji, guild_id=guild_id)
-            for emoji in payload["emojis"]
-        }
-        return guild_models.GuildPreview(
-            app=self._app,
-            id=guild_id,
-            name=payload["name"],
-            icon_hash=payload["icon"],
-            features=[guild_models.GuildFeature(feature) for feature in payload["features"]],
-            splash_hash=payload["splash"],
-            discovery_splash_hash=payload["discovery_splash"],
-            emojis=emojis,
-            approximate_active_member_count=int(payload["approximate_presence_count"]),
-            approximate_member_count=int(payload["approximate_member_count"]),
-            description=payload["description"],
+        return structs.convert(
+            {**payload, "emojis": _by_id(payload["emojis"])},
+            guild_models.GuildPreview,
+            self._app,
+            guild_id=snowflakes.Snowflake(payload["id"]),
         )
 
     @typing_extensions.override
     def deserialize_guild_incidents(self, payload: data_binding.JSONObject | None) -> guild_models.GuildIncidents:
-        if not payload:
-            return guild_models.GuildIncidents(
-                invites_disabled_until=None, dms_disabled_until=None, dm_spam_detected_at=None, raid_detected_at=None
-            )
-
-        return guild_models.GuildIncidents(
-            invites_disabled_until=(
-                time.iso8601_datetime_string_to_datetime(payload["invites_disabled_until"])
-                if payload.get("invites_disabled_until")
-                else None
-            ),
-            dms_disabled_until=(
-                time.iso8601_datetime_string_to_datetime(payload["dms_disabled_until"])
-                if payload.get("dms_disabled_until")
-                else None
-            ),
-            dm_spam_detected_at=(
-                time.iso8601_datetime_string_to_datetime(payload["dm_spam_detected_at"])
-                if payload.get("dm_spam_detected_at")
-                else None
-            ),
-            raid_detected_at=(
-                time.iso8601_datetime_string_to_datetime(payload["raid_detected_at"])
-                if payload.get("raid_detected_at")
-                else None
-            ),
-        )
+        return structs.convert(payload or {}, guild_models.GuildIncidents, self._app)
 
     @typing_extensions.override
     def deserialize_rest_guild(self, payload: data_binding.JSONObject) -> guild_models.RESTGuild:
-        guild_fields = _GuildFields.from_payload(payload)
-
-        approximate_member_count: int | None = None
-        if "approximate_member_count" in payload:
-            approximate_member_count = int(payload["approximate_member_count"])
-
-        approximate_active_member_count: int | None = None
-        if "approximate_presence_count" in payload:
-            approximate_active_member_count = int(payload["approximate_presence_count"])
-
-        max_members = int(payload["max_members"])
-
-        raw_max_presences = payload["max_presences"]
-        max_presences = int(raw_max_presences) if raw_max_presences is not None else None
-
-        roles = {
-            snowflakes.Snowflake(role["id"]): self.deserialize_role(role, guild_id=guild_fields.id)
-            for role in payload["roles"]
+        payload = {
+            **_guild_payload(payload),
+            "roles": {role["id"]: _role_payload(role) for role in payload["roles"]},
+            "emojis": _by_id(payload["emojis"]),
+            "stickers": _by_id(payload["stickers"]),
         }
-        emojis = {
-            snowflakes.Snowflake(emoji["id"]): self.deserialize_known_custom_emoji(emoji, guild_id=guild_fields.id)
-            for emoji in payload["emojis"]
-        }
-        stickers = {
-            snowflakes.Snowflake(sticker["id"]): self.deserialize_guild_sticker(sticker)
-            for sticker in payload["stickers"]
-        }
-        incidents = self.deserialize_guild_incidents(payload.get("incidents_data"))
-        return guild_models.RESTGuild(
-            app=self._app,
-            id=guild_fields.id,
-            name=guild_fields.name,
-            icon_hash=guild_fields.icon_hash,
-            features=guild_fields.features,
-            incidents=incidents,
-            splash_hash=guild_fields.splash_hash,
-            discovery_splash_hash=guild_fields.discovery_splash_hash,
-            owner_id=guild_fields.owner_id,
-            afk_channel_id=guild_fields.afk_channel_id,
-            afk_timeout=guild_fields.afk_timeout,
-            verification_level=guild_fields.verification_level,
-            default_message_notifications=guild_fields.default_message_notifications,
-            explicit_content_filter=guild_fields.explicit_content_filter,
-            mfa_level=guild_fields.mfa_level,
-            application_id=guild_fields.application_id,
-            widget_channel_id=guild_fields.widget_channel_id,
-            system_channel_id=guild_fields.system_channel_id,
-            is_widget_enabled=guild_fields.is_widget_enabled,
-            system_channel_flags=guild_fields.system_channel_flags,
-            rules_channel_id=guild_fields.rules_channel_id,
-            max_presences=max_presences,
-            max_members=max_members,
-            max_video_channel_users=guild_fields.max_video_channel_users,
-            vanity_url_code=guild_fields.vanity_url_code,
-            description=guild_fields.description,
-            banner_hash=guild_fields.banner_hash,
-            premium_tier=guild_fields.premium_tier,
-            nsfw_level=guild_fields.nsfw_level,
-            premium_subscription_count=guild_fields.premium_subscription_count,
-            preferred_locale=guild_fields.preferred_locale,
-            public_updates_channel_id=guild_fields.public_updates_channel_id,
-            approximate_member_count=approximate_member_count,
-            approximate_active_member_count=approximate_active_member_count,
-            roles=roles,
-            emojis=emojis,
-            stickers=stickers,
-        )
+        return structs.convert(payload, guild_models.RESTGuild, self._app, guild_id=snowflakes.Snowflake(payload["id"]))
 
     @typing_extensions.override
     def deserialize_gateway_guild(
         self, payload: data_binding.JSONObject, *, user_id: snowflakes.Snowflake
     ) -> entity_factory.GatewayGuildDefinition:
-        guild_id = snowflakes.Snowflake(payload["id"])
-        return _GatewayGuildDefinition(id=guild_id, payload=payload, entity_factory=self, user_id=user_id)
+        return _GatewayGuildDefinition(snowflakes.Snowflake(payload["id"]), payload, self, user_id)
 
     #################
     # INVITE MODELS #
@@ -1933,29 +1548,13 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_vanity_url(self, payload: data_binding.JSONObject) -> invite_models.VanityURL:
-        return invite_models.VanityURL(app=self._app, code=payload["code"], uses=int(payload["uses"]))
+        return structs.convert(payload, invite_models.VanityURL, self._app)
 
-    def _set_invite_attributes(self, payload: data_binding.JSONObject) -> _InviteFields:
+    def _deserialize_invite_fields(self, payload: data_binding.JSONObject) -> dict[str, typing.Any]:
         guild: invite_models.InviteGuild | None = None
         guild_id: snowflakes.Snowflake | None = None
         if "guild" in payload:
-            guild_payload = payload["guild"]
-            raw_welcome_screen = guild_payload.get("welcome_screen")
-
-            guild = invite_models.InviteGuild(
-                app=self._app,
-                id=snowflakes.Snowflake(guild_payload["id"]),
-                name=guild_payload["name"],
-                features=[guild_models.GuildFeature(feature) for feature in guild_payload["features"]],
-                icon_hash=guild_payload["icon"],
-                splash_hash=guild_payload["splash"],
-                banner_hash=guild_payload["banner"],
-                description=guild_payload["description"],
-                verification_level=guild_models.GuildVerificationLevel(guild_payload["verification_level"]),
-                vanity_url_code=guild_payload["vanity_url_code"],
-                welcome_screen=self.deserialize_welcome_screen(raw_welcome_screen) if raw_welcome_screen else None,
-                nsfw_level=guild_models.GuildNSFWLevel(guild_payload["nsfw_level"]),
-            )
+            guild = structs.convert(payload["guild"], invite_models.InviteGuild, self._app)
             guild_id = guild.id
         elif "guild_id" in payload:
             guild_id = snowflakes.Snowflake(payload["guild_id"])
@@ -1987,87 +1586,48 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             int(payload["approximate_member_count"]) if "approximate_member_count" in payload else None
         )
         raw_scheduled_event = payload.get("guild_scheduled_event")
-        roles = [self._deserialize_invite_role(role_payload) for role_payload in payload.get("roles") or []]
+        roles = [
+            structs.convert(_role_payload(role_payload), invite_models.InviteRole, self._app)
+            for role_payload in payload.get("roles") or []
+        ]
 
         if raw_role_ids := payload.get("role_ids"):
             role_ids = [snowflakes.Snowflake(role_id) for role_id in raw_role_ids]
         else:
             role_ids = [role.id for role in roles]
 
-        return _InviteFields(
-            code=payload["code"],
-            type=invite_models.InviteType(payload.get("type", invite_models.InviteType.GUILD)),
-            guild=guild,
-            guild_id=guild_id,
-            channel=channel,
-            channel_id=channel_id,
-            inviter=self.deserialize_user(payload["inviter"]) if "inviter" in payload else None,
-            target_type=invite_models.TargetType(payload["target_type"]) if "target_type" in payload else None,
-            target_user=self.deserialize_user(payload["target_user"]) if "target_user" in payload else None,
-            target_application=target_application,
-            guild_scheduled_event=self.deserialize_scheduled_event(raw_scheduled_event)
+        return {
+            "app": self._app,
+            "code": payload["code"],
+            "type": invite_models.InviteType(payload.get("type", invite_models.InviteType.GUILD)),
+            "guild": guild,
+            "guild_id": guild_id,
+            "channel": channel,
+            "channel_id": channel_id,
+            "inviter": self.deserialize_user(payload["inviter"]) if "inviter" in payload else None,
+            "target_type": invite_models.TargetType(payload["target_type"]) if "target_type" in payload else None,
+            "target_user": self.deserialize_user(payload["target_user"]) if "target_user" in payload else None,
+            "target_application": target_application,
+            "guild_scheduled_event": self.deserialize_scheduled_event(raw_scheduled_event)
             if raw_scheduled_event is not None
             else None,
-            flags=invite_models.InviteFlags(payload.get("flags", 0)),
-            roles=roles,
-            role_ids=role_ids,
-            approximate_active_member_count=approximate_active_member_count,
-            approximate_member_count=approximate_member_count,
-        )
-
-    def _deserialize_invite_role(self, payload: data_binding.JSONObject) -> invite_models.InviteRole:
-        if colors_payload := payload.get("colors"):
-            role_colors = _deserialize_color_gradient(colors_payload)
-        else:
-            role_colors = color_models.ColorGradient.of(payload["color"])
-
-        unicode_emoji: emoji_models.UnicodeEmoji | None = None
-        if (raw_emoji := payload.get("unicode_emoji")) is not None:
-            unicode_emoji = emoji_models.UnicodeEmoji(raw_emoji)
-
-        return invite_models.InviteRole(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload["name"],
-            position=int(payload["position"]),
-            color=color_models.Color(payload["color"]),
-            colors=role_colors,
-            icon_hash=payload.get("icon"),
-            unicode_emoji=unicode_emoji,
-        )
+            "flags": invite_models.InviteFlags(payload.get("flags", 0)),
+            "roles": roles,
+            "role_ids": role_ids,
+            "approximate_active_member_count": approximate_active_member_count,
+            "approximate_member_count": approximate_member_count,
+        }
 
     @typing_extensions.override
     def deserialize_invite(self, payload: data_binding.JSONObject) -> invite_models.Invite:
-        invite_fields = self._set_invite_attributes(payload)
-
         expires_at: datetime.datetime | None = None
         if raw_expires_at := payload.get("expires_at"):
             expires_at = time.iso8601_datetime_string_to_datetime(raw_expires_at)
 
-        return invite_models.Invite(
-            app=self._app,
-            code=invite_fields.code,
-            type=invite_fields.type,
-            guild=invite_fields.guild,
-            guild_id=invite_fields.guild_id,
-            channel=invite_fields.channel,
-            channel_id=invite_fields.channel_id,
-            inviter=invite_fields.inviter,
-            target_type=invite_fields.target_type,
-            target_user=invite_fields.target_user,
-            target_application=invite_fields.target_application,
-            guild_scheduled_event=invite_fields.guild_scheduled_event,
-            flags=invite_fields.flags,
-            roles=invite_fields.roles,
-            role_ids=invite_fields.role_ids,
-            approximate_member_count=invite_fields.approximate_member_count,
-            approximate_active_member_count=invite_fields.approximate_active_member_count,
-            expires_at=expires_at,
-        )
+        return invite_models.Invite(**self._deserialize_invite_fields(payload), expires_at=expires_at)
 
     @typing_extensions.override
     def deserialize_invite_with_metadata(self, payload: data_binding.JSONObject) -> invite_models.InviteWithMetadata:
-        invite_fields = self._set_invite_attributes(payload)
         created_at = time.iso8601_datetime_string_to_datetime(payload["created_at"])
         max_uses = int(payload["max_uses"])
 
@@ -2078,23 +1638,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             expires_at = created_at + max_age
 
         return invite_models.InviteWithMetadata(
-            app=self._app,
-            code=invite_fields.code,
-            type=invite_fields.type,
-            guild=invite_fields.guild,
-            guild_id=invite_fields.guild_id,
-            channel=invite_fields.channel,
-            channel_id=invite_fields.channel_id,
-            inviter=invite_fields.inviter,
-            target_type=invite_fields.target_type,
-            target_user=invite_fields.target_user,
-            target_application=invite_fields.target_application,
-            guild_scheduled_event=invite_fields.guild_scheduled_event,
-            flags=invite_fields.flags,
-            roles=invite_fields.roles,
-            role_ids=invite_fields.role_ids,
-            approximate_member_count=invite_fields.approximate_member_count,
-            approximate_active_member_count=invite_fields.approximate_active_member_count,
+            **self._deserialize_invite_fields(payload),
             uses=int(payload["uses"]),
             max_uses=max_uses if max_uses > 0 else None,
             max_age=max_age,
@@ -3861,25 +3405,6 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         source_guild_payload = payload["serialized_source_guild"]
         # For some reason the guild ID isn't on the actual guild object in this special case.
         guild_id = snowflakes.Snowflake(payload["source_guild_id"])
-        default_message_notifications = guild_models.GuildMessageNotificationsLevel(
-            source_guild_payload["default_message_notifications"]
-        )
-        explicit_content_filter = guild_models.GuildExplicitContentFilterLevel(
-            source_guild_payload["explicit_content_filter"]
-        )
-
-        roles: dict[snowflakes.Snowflake, template_models.TemplateRole] = {}
-        for role_payload in source_guild_payload["roles"]:
-            role = template_models.TemplateRole(
-                app=self._app,
-                id=snowflakes.Snowflake(role_payload["id"]),
-                name=role_payload["name"],
-                permissions=permission_models.Permissions(int(role_payload["permissions"])),
-                color=color_models.Color(role_payload["color"]),
-                is_hoisted=role_payload["hoist"],
-                is_mentionable=role_payload["mentionable"],
-            )
-            roles[role.id] = role
 
         channels = {}
         for channel_payload in source_guild_payload["channels"]:
@@ -3887,41 +3412,20 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             assert isinstance(channel, channel_models.GuildChannel)
             channels[channel.id] = channel
 
-        afk_channel_id = source_guild_payload["afk_channel_id"]
-        system_channel_id = source_guild_payload["system_channel_id"]
-
-        source_guild = template_models.TemplateGuild(
-            app=self._app,
-            id=guild_id,
-            # For some reason in this case they use the key "icon_hash" rather than "icon".
-            # Cause Discord:TM:
-            icon_hash=source_guild_payload["icon_hash"],
-            name=source_guild_payload["name"],
-            description=source_guild_payload["description"],
-            verification_level=guild_models.GuildVerificationLevel(source_guild_payload["verification_level"]),
-            default_message_notifications=default_message_notifications,
-            explicit_content_filter=explicit_content_filter,
-            preferred_locale=locales.Locale(source_guild_payload["preferred_locale"]),
-            afk_timeout=datetime.timedelta(seconds=source_guild_payload["afk_timeout"]),
-            roles=roles,
-            channels=channels,
-            afk_channel_id=snowflakes.Snowflake(afk_channel_id) if afk_channel_id is not None else None,
-            system_channel_id=snowflakes.Snowflake(system_channel_id) if system_channel_id is not None else None,
-            system_channel_flags=guild_models.GuildSystemChannelFlag(source_guild_payload["system_channel_flags"]),
-        )
-
-        return template_models.Template(
-            app=self._app,
-            code=payload["code"],
-            name=payload["name"],
-            description=payload["description"],
-            usage_count=payload["usage_count"],
-            creator=self.deserialize_user(payload["creator"]),
-            created_at=time.iso8601_datetime_string_to_datetime(payload["created_at"]),
-            updated_at=time.iso8601_datetime_string_to_datetime(payload["updated_at"]),
-            source_guild=source_guild,
-            is_unsynced=bool(payload["is_dirty"]),
-        )
+        source_guild_payload = {
+            **source_guild_payload,
+            "id": guild_id,
+            "roles": _by_id(source_guild_payload["roles"]),
+            # msgspec only passes through exact types, so the channels go in afterwards.
+            "channels": {},
+        }
+        source_guild = structs.convert(source_guild_payload, template_models.TemplateGuild, self._app)
+        payload = {
+            **payload,
+            "serialized_source_guild": source_guild.replace(channels=channels),
+            "is_dirty": bool(payload["is_dirty"]),
+        }
+        return structs.convert(payload, template_models.Template, self._app)
 
     ###############
     # USER MODELS #

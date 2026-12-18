@@ -58,9 +58,11 @@ import base64
 import typing
 
 import attrs
+import msgspec
 
 from hikari import guilds
 from hikari import locales
+from hikari import permissions as permissions_
 from hikari import snowflakes
 from hikari import undefined
 from hikari import urls
@@ -75,7 +77,6 @@ if typing.TYPE_CHECKING:
 
     from hikari import colors
     from hikari import files
-    from hikari import permissions as permissions_
     from hikari import traits
     from hikari import webhooks
 
@@ -401,23 +402,24 @@ class OwnConnection:
     """The visibility of the connection."""
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class OwnGuild(guilds.PartialGuild):
+class OwnGuild(guilds.PartialGuild, kw_only=True):
     """Represents a user bound partial guild object."""
 
-    features: typing.Sequence[str | guilds.GuildFeature] = attrs.field(eq=False, hash=False, repr=False)
+    __repr_fields__ = ("id", "name", "is_owner", "approximate_member_count", "approximate_active_member_count")
+
+    features: typing.Sequence[guilds.GuildFeature]
     """A list of the features in this guild."""
 
-    is_owner: bool = attrs.field(eq=False, hash=False, repr=True)
+    is_owner: bool = msgspec.field(name="owner")
     """[`True`][] when the current user owns this guild."""
 
-    my_permissions: permissions_.Permissions = attrs.field(eq=False, hash=False, repr=False)
+    my_permissions: permissions_.Permissions = msgspec.field(name="permissions")
     """The guild-level permissions that apply to the current user or bot."""
 
-    approximate_member_count: int = attrs.field(eq=False, hash=False, repr=True)
+    approximate_member_count: int
     """The approximate amount of members in this guild."""
 
-    approximate_active_member_count: int = attrs.field(eq=False, hash=False, repr=True)
+    approximate_active_member_count: int = msgspec.field(name="approximate_presence_count")
     """The approximate amount of presences in this guild."""
 
 

@@ -584,14 +584,13 @@ class CacheImpl(cache.MutableCache):
         if not self._is_cache_enabled_for(config_api.CacheComponents.GUILDS):
             return None, None
 
-        guild = copy.copy(guild)
         cached_guild = self.get_guild(guild.id)
 
         # We have to manually update these because Inconsistency is Discord's middle name.
         if cached_guild:
-            guild.member_count = cached_guild.member_count
-            guild.joined_at = cached_guild.joined_at
-            guild.is_large = cached_guild.is_large
+            guild = guild.replace(
+                member_count=cached_guild.member_count, joined_at=cached_guild.joined_at, is_large=cached_guild.is_large
+            )
 
         self.set_guild(guild)
         return cached_guild, self.get_guild(guild.id)

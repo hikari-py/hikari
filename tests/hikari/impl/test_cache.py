@@ -30,6 +30,7 @@ from hikari import embeds
 from hikari import emojis
 from hikari import guilds
 from hikari import invites
+from hikari import locales
 from hikari import scheduled_events
 from hikari import messages
 from hikari import polls
@@ -1262,8 +1263,45 @@ class TestCacheImpl:
 
         assert 452234123 not in cache_impl._guild_entries
 
-    @pytest.mark.skip(reason="TODO")
-    def test_update_guild(self, cache_impl): ...
+    def test_update_guild_keeps_gateway_only_fields(self, cache_impl):
+        def make_guild(name: str = "guild", **kwargs: object) -> guilds.GatewayGuild:
+            return guilds.GatewayGuild(
+                app=cache_impl._app,
+                id=snowflakes.Snowflake(123),
+                name=name,
+                features=[],
+                application_id=None,
+                afk_channel_id=None,
+                afk_timeout=datetime.timedelta(minutes=5),
+                banner_hash=None,
+                default_message_notifications=guilds.GuildMessageNotificationsLevel.ALL_MESSAGES,
+                description=None,
+                explicit_content_filter=guilds.GuildExplicitContentFilterLevel.DISABLED,
+                mfa_level=guilds.GuildMFALevel.NONE,
+                owner_id=snowflakes.Snowflake(456),
+                preferred_locale=locales.Locale.EN_US,
+                premium_tier=guilds.GuildPremiumTier.NONE,
+                public_updates_channel_id=None,
+                rules_channel_id=None,
+                splash_hash=None,
+                system_channel_flags=guilds.GuildSystemChannelFlag.NONE,
+                system_channel_id=None,
+                vanity_url_code=None,
+                verification_level=guilds.GuildVerificationLevel.NONE,
+                nsfw_level=guilds.GuildNSFWLevel.DEFAULT,
+                **kwargs,
+            )
+
+        joined_at = datetime.datetime(2020, 1, 1, tzinfo=datetime.UTC)
+        cache_impl.set_guild(make_guild(member_count=42, joined_at=joined_at, is_large=True))
+
+        old, new = cache_impl.update_guild(make_guild(name="renamed"))
+
+        assert old is not None
+        assert old.name == "guild"
+        assert new is not None
+        assert new.name == "renamed"
+        assert (new.member_count, new.joined_at, new.is_large) == (42, joined_at, True)
 
     @pytest.mark.skip(reason="TODO")
     def test_clear_guild_channels(self, cache_impl): ...

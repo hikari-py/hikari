@@ -38,13 +38,19 @@ import abc
 import typing
 
 import attrs
+import msgspec
 
+from hikari import colors as colors_
+from hikari import emojis as emojis_
 from hikari import guilds
+from hikari import snowflakes
+from hikari import traits
 from hikari import undefined
 from hikari import urls
 from hikari.internal import attrs_extensions
 from hikari.internal import enums
 from hikari.internal import routes
+from hikari.internal import structs
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
@@ -52,13 +58,9 @@ if typing.TYPE_CHECKING:
 
     from hikari import applications
     from hikari import channels
-    from hikari import colors as colors_
     from hikari import colours as colours_
-    from hikari import emojis as emojis_
     from hikari import files
     from hikari import scheduled_events as scheduled_events_
-    from hikari import snowflakes
-    from hikari import traits
     from hikari import users
 
 
@@ -113,57 +115,72 @@ class InviteCode(abc.ABC):
         return f"https://discord.gg/{self.code}"
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class VanityURL(InviteCode):
+class VanityURL(InviteCode, structs.AppAware, kw_only=True):
     """A special case invite object, that represents a guild's vanity url."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__ = ("code", "uses")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    code: str = attrs.field(hash=True, repr=True)
+    code: str
     """The code for this invite."""
 
-    uses: int = attrs.field(eq=False, hash=False, repr=True)
+    uses: int
     """The amount of times this invite has been used."""
 
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.code == other.code
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class InviteGuild(guilds.PartialGuild):
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash(self.code)
+
+
+class InviteGuild(guilds.PartialGuild, kw_only=True):
     """Represents the partial data of a guild that is attached to invites."""
 
-    features: typing.Sequence[str | guilds.GuildFeature] = attrs.field(eq=False, hash=False, repr=False)
+    __repr_fields__ = ("id", "name", "vanity_url_code")
+
+    features: typing.Sequence[guilds.GuildFeature]
     """A list of the features in this guild."""
 
-    splash_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    splash_hash: str | None = msgspec.field(name="splash")
     """The hash of the splash for the guild, if there is one."""
 
-    banner_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    banner_hash: str | None = msgspec.field(name="banner")
     """The hash for the guild's banner.
 
     This is only present if [`hikari.guilds.GuildFeature.BANNER`][] is in the
     `features` for this guild. For all other purposes, it is [`None`][].
     """
 
-    description: str | None = attrs.field(eq=False, hash=False, repr=False)
+    description: str | None
     """The guild's description."""
 
-    verification_level: guilds.GuildVerificationLevel | int = attrs.field(eq=False, hash=False, repr=False)
+    verification_level: guilds.GuildVerificationLevel
     """The verification level required for a user to participate in this guild."""
 
-    vanity_url_code: str | None = attrs.field(eq=False, hash=False, repr=True)
+    vanity_url_code: str | None
     """The vanity URL code for the guild's vanity URL.
 
     This is only present if [`hikari.guilds.GuildFeature.VANITY_URL`][] is in the
     `features` for this guild. If not, this will always be [`None`][].
     """
 
-    welcome_screen: guilds.WelcomeScreen | None = attrs.field(eq=False, hash=False, repr=False)
+    welcome_screen: guilds.WelcomeScreen | None = None
     """The welcome screen of a community guild shown to new members, if set."""
 
-    nsfw_level: guilds.GuildNSFWLevel = attrs.field(eq=False, hash=False, repr=False)
+    nsfw_level: guilds.GuildNSFWLevel
     """The NSFW level of the guild."""
 
     def make_splash_url(
@@ -264,32 +281,32 @@ class InviteGuild(guilds.PartialGuild):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class InviteRole(guilds.PartialRole):
+class InviteRole(guilds.PartialRole, kw_only=True):
     """Represents the partial role objects attached to an invite.
 
     These are the roles which will be assigned to the user upon accepting
     the invite.
     """
 
-    color: colors_.Color = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = ("id", "name", "color", "colors", "position")
+
+    color: colors_.Color
     """The colour of this role."""
 
-    colors: colors_.ColorGradient = attrs.field(eq=False, hash=False, repr=True)
+    colors: colors_.ColorGradient
     """The colors of this role.
 
     Unlike the [`color`][hikari.invites.InviteRole.color] field, this can also
     hold the role's gradient or holographic colors if set.
     """
 
-    position: int = attrs.field(eq=False, hash=False, repr=True)
+    position: int
     """The position of this role in the role hierarchy."""
 
-    icon_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    icon_hash: str | None = msgspec.field(default=None, name="icon")
     """Hash of the role's icon if set, else [`None`][]."""
 
-    unicode_emoji: emojis_.UnicodeEmoji | None = attrs.field(eq=False, hash=False, repr=False)
+    unicode_emoji: emojis_.UnicodeEmoji | None = None
     """Unicode emoji that makes up the role's icon, if set."""
 
     @property
