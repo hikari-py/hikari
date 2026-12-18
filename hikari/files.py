@@ -58,6 +58,7 @@ import urllib.request
 import aiohttp
 import attrs
 
+from hikari import errors
 from hikari.internal import net
 from hikari.internal import time
 
@@ -352,6 +353,11 @@ class AsyncReader(typing.AsyncIterable[bytes], abc.ABC):
         """Fetch the data URI.
 
         This reads the entire resource.
+
+        Raises
+        ------
+        TypeError
+            If the mimetype is unknown and cannot be inferred from the data.
         """
         return to_data_uri(await self.read(), self.mimetype)
 
@@ -622,7 +628,12 @@ class _WebReaderAsyncReaderContextManagerImpl(AsyncReaderContextManager[WebReade
 
         try:
             ctx = client_session.request(method, self._web_resource.url, raise_for_status=False)
-            resp: aiohttp.ClientResponse = await ctx.__aenter__()
+            try:
+                resp: aiohttp.ClientResponse = await ctx.__aenter__()
+            except (TimeoutError, aiohttp.ClientConnectionError) as ex:
+                msg = f"Failed to open the web resource ({type(ex).__name__})."
+                raise errors.HTTPError(msg) from ex
+
             entered_ctx = ctx
 
             if not (200 <= resp.status < 400):
@@ -640,11 +651,14 @@ class _WebReaderAsyncReaderContextManagerImpl(AsyncReaderContextManager[WebReade
                 reason=str(resp.reason),
                 filename=filename,
                 charset=resp.charset,
-                mimetype=resp.content_type,
+                mimetype=resp.content_type if aiohttp.hdrs.CONTENT_TYPE in resp.headers else None,
                 size=resp.content_length,
                 head_only=self._head_only,
             )
 
+        except GeneratorExit:
+            # Closing a coroutine cannot suspend for asynchronous cleanup.
+            raise
         except BaseException as ex:
             try:
                 if entered_ctx is not None:
@@ -687,6 +701,9 @@ class WebResource(Resource[WebReader], abc.ABC):
 
         You can use this to fetch the entire resource, parts of the resource,
         or just to view any metadata that may be provided.
+
+        If the response has no `Content-Type` header, the reader's mimetype
+        is [`None`][] and `data_uri()` tries to infer it from the data.
 
         Parameters
         ----------
@@ -735,6 +752,8 @@ class WebResource(Resource[WebReader], abc.ABC):
 
         Raises
         ------
+        hikari.errors.HTTPError
+            If the connection fails or the request times out while opening the stream.
         hikari.errors.BadRequestError
             If a 400 is returned.
         hikari.errors.UnauthorizedError

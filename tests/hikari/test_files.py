@@ -24,9 +24,11 @@ import asyncio
 import pathlib
 import shutil
 
+import aiohttp
 import mock
 import pytest
 
+from hikari import errors
 from hikari import files
 from tests.hikari import hikari_test_helpers
 
@@ -108,77 +110,114 @@ class TestThreadedFileReaderContextManagerImpl:
 
 
 class TestWebReaderAsyncReaderContextManagerImpl:
-    @pytest.mark.asyncio
-    async def test_aenter_closes_session_without_exiting_unentered_request(self):
-        request_ctx = mock.Mock(
-            __aenter__=mock.AsyncMock(side_effect=OSError("connect failed")),
-            __aexit__=mock.AsyncMock(side_effect=AttributeError("_resp")),
-        )
-        session = mock.Mock(request=mock.Mock(return_value=request_ctx), close=mock.AsyncMock())
-        manager = files._WebReaderAsyncReaderContextManagerImpl(
-            files.URL("https://example.com/file.txt"), head_only=False
-        )
+    @pytest.fixture
+    def manager(self):
+        return files.URL("https://example.com/file.txt").stream()
 
-        with mock.patch("hikari.files.aiohttp.ClientSession", return_value=session):
-            with pytest.raises(OSError, match="connect failed"):
-                await manager.__aenter__()
+    @pytest.fixture
+    def session(self):
+        with mock.patch("hikari.files.aiohttp.ClientSession") as client_session:
+            session = client_session.return_value
+            session.close = mock.AsyncMock()
+            yield session
+
+    @pytest.fixture
+    def request_ctx(self, session):
+        return session.request.return_value
+
+    @pytest.mark.asyncio
+    async def test_aenter_closes_session_without_exiting_unentered_request(self, manager, session, request_ctx):
+        request_ctx.__aenter__.side_effect = OSError("connect failed")
+
+        with pytest.raises(OSError, match="connect failed"):
+            await manager.__aenter__()
 
         request_ctx.__aexit__.assert_not_awaited()
         session.close.assert_awaited_once()
 
+    @pytest.mark.parametrize("exception", [TimeoutError, aiohttp.ClientConnectionError])
     @pytest.mark.asyncio
-    async def test_aenter_cleans_up_on_cancellation(self):
-        response = mock.Mock(status=500)
-        request_ctx = mock.Mock(__aenter__=mock.AsyncMock(return_value=response), __aexit__=mock.AsyncMock())
-        session = mock.Mock(request=mock.Mock(return_value=request_ctx), close=mock.AsyncMock())
-        manager = files._WebReaderAsyncReaderContextManagerImpl(
-            files.URL("https://example.com/file.txt"), head_only=False
-        )
+    async def test_aenter_wraps_connection_errors(self, manager, session, request_ctx, exception):
+        error = exception()
+        request_ctx.__aenter__.side_effect = error
 
-        with (
-            mock.patch("hikari.files.aiohttp.ClientSession", return_value=session),
-            mock.patch("hikari.files.net.generate_error_response", mock.AsyncMock(side_effect=asyncio.CancelledError)),
-        ):
-            with pytest.raises(asyncio.CancelledError):
+        with pytest.raises(errors.HTTPError) as exc_info:
+            await manager.__aenter__()
+
+        assert exc_info.value.__cause__ is error
+        request_ctx.__aexit__.assert_not_awaited()
+        session.close.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_aenter_does_not_await_cleanup_on_generator_exit(self, manager, session, request_ctx):
+        request_ctx.__aenter__.side_effect = GeneratorExit
+
+        with pytest.raises(GeneratorExit):
+            await manager.__aenter__()
+
+        session.close.assert_not_awaited()
+
+    @pytest.mark.parametrize("exception", [asyncio.CancelledError, SystemExit])
+    @pytest.mark.asyncio
+    async def test_aenter_cleans_up_on_interruption(self, manager, session, request_ctx, exception):
+        request_ctx.__aenter__.return_value = mock.Mock(status=500)
+
+        with mock.patch("hikari.files.net.generate_error_response", side_effect=exception):
+            with pytest.raises(exception):
                 await manager.__aenter__()
 
         request_ctx.__aexit__.assert_awaited_once()
         session.close.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_aenter_uses_response_content_type_instead_of_content_disposition(self):
-        response = mock.Mock(
+    async def test_aenter_closes_session_when_response_exit_raises(self, manager, session, request_ctx):
+        request_ctx.__aenter__.return_value = mock.Mock(status=500)
+        request_ctx.__aexit__.side_effect = RuntimeError("exit failed")
+
+        with mock.patch("hikari.files.net.generate_error_response", return_value=errors.HTTPError("request failed")):
+            with pytest.raises(RuntimeError, match="exit failed"):
+                await manager.__aenter__()
+
+        session.close.assert_awaited_once()
+
+    @pytest.mark.parametrize("content_type", ["text/plain", "application/octet-stream"])
+    @pytest.mark.asyncio
+    async def test_aenter_uses_response_content_type_instead_of_content_disposition(
+        self, manager, request_ctx, content_type
+    ):
+        request_ctx.__aenter__.return_value = mock.Mock(
             status=200,
-            content=mock.Mock(),
-            real_url="https://example.com/file.txt",
-            reason="OK",
-            charset="utf-8",
-            content_type="text/plain",
+            headers={"Content-Type": content_type},
+            content_type=content_type,
             content_disposition=mock.Mock(type="attachment"),
-            content_length=12,
-        )
-        request_ctx = mock.Mock(__aenter__=mock.AsyncMock(return_value=response), __aexit__=mock.AsyncMock())
-        session = mock.Mock(request=mock.Mock(return_value=request_ctx), close=mock.AsyncMock())
-        manager = files._WebReaderAsyncReaderContextManagerImpl(
-            files.URL("https://example.com/file.txt"), head_only=False
         )
 
-        with mock.patch("hikari.files.aiohttp.ClientSession", return_value=session):
-            async with manager as reader:
-                assert reader.mimetype == "text/plain"
+        async with manager as reader:
+            assert reader.mimetype == content_type
 
     @pytest.mark.asyncio
-    async def test_aexit_closes_session_when_response_exit_raises(self):
-        manager = files._WebReaderAsyncReaderContextManagerImpl(
-            files.URL("https://example.com/file.txt"), head_only=False
+    async def test_aenter_when_content_type_is_missing(self, manager, request_ctx):
+        request_ctx.__aenter__.return_value = mock.Mock(
+            status=200,
+            headers={},
+            content_type="application/octet-stream",
+            content=mock.Mock(read=mock.AsyncMock(return_value=b"GIF89a")),
         )
-        manager._client_response_ctx = mock.Mock(__aexit__=mock.AsyncMock(side_effect=RuntimeError("exit failed")))
-        manager._client_session = mock.Mock(close=mock.AsyncMock())
+
+        async with manager as reader:
+            assert reader.mimetype is None
+            assert await reader.data_uri() == "data:image/gif;base64,R0lGODlh"
+
+    @pytest.mark.asyncio
+    async def test_aexit_closes_session_when_response_exit_raises(self, manager, session, request_ctx):
+        request_ctx.__aenter__.return_value = mock.Mock(status=200, headers={})
+        request_ctx.__aexit__.side_effect = RuntimeError("exit failed")
 
         with pytest.raises(RuntimeError, match="exit failed"):
-            await manager.__aexit__(None, None, None)
+            async with manager:
+                pass
 
-        manager._client_session.close.assert_awaited_once()
+        session.close.assert_awaited_once()
 
 
 class TestToWritePath:
