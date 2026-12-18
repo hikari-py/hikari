@@ -18,42 +18,20 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
-"""Documentation pages generation."""
+"""Griffe extension making `hikari` resolvable in every module.
+
+Docstrings reference fully qualified `hikari.x.Y` types, but modules only `from hikari import x`,
+so without this Griffe cannot resolve the root name and the types render without a link.
+"""
 
 from __future__ import annotations
 
-import os
+import typing
 
-from pipelines import config
-from pipelines import nox
-
-
-def _setup_environ(session: nox.Session) -> None:
-    if "--no-refs" in session.posargs:
-        session.env["ENABLE_MKDOCSTRINGS"] = "false"
-
-    if os.environ.get("READTHEDOCS_VERSION_NAME", "master") == "master":
-        session.env["HIDE_EMPTY_TOWNCRIER_DRAFT"] = "false"
+import griffe
 
 
-@nox.session()
-def mkdocs(session: nox.Session) -> None:
-    """Generate docs using mkdocs."""
-    _setup_environ(session)
-
-    nox.sync(session, self=True, groups=["mkdocs", "ruff"])
-
-    session.run("mkdocs", "build", "-d", config.DOCUMENTATION_OUTPUT_PATH)
-
-
-@nox.session()
-def mkdocs_serve(session: nox.Session) -> None:
-    """Start an HTTP server that serves the generated docs in real time."""
-    _setup_environ(session)
-
-    nox.sync(session, self=True, groups=["mkdocs", "ruff"])
-
-    if "--no-reload" in session.posargs:
-        session.run("mkdocs", "serve", "--no-livereload")
-    else:
-        session.run("mkdocs", "serve")
+class HikariRoot(griffe.Extension):
+    def on_module_members(self, *, mod: griffe.Module, **kwargs: typing.Any) -> None:  # noqa: ANN401, ARG002
+        if mod.path != "hikari" and "hikari" not in mod.members:
+            mod.set_member("hikari", griffe.Alias("hikari", "hikari", parent=mod))

@@ -201,13 +201,13 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # NOTE: This should be kept up to date with .readthedocs.yaml
-          python-version: 3.13
+          python-version: 3.14
           activate-environment: true
 
       - name: Build documentation
         run: |
           uv sync --frozen --only-group nox
-          nox -s mkdocs
+          nox -s docs
 
       - name: Upload artifacts
         if: github.event_name == 'pull_request'
