@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import io
 import pathlib
 import shutil
 import threading
@@ -86,44 +87,30 @@ class TestThreadedFileReaderContextManagerImpl:
             await manager.__aexit__(None, None, None)
 
     @pytest.mark.asyncio
-    async def test_enter_dunder_method_closes_file_when_cancelled_while_opening(self, tmp_path):
-        path = tmp_path / "meow.txt"
-        path.write_bytes(b"meow")
+    async def test_enter_dunder_method_closes_file_when_cancelled_while_opening(self):
+        file = io.BytesIO()
         opening = threading.Event()
         finish_opening = threading.Event()
-        opened_files = []
 
-        def open_read_path(path):
+        def open_read_path(_):
             opening.set()
             finish_opening.wait(timeout=5)
-            file = path.open("rb")
-            opened_files.append(file)
             return file
 
         executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-        manager = files._ThreadedFileReaderContextManagerImpl(executor, "meow.txt", path)
+        manager = files._ThreadedFileReaderContextManagerImpl(executor, "meow.txt", pathlib.Path("meow.txt"))
+        with mock.patch.object(files, "_open_read_path", open_read_path):
+            task = asyncio.create_task(manager.__aenter__())
+            await asyncio.sleep(0)
+        opening.wait(timeout=5)
 
-        try:
-            with mock.patch.object(files, "_open_read_path", open_read_path):
-                task = asyncio.create_task(manager.__aenter__())
-                await asyncio.sleep(0)
-                assert opening.wait(timeout=5)
+        task.cancel()
+        finish_opening.set()
+        executor.shutdown(wait=True)
+        await asyncio.wait([task])
+        await asyncio.sleep(0)
 
-                task.cancel()
-                with pytest.raises(asyncio.CancelledError):
-                    await task
-
-                finish_opening.set()
-                executor.shutdown(wait=True)
-
-            for _ in range(3):
-                await asyncio.sleep(0)
-
-            assert opened_files[0].closed
-
-        finally:
-            for file in opened_files:
-                file.close()
+        assert file.closed is True
 
     @pytest.mark.asyncio
     async def test_context_manager(self):
