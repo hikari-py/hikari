@@ -20,6 +20,7 @@
 # SOFTWARE.
 from __future__ import annotations
 
+import copy
 import http
 import inspect
 
@@ -100,6 +101,14 @@ class TestHTTPResponseError:
 
 
 class TestBadRequestError:
+    def test_copy(self):
+        error = errors.BadRequestError("https://some.url", {}, "raw body", errors={"x": {}})
+
+        copied = copy.copy(error)
+
+        assert copied.args == ("https://some.url", {}, "raw body", "", 0, {"x": {}})
+        assert vars(copied) == vars(error)
+
     @pytest.fixture
     def error(self):
         return errors.BadRequestError(
@@ -213,6 +222,24 @@ class TestRateLimitTooLongError:
             "The request has been rejected, as you would be waiting for more than "
             "the max retry-after (60) on route 'some route' [is_global=False]"
         )
+
+    def test_copy(self, error):
+        copied = copy.copy(error)
+
+        assert copied is not error
+        assert copied.args == error.args
+        assert vars(copied) == vars(error)
+
+    def test_deepcopy(self):
+        error = errors.RateLimitTooLongError(
+            route=["some route"], is_global=False, retry_after=0, max_retry_after=60, reset_at=0, limit=0, period=0
+        )
+
+        copied = copy.deepcopy(error)
+
+        assert copied.args == error.args
+        assert copied.route == error.route
+        assert copied.route is not error.route
 
 
 class TestBulkDeleteError:
