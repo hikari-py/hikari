@@ -87,21 +87,19 @@ nox = ["nox==2026.10.20"]
 codespell = ["codespell==2.4.3"]
 coverage = ["coverage[toml]==7.18.0"]
 mkdocs = [
-    "mkdocs==1.6.1",
-    # Mkdocs Material
-    "mkdocs-material==9.8.3",
+    "zensical==0.1.7",
     # Docstring parsing for API reference
     "mkdocstrings[python]==1.0.8",
+    "griffelib[faster]==2.4.1",
     "griffe-inherited-docstrings==1.1.4",
-    # Generate API reference pages dynamically
-    "mkdocs-gen-files==0.6.1",
-    "mkdocs-literate-nav==0.6.3",
-    # Minify
-    "mkdocs-minify-plugin==0.8.0",
+    # Signature formatting
+    # 
+    # Ideally we would use ruff, but mkdocstrings calls it once per
+    # signature on a different process, which makes it insanely
+    # slow. The differences are minor and acceptable anyways
+    "black==26.12.0",
     # Towncrier draft changelogs
-    "mkdocs-towncrier==0.1.6",
-    # Image viewer ext
-    # "mkdocs-glightbox==0.3.7",
+    { include-group = "towncrier" },
 ]
 
 mypy = ["mypy[faster-cache]==2.5.0", { include-group = "types" }]

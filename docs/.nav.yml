@@ -1,0 +1,7 @@
+sort:
+  sections: first
+
+nav:
+  - index.md
+  - changelog.md
+  - API Reference: reference
