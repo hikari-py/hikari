@@ -45,6 +45,7 @@ import abc
 import asyncio
 import base64
 import concurrent.futures
+import dataclasses
 import inspect
 import io
 import mimetypes
@@ -56,7 +57,6 @@ import urllib.parse
 import urllib.request
 
 import aiohttp
-import attrs
 
 from hikari import errors
 from hikari.internal import net
@@ -335,7 +335,7 @@ def to_data_uri(data: bytes, mimetype: str | None) -> str:
     return f"data:{mimetype};base64,{b64}"
 
 
-@attrs.define(weakref_slot=False)
+@dataclasses.dataclass(slots=True)
 class AsyncReader(typing.AsyncIterable[bytes], abc.ABC):
     """Protocol for reading a resource asynchronously using bit inception.
 
@@ -343,10 +343,10 @@ class AsyncReader(typing.AsyncIterable[bytes], abc.ABC):
     detail is left to each implementation of this class to define.
     """
 
-    filename: str = attrs.field(repr=True)
+    filename: str
     """The filename of the resource."""
 
-    mimetype: str | None = attrs.field(repr=True)
+    mimetype: str | None
     """The mimetype of the resource. May be [`None`][] if not known."""
 
     async def data_uri(self) -> str:
@@ -395,10 +395,10 @@ class AsyncReaderContextManager(abc.ABC, typing.Generic[ReaderImplT]):
             return None
 
 
-@attrs.define(weakref_slot=False)
+@dataclasses.dataclass(slots=True)
 @typing.final
 class _NoOpAsyncReaderContextManagerImpl(AsyncReaderContextManager[ReaderImplT]):
-    impl: ReaderImplT = attrs.field()
+    impl: ReaderImplT
 
     @typing_extensions.override
     async def __aenter__(self) -> ReaderImplT:
@@ -566,29 +566,29 @@ class Resource(abc.ABC, typing.Generic[ReaderImplT]):
 ###################
 
 
-@attrs.define(weakref_slot=False)
+@dataclasses.dataclass(slots=True)
 class WebReader(AsyncReader):
     """Asynchronous reader to use to read data from a web resource."""
 
-    stream: aiohttp.StreamReader = attrs.field(repr=False)
+    stream: aiohttp.StreamReader = dataclasses.field(repr=False)
     """The [`aiohttp.StreamReader`][] to read the content from."""
 
-    url: str = attrs.field(repr=False)
+    url: str = dataclasses.field(repr=False)
     """The URL being read from."""
 
-    status: int = attrs.field()
+    status: int
     """The initial HTTP response status."""
 
-    reason: str = attrs.field()
+    reason: str
     """The HTTP response status reason."""
 
-    charset: str | None = attrs.field()
+    charset: str | None
     """Optional character set information, if known."""
 
-    size: int | None = attrs.field()
+    size: int | None
     """The size of the resource, if known."""
 
-    head_only: bool = attrs.field()
+    head_only: bool
     """If [`True`][], then only the HEAD was requested.
 
     In this case, reading data off the object will return an empty
@@ -822,7 +822,7 @@ class URL(WebResource):
 ########################################
 
 
-@attrs.define(weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class ThreadedFileReader(AsyncReader):
     """Asynchronous file reader that reads a resource from local storage.
 
@@ -831,8 +831,20 @@ class ThreadedFileReader(AsyncReader):
     do not need to be pickled to be communicated.
     """
 
-    _executor: concurrent.futures.ThreadPoolExecutor | None = attrs.field(alias="executor")
-    _pointer: typing.BinaryIO = attrs.field(alias="pointer")
+    _executor: concurrent.futures.ThreadPoolExecutor | None
+    _pointer: typing.BinaryIO
+
+    def __init__(
+        self,
+        filename: str,
+        mimetype: str | None,
+        executor: concurrent.futures.ThreadPoolExecutor | None,
+        pointer: typing.BinaryIO,
+    ) -> None:
+        self.filename = filename
+        self.mimetype = mimetype
+        self._executor = executor
+        self._pointer = pointer
 
     @typing_extensions.override
     async def __aiter__(self) -> typing.AsyncGenerator[typing.Any, bytes]:
@@ -854,13 +866,13 @@ def _close_opened_file(future: asyncio.Future[typing.BinaryIO]) -> None:
         future.result().close()
 
 
-@attrs.define(weakref_slot=False)
+@dataclasses.dataclass(slots=True)
 @typing.final
 class _ThreadedFileReaderContextManagerImpl(AsyncReaderContextManager[ThreadedFileReader]):
-    executor: concurrent.futures.ThreadPoolExecutor | None = attrs.field()
-    file: typing.BinaryIO | None = attrs.field(default=None, init=False)
-    filename: str = attrs.field()
-    path: pathlib.Path = attrs.field()
+    executor: concurrent.futures.ThreadPoolExecutor | None
+    file: typing.BinaryIO | None = dataclasses.field(default=None, init=False)
+    filename: str
+    path: pathlib.Path
 
     @typing_extensions.override
     async def __aenter__(self) -> ThreadedFileReader:
@@ -1004,11 +1016,11 @@ class File(Resource[ThreadedFileReader]):
 ########################################################################
 
 
-@attrs.define(weakref_slot=False)
+@dataclasses.dataclass(slots=True)
 class IteratorReader(AsyncReader):
     """Asynchronous file reader that operates on in-memory data."""
 
-    data: bytes | LazyByteIteratorish = attrs.field()
+    data: bytes | LazyByteIteratorish
     """The data that will be yielded in chunks."""
 
     @typing_extensions.override

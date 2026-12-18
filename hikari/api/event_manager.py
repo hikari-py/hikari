@@ -216,7 +216,7 @@ class EventManager(abc.ABC):
         derives from [`hikari.events.base_events.Event`][].
 
         ```py
-        import attrs
+        import dataclasses
 
         from hikari.traits import RESTAware
         from hikari.events.base_events import Event
@@ -224,20 +224,21 @@ class EventManager(abc.ABC):
         from hikari.snowflakes import Snowflake
 
 
-        @attrs.define()
+        @dataclasses.dataclass(slots=True)
         class EveryoneMentionedEvent(Event):
-            app: RESTAware = attrs.field()
+            # field() stops the abstract Event.app property being used as the default
+            app: RESTAware = dataclasses.field()
 
-            author: User = attrs.field()
+            author: User
             '''The user who mentioned everyone.'''
 
-            content: str = attrs.field()
+            content: str
             '''The message that was sent.'''
 
-            message_id: Snowflake = attrs.field()
+            message_id: Snowflake
             '''The message ID.'''
 
-            channel_id: Snowflake = attrs.field()
+            channel_id: Snowflake
             '''The channel ID.'''
         ```
 

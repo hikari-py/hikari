@@ -25,6 +25,7 @@ from __future__ import annotations
 __all__: typing.Sequence[str] = ("EventManagerBase", "EventStream", "filtered")
 
 import asyncio
+import dataclasses
 import inspect
 import itertools
 import logging
@@ -32,8 +33,6 @@ import types
 import typing
 import warnings
 import weakref
-
-import attrs
 
 from hikari import errors
 from hikari import iterators
@@ -295,24 +294,24 @@ def filtered(
     return decorator
 
 
-@attrs.define(weakref_slot=False)
+@dataclasses.dataclass(slots=True)
 class _Consumer:
-    callback: _ConsumerT = attrs.field(hash=True)
+    callback: _ConsumerT
     """The callback function for this consumer."""
 
-    events_bitmask: int = attrs.field()
+    events_bitmask: int
     """The registered events bitmask."""
 
-    is_caching: bool = attrs.field()
+    is_caching: bool
     """Cached value of whether or not this consumer is making cache calls in the current env."""
 
-    accepts_raw: bool = attrs.field(default=False)
+    accepts_raw: bool = False
     """Whether the callback can take the undecoded [`msgspec.Raw`][] payload."""
 
-    listener_group_count: int = attrs.field(init=False, default=0)
+    listener_group_count: int = dataclasses.field(init=False, default=0)
     """The number of listener groups registered to this consumer."""
 
-    waiter_group_count: int = attrs.field(init=False, default=0)
+    waiter_group_count: int = dataclasses.field(init=False, default=0)
     """The number of waiters groups registered to this consumer."""
 
     @property

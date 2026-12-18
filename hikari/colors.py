@@ -24,13 +24,11 @@ from __future__ import annotations
 
 __all__: typing.Sequence[str] = ("Color", "ColorGradient", "Colorish")
 
+import dataclasses
 import re
 import string
 import typing
 
-import attrs
-
-from hikari.internal import attrs_extensions
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
@@ -598,8 +596,7 @@ Web-safe colours are three hex-digits wide, `XYZ` becomes `XXYYZZ` in full-form.
 """
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(kw_only=True, slots=True)
 class ColorGradient:
     """Represents a color gradient, as used for role colors.
 
@@ -607,17 +604,17 @@ class ColorGradient:
     [`hikari.colors.Colorish`][] values.
     """
 
-    primary_color: Color = attrs.field(repr=True)
+    primary_color: Color
     """The primary color of the gradient."""
 
-    secondary_color: Color | None = attrs.field(default=None, repr=True)
+    secondary_color: Color | None = None
     """The secondary color of the gradient, if set.
 
     When used as a role's colors, this can only be set if the guild has the
     [`hikari.guilds.GuildFeature.ENHANCED_ROLE_COLORS`][] feature.
     """
 
-    tertiary_color: Color | None = attrs.field(default=None, repr=True)
+    tertiary_color: Color | None = None
     """The tertiary color of the gradient, if set.
 
     When used as a role's colors, this will turn the gradient into a

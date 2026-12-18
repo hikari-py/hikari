@@ -24,16 +24,14 @@ from __future__ import annotations
 
 __all__: typing.Sequence[str] = ("CDNRoute", "CompiledRoute", "Route")
 
+import dataclasses
 import math
 import re
 import typing
 import urllib.parse
 
-import attrs
-
 from hikari import files
 from hikari import undefined
-from hikari.internal import attrs_extensions
 from hikari.internal import data_binding
 from hikari.internal import typing_extensions
 
@@ -47,10 +45,8 @@ MAJOR_PARAM_COMBOS: typing.Mapping[frozenset[str], typing.Callable[[typing.Mappi
 }
 
 
-# This could be frozen, except attrs' docs advise against this for performance
-# reasons when using slotted classes.
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, weakref_slot=False)
+# Not frozen, as frozen dataclasses are slower to construct.
+@dataclasses.dataclass(unsafe_hash=True, slots=True)
 @typing.final
 class CompiledRoute:
     """A compiled representation of a route to a specific resource.
@@ -59,13 +55,13 @@ class CompiledRoute:
     [`Route`][] is treated as a template, this is treated as an instance.
     """
 
-    major_param_hash: str = attrs.field()
+    major_param_hash: str
     """The major parameters in a bucket hash-compatible representation."""
 
-    route: Route = attrs.field()
+    route: Route
     """The route this compiled route was created from."""
 
-    compiled_path: str = attrs.field()
+    compiled_path: str
     """The compiled route path to use."""
 
     @property
@@ -115,8 +111,7 @@ class CompiledRoute:
         return f"{self.method} {self.compiled_path}"
 
 
-@attrs_extensions.with_copy
-@attrs.define(hash=False, eq=False, weakref_slot=False)
+@dataclasses.dataclass(eq=False, slots=True)
 @typing.final
 class Route:
     """A template used to create compiled routes for specific parameters.
@@ -132,19 +127,19 @@ class Route:
         The template string for the path to use.
     """
 
-    method: str = attrs.field()
+    method: str
     """The HTTP method."""
 
-    path_template: str = attrs.field()
+    path_template: str
     """The template string used for the path."""
 
-    major_params: frozenset[str] | None = attrs.field(repr=False, init=False, default=None)
+    major_params: frozenset[str] | None = dataclasses.field(repr=False, init=False, default=None)
     """The optional major parameter name combination for this endpoint."""
 
-    ratelimit_hash: int | None = attrs.field(repr=False, default=None)
+    ratelimit_hash: int | None = dataclasses.field(repr=False, default=None)
     """The rate limit hash for this endpoint."""
 
-    has_ratelimits: bool = attrs.field(repr=False, default=True)
+    has_ratelimits: bool = dataclasses.field(repr=False, default=True)
     """Whether this route is affected by ratelimits.
 
     This should be left as [`True`][] (the default) for most routes. This
@@ -152,7 +147,7 @@ class Route:
     be a bit more efficient with them.
     """
 
-    def __attrs_post_init__(self) -> None:
+    def __post_init__(self) -> None:
         match = PARAM_REGEX.findall(self.path_template)
         for major_param_combo in MAJOR_PARAM_COMBOS:
             if major_param_combo.issubset(match):
@@ -197,23 +192,20 @@ def _cdn_valid_formats_converter(values: typing.AbstractSet[str]) -> frozenset[s
     return frozenset(v.upper() for v in values)
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, weakref_slot=False)
+@dataclasses.dataclass(unsafe_hash=True, slots=True)
 @typing.final
 class CDNRoute:
     """Route implementation for a CDN resource."""
 
-    path_template: str = attrs.field()
+    path_template: str
     """Template string for this endpoint."""
 
-    valid_formats: typing.AbstractSet[str] = attrs.field(
-        converter=_cdn_valid_formats_converter, eq=False, hash=False, repr=False
-    )
+    valid_formats: typing.AbstractSet[str] = dataclasses.field(compare=False, repr=False)
     """Valid file formats for this endpoint."""
 
-    @valid_formats.validator
-    def _(self, _: attrs.Attribute[typing.AbstractSet[str]], values: typing.AbstractSet[str]) -> None:
-        if not values:
+    def __post_init__(self) -> None:
+        self.valid_formats = _cdn_valid_formats_converter(self.valid_formats)
+        if not self.valid_formats:
             msg = f"{self.path_template} must have at least one valid format set"
             raise ValueError(msg)
 
