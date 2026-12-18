@@ -21,11 +21,16 @@
 from __future__ import annotations
 
 import copy
+import datetime
 
 import mock
 
+from hikari import channels
+from hikari import messages
 from hikari import snowflakes
 from hikari import stickers
+from hikari import undefined
+from hikari import users
 from hikari.internal import cache
 from hikari.internal import collections
 
@@ -89,3 +94,52 @@ class TestStickerData:
         assert data.user is refcell.return_value
         mock_copy.assert_called_once_with(mock_user)
         refcell.assert_called_once_with(mock_copy.return_value)
+
+
+class TestMessageData:
+    def test_build_from_entity_when_actor_not_passed(self) -> None:
+        mock_author = mock.MagicMock(users.User)
+        mock_actor = mock.MagicMock(users.User)
+        message = messages.Message(
+            app=mock.Mock(),
+            id=snowflakes.Snowflake(123),
+            channel_id=snowflakes.Snowflake(456),
+            guild_id=snowflakes.Snowflake(789),
+            channel_type=channels.ChannelType.GUILD_TEXT,
+            author=mock_author,
+            actor=mock_actor,
+            member=None,
+            content=None,
+            timestamp=datetime.datetime(2020, 7, 30, 7, 10, 9, 550233, tzinfo=datetime.UTC),
+            edited_timestamp=None,
+            is_tts=False,
+            user_mentions=undefined.UNDEFINED,
+            role_mention_ids=undefined.UNDEFINED,
+            channel_mentions=undefined.UNDEFINED,
+            mentions_everyone=undefined.UNDEFINED,
+            attachments=(),
+            embeds=(),
+            poll=None,
+            reactions=(),
+            is_pinned=False,
+            webhook_id=None,
+            type=messages.MessageType.GUILD_MEMBER_JOIN,
+            activity=None,
+            application=None,
+            message_reference=None,
+            message_snapshots=(),
+            flags=messages.MessageFlag.NONE,
+            nonce=None,
+            referenced_message=None,
+            stickers=(),
+            application_id=None,
+            components=(),
+            thread=None,
+            interaction_metadata=None,
+        )
+
+        data = cache.MessageData.build_from_entity(message)
+
+        assert data.actor is not None
+        assert data.actor.object == mock_actor
+        assert data.actor.object is not mock_actor

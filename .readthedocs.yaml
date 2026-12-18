@@ -6,8 +6,7 @@ build:
     # NOTE: This should be kept up to date with ci.yml
     python: "3.13"
   commands:
-    - asdf plugin add uv
-    - asdf install uv latest
-    - asdf global uv latest
+    # Installing the latest uv breaks the build once it leaves the range pyproject.toml requires
+    - pip install "uv$(grep -m1 required-version pyproject.toml | cut -d\" -f2)"
     - uv sync --frozen --only-group nox
     - .venv/bin/nox -s mkdocs

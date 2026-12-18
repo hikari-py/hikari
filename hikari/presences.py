@@ -143,7 +143,7 @@ class ActivityAssets:
         self,
         *,
         asset: str | None,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -173,7 +173,7 @@ class ActivityAssets:
     def make_large_image_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -191,7 +191,7 @@ class ActivityAssets:
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -220,7 +220,7 @@ class ActivityAssets:
     def make_small_image_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -238,7 +238,7 @@ class ActivityAssets:
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -413,6 +413,9 @@ class ClientStatus:
 
     web: Status | str = attrs.field(repr=True)
     """The status of the target user's web session."""
+
+    vr: Status | str = attrs.field(repr=True)
+    """The status of the target user's virtual reality session."""
 
 
 @attrs_extensions.with_copy

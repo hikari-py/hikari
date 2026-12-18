@@ -282,25 +282,32 @@ other internal settings in the interpreter.
 
 If you have a C compiler (Microsoft VC++ Redistributable 14.0 or newer, or a modern copy of GCC/G++, Clang, etc), it is
 recommended you install Hikari using `pip install -U hikari[speedups]`. This will install `aiohttp` with its available
-speedups, `ciso8601` and `orjson` which will provide you with a substantial performance boost.
+speedups and `ciso8601` which will provide you with a substantial performance boost.
 
 ### `uvloop`
 
 **If you use a UNIX-like system**, you will get additional performance benefits from using a library called `uvloop`.
 This replaces the default `asyncio` event loop with one that uses `libuv` internally. You can run `pip install uvloop`
-and then amend your script to be something similar to the following example to utilise it in your application:
+and then pass its loop factory to `run` to utilise it in your application:
 
 ```py
-import asyncio
 import os
 
+import hikari
+
+bot = hikari.GatewayBot("...")
+
+loop_factory = None
 if os.name != "nt":
     import uvloop
-    asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
 
+    loop_factory = uvloop.new_event_loop
 
-# Your code goes here
+bot.run(loop_factory=loop_factory)
 ```
+
+`loop_factory` requires Python 3.12 or newer. On Python 3.11, call `asyncio.set_event_loop(uvloop.new_event_loop())`
+before `run` instead.
 
 ## Show your support!
 

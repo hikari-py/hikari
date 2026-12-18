@@ -342,18 +342,25 @@ class RESTBucket(rate_limits.WindowedBurstRateLimiter):
         """
         if self._in_transit >= self.limit:
             async with self._transit_event_lock:
-                self._transit_complete_event = asyncio.Event()
-                await self._transit_complete_event.wait()
+                while self._in_transit >= self.limit:
+                    self._transit_complete_event = asyncio.Event()
+                    await self._transit_complete_event.wait()
 
         self._in_transit += 1
 
         if self._is_unknown:
             return
 
+        try:
+            await self._acquire_rate_limits()
+        except BaseException:
+            self.release()
+            raise
+
+    async def _acquire_rate_limits(self) -> None:
         now = time.time()
 
         if self.remaining == 0 and self.move_at - now > self._max_rate_limit:
-            self._in_transit -= 1
             raise errors.RateLimitTooLongError(
                 route=self._compiled_route,
                 is_global=False,
@@ -368,7 +375,6 @@ class RESTBucket(rate_limits.WindowedBurstRateLimiter):
 
         global_ratelimit = self._global_ratelimit
         if global_ratelimit.reset_at and (global_ratelimit.reset_at - now) > self._max_rate_limit:
-            self._in_transit -= 1
             raise errors.RateLimitTooLongError(
                 route=self._compiled_route,
                 is_global=True,

@@ -35,7 +35,8 @@ dependencies = [
     "aiohttp~=3.14",
     "attrs~=26.1",
     "colorlog~=6.10",
-    "multidict~=6.7",
+    "msgspec~=0.23",
+    "multidict~=7.2",
 ]
 scripts = { "hikari" = "hikari.cli:main" }
 
@@ -67,7 +68,6 @@ speedups = [
     "aiohttp[speedups]",
     "hikari[zstd]",
     "ciso8601~=2.3",
-    "orjson~=3.11",
 ]
 server = ["pynacl~=1.6"]
 zstd = ["backports.zstd; python_version < '3.14'"]
@@ -85,11 +85,11 @@ dev = [{ include-group = "nox" }]
 nox = ["nox==2026.10.20"]
 
 codespell = ["codespell==2.4.3"]
-coverage = ["coverage[toml]==7.17.0"]
+coverage = ["coverage[toml]==7.18.0"]
 mkdocs = [
     "mkdocs==1.6.1",
     # Mkdocs Material
-    "mkdocs-material==9.8.0",
+    "mkdocs-material==9.8.3",
     # Docstring parsing for API reference
     "mkdocstrings[python]==1.0.8",
     "griffe-inherited-docstrings==1.1.4",
@@ -104,18 +104,18 @@ mkdocs = [
     # "mkdocs-glightbox==0.3.7",
 ]
 
-mypy = ["mypy[faster-cache]==2.4.1", { include-group = "types" }]
+mypy = ["mypy[faster-cache]==2.5.0", { include-group = "types" }]
 pyright = ["pyright==1.1.414", { include-group = "types" }]
 pytest = [
     "mock==5.2.0",
     "pytest==9.2.0",
-    "pytest-asyncio==1.4.1.post1",
+    "pytest-asyncio==1.5.0",
     "pytest-cov==7.1.0",
-    "pytest-randomly==5.0.0",
+    "pytest-randomly==5.1.0",
     { include-group = "coverage" },
 ]
 release = ["twine==7.0.0"]
-ruff = ["ruff==0.17.3"]
+ruff = ["ruff==0.17.8"]
 slotscheck = ["slotscheck==0.21.0"]
 towncrier = ["towncrier==26.9.0"]
 types = [
@@ -125,7 +125,7 @@ types = [
 ]
 
 [tool.uv]
-required-version = "~=0.13.0"
+required-version = "~=0.14.0"
 
 [tool.coverage.run]
 relative_files = true

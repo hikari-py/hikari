@@ -143,13 +143,17 @@ class TestCDNRoute:
             ("JPEG", "jpeg"),
             ("WEBP", "webp"),
             ("AWEBP", "webp"),
+            ("AVIF", "avif"),
+            ("AAVIF", "avif"),
             ("APNG", "png"),
             ("GIF", "gif"),
             ("LOTTIE", "json"),
         ],
     )
     def test_compile_uses_correct_extensions(self, input_file_format, expected_file_format):
-        route = routes.CDNRoute("/foo/bar", {"PNG", "JPG", "JPEG", "WEBP", "AWEBP", "APNG", "GIF", "LOTTIE"})
+        route = routes.CDNRoute(
+            "/foo/bar", {"PNG", "JPG", "JPEG", "WEBP", "AWEBP", "AVIF", "AAVIF", "APNG", "GIF", "LOTTIE"}
+        )
 
         compiled_url = route.compile("http://example.com", file_format=input_file_format)
 
@@ -190,12 +194,20 @@ class TestCDNRoute:
 
         route.compile("http://example.com", file_format="PNG")
 
-    def test_sets_animated_when_requesting_awebp(self):
-        route = routes.CDNRoute("/foo/bar", {"AWEBP"})
+    @pytest.mark.parametrize("file_format", ["AWEBP", "AAVIF"])
+    def test_sets_animated_when_requesting_animated_format(self, file_format):
+        route = routes.CDNRoute("/foo/bar", {"AWEBP", "AAVIF"})
 
-        compiled_url = route.compile("http://example.com", file_format="AWEBP", hash="a_boooob")
+        compiled_url = route.compile("http://example.com", file_format=file_format, hash="a_boooob")
 
         assert "animated=true" in compiled_url, f"compiled_url={compiled_url}"
+
+    @pytest.mark.parametrize("file_format", ["AWEBP", "AAVIF", "GIF", "APNG"])
+    def test_requesting_animated_format_for_static_asset_raises_TypeError(self, file_format):
+        route = routes.CDNRoute("/foo/bar/{hash}", {"AWEBP", "AAVIF", "GIF", "APNG"})
+
+        with pytest.raises(TypeError, match=f"This asset is not animated, so it cannot be retrieved as {file_format}."):
+            route.compile("http://example.com", file_format=file_format, hash="boooob")
 
     def test_sets_passthrough_when_requesting_png_on_apng_supporting_asset(self):
         route = routes.CDNRoute("/foo/bar", {"PNG", "APNG"})
@@ -284,10 +296,28 @@ class TestCDNRoute:
                 123456,
                 "http://example.com/baz/123456.webp?lossless=false",
             ),
+            (
+                "http://example.com",
+                "/{foo}/{bar}",
+                "AVIF",
+                {},
+                "baz",
+                "bork qux",
+                "http://example.com/baz/bork%20qux.avif",
+            ),
+            (
+                "http://example.com",
+                "/{foo}/{bar}",
+                "AAVIF",
+                {"size": 128},
+                "baz",
+                123456,
+                "http://example.com/baz/123456.avif?size=128&animated=true",
+            ),
         ],
     )
     def test_compile_generates_expected_url(self, base_url, template, file_format, kwds, foo, bar, expected_url):
-        route = routes.CDNRoute(template, {"PNG", "GIF", "JPG", "WEBP", "APNG"})
+        route = routes.CDNRoute(template, {"PNG", "GIF", "JPG", "WEBP", "AVIF", "AAVIF", "APNG"})
 
         actual_url = route.compile(base_url=base_url, file_format=file_format, foo=foo, bar=bar, **kwds)
 

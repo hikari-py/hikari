@@ -50,6 +50,7 @@ from hikari.impl import entity_factory as entity_factory_impl
 from hikari.impl import interaction_server as interaction_server_impl
 from hikari.impl import rest as rest_impl
 from hikari.interactions import base_interactions
+from hikari.internal import data_binding
 from tests.hikari import hikari_test_helpers
 
 
@@ -263,43 +264,27 @@ class TestInteractionServer:
     def test___init__(
         self, mock_rest_client: rest_impl.RESTClientImpl, mock_entity_factory: entity_factory_impl.EntityFactoryImpl
     ):
-        mock_dumps = object()
-        mock_loads = object()
-
         stack = contextlib.ExitStack()
         stack.enter_context(mock.patch.object(aiohttp.web, "Application"))
 
         with stack:
             result = interaction_server_impl.InteractionServer(
-                dumps=mock_dumps,
-                entity_factory=mock_entity_factory,
-                loads=mock_loads,
-                rest_client=mock_rest_client,
-                public_key=None,
+                entity_factory=mock_entity_factory, rest_client=mock_rest_client, public_key=None
             )
 
-        assert result._dumps is mock_dumps
         assert result._entity_factory is mock_entity_factory
-        assert result._loads is mock_loads
         assert result._rest_client is mock_rest_client
         assert result._public_key is None
 
     def test___init___with_public_key(
         self, mock_rest_client: rest_impl.RESTClientImpl, mock_entity_factory: entity_factory_impl.EntityFactoryImpl
     ):
-        mock_dumps = object()
-        mock_loads = object()
-
         stack = contextlib.ExitStack()
         stack.enter_context(mock.patch.object(aiohttp.web, "Application"))
 
         with stack:
             result = interaction_server_impl.InteractionServer(
-                dumps=mock_dumps,
-                entity_factory=mock_entity_factory,
-                loads=mock_loads,
-                rest_client=mock_rest_client,
-                public_key=None,
+                entity_factory=mock_entity_factory, rest_client=mock_rest_client, public_key=None
             )
 
         assert result._public_key is None
@@ -1035,7 +1020,6 @@ class TestInteractionServer:
     ):
         mock_interaction_server._public_key = mock.Mock()
         mock_exception = TypeError("OK")
-        mock_interaction_server._dumps = mock.Mock(side_effect=mock_exception)
         mock_entity_factory.deserialize_interaction.return_value = base_interactions.PartialInteraction(
             app=None,
             id=123,
@@ -1060,7 +1044,10 @@ class TestInteractionServer:
             base_interactions.PartialInteraction, mock.AsyncMock(return_value=mock_builder)
         )
 
-        with mock.patch.object(asyncio, "get_running_loop") as get_running_loop:
+        with (
+            mock.patch.object(data_binding, "default_json_dumps", side_effect=mock_exception),
+            mock.patch.object(asyncio, "get_running_loop") as get_running_loop,
+        ):
             result = await mock_interaction_server.on_interaction(b'{"type": 2}', b"signature", b"timestamp")
 
             get_running_loop.return_value.call_exception_handler.assert_called_once_with(

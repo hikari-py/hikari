@@ -178,3 +178,44 @@ async def test_generate_bad_request_error_with_json_response(data, expected_erro
 
     error.assert_called_once_with("https://some.url", {}, data, "raw message", 123, errors=expected_errors)
     assert returned is error()
+
+
+def _stub_response(status, body):
+    return mock.Mock(real_url="https://some.url", status=status, headers={}, read=mock.AsyncMock(return_value=body))
+
+
+@pytest.mark.parametrize("body", [b'"Not Found"', b"[]", b"null", b"404"])
+@pytest.mark.asyncio
+async def test_generate_error_response_when_json_body_is_not_an_object(body):
+    response = _stub_response(http.HTTPStatus.NOT_FOUND, body)
+
+    returned = await net.generate_error_response(response)
+
+    assert type(returned) is errors.NotFoundError
+
+
+@pytest.mark.asyncio
+async def test_generate_error_response_ignores_non_string_message():
+    response = _stub_response(http.HTTPStatus.BAD_REQUEST, b'{"message": {"detail": "gone"}}')
+
+    returned = await net.generate_error_response(response)
+
+    assert returned.message == ""
+
+
+@pytest.mark.asyncio
+async def test_generate_error_response_ignores_non_integer_code():
+    response = _stub_response(http.HTTPStatus.BAD_REQUEST, b'{"code": "E400"}')
+
+    returned = await net.generate_error_response(response)
+
+    assert returned.code == 0
+
+
+@pytest.mark.asyncio
+async def test_generate_error_response_ignores_non_object_errors():
+    response = _stub_response(http.HTTPStatus.BAD_REQUEST, b'{"errors": ["nope"]}')
+
+    returned = await net.generate_error_response(response)
+
+    assert returned.errors is None
