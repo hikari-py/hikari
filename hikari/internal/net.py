@@ -44,14 +44,22 @@ async def generate_error_response(response: aiohttp.ClientResponse) -> errors.HT
 
     # Little hack to stop mypy from complaining when using `*args`
     args: list[typing.Any] = [real_url, response.headers, raw_body]
+    raw_error_array: data_binding.JSONObject | None = None
+
     try:
-        json_body = data_binding.default_json_loads(await response.read())
-        assert isinstance(json_body, dict)
-        args.append(json_body.get("message", ""))
-        args.append(json_body.get("code", 0))
-        raw_error_array: data_binding.JSONObject | None = json_body.get("errors")
+        json_body = data_binding.default_json_loads(raw_body)
     except msgspec.DecodeError:
-        raw_error_array = None
+        json_body = None
+
+    # URL resources can be served by any host, so the body may not follow Discord's error format.
+    if isinstance(json_body, dict):
+        message = json_body.get("message")
+        code = json_body.get("code")
+        error_array = json_body.get("errors")
+
+        args.append(message if isinstance(message, str) else "")
+        args.append(code if isinstance(code, int) else 0)
+        raw_error_array = error_array if isinstance(error_array, dict) else None
 
     if response.status == http.HTTPStatus.BAD_REQUEST:
         return errors.BadRequestError(*args, errors=raw_error_array)

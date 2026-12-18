@@ -178,3 +178,49 @@ async def test_generate_bad_request_error_with_json_response(data, expected_erro
 
     error.assert_called_once_with("https://some.url", {}, data, "raw message", 123, errors=expected_errors)
     assert returned is error()
+
+
+@pytest.mark.parametrize("body", [b'"Not Found"', b"[]", b"null", b"404"])
+@pytest.mark.asyncio
+async def test_generate_error_response_when_json_body_is_not_an_object(body):
+    class StubResponse:
+        real_url = "https://some.url"
+        status = http.HTTPStatus.NOT_FOUND
+        headers = {}
+
+        async def read(self):
+            return body
+
+    returned = await net.generate_error_response(StubResponse())
+
+    assert isinstance(returned, errors.NotFoundError)
+    assert returned.raw_body == body
+    assert returned.message == ""
+    assert returned.code == 0
+
+
+@pytest.mark.parametrize(
+    ("body", "expected_message"),
+    [
+        (b'{"message": {"detail": "gone"}}', ""),
+        (b'{"message": "bad", "code": "E400"}', "bad"),
+        (b'{"message": "bad", "errors": ["nope"]}', "bad"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_generate_error_response_ignores_json_fields_with_unexpected_types(body, expected_message):
+    class StubResponse:
+        real_url = "https://some.url"
+        status = http.HTTPStatus.BAD_REQUEST
+        headers = {}
+
+        async def read(self):
+            return body
+
+    returned = await net.generate_error_response(StubResponse())
+
+    assert isinstance(returned, errors.BadRequestError)
+    assert returned.message == expected_message
+    assert returned.code == 0
+    assert returned.errors is None
+    assert "https://some.url" in str(returned)
