@@ -49,6 +49,7 @@ __all__: typing.Sequence[str] = (
     "VoiceError",
 )
 
+import dataclasses
 import http
 import typing
 
@@ -66,6 +67,11 @@ if typing.TYPE_CHECKING:
 
 
 _ErrorT = typing.TypeVar("_ErrorT", bound=BaseException)
+
+
+def _set_args(error: BaseException) -> None:
+    # Like attrs did: every init value goes in args, which pickling and the default str() use.
+    error.args = tuple(getattr(error, field.name) for field in dataclasses.fields(error) if field.init)  # type: ignore[arg-type]
 
 
 def _copy_error(error: _ErrorT) -> _ErrorT:
@@ -86,6 +92,9 @@ class HikariError(RuntimeError):
 
     __match_args__: typing.ClassVar[tuple[str, ...]] = ()
 
+    def __post_init__(self) -> None:
+        _set_args(self)
+
     # Copied by the REST client before re-raising.
     __copy__ = _copy_error
 
@@ -102,6 +111,7 @@ class HikariWarning(RuntimeWarning):
     __match_args__: typing.ClassVar[tuple[str, ...]] = ()
 
 
+@dataclasses.dataclass(eq=False, repr=False)
 class HikariInterrupt(KeyboardInterrupt):
     """Exception raised when a kill signal is handled internally."""
 
@@ -111,18 +121,15 @@ class HikariInterrupt(KeyboardInterrupt):
     signame: str
     """The signal name that was raised."""
 
-    __match_args__ = ("signum", "signame")
-
-    def __init__(self, signum: int, signame: str) -> None:
-        self.signum = signum
-        self.signame = signame
-        BaseException.__init__(self, signum, signame)
+    def __post_init__(self) -> None:
+        _set_args(self)
 
     @typing_extensions.override
     def __str__(self) -> str:
         return f"Signal {self.signum} ({self.signame}) received"
 
 
+@dataclasses.dataclass(eq=False, repr=False)
 class ComponentStateConflictError(HikariError):
     """Exception thrown when an action cannot be executed in the component's current state.
 
@@ -133,45 +140,29 @@ class ComponentStateConflictError(HikariError):
     reason: str
     """A string to explain the issue."""
 
-    __match_args__ = ("reason",)
-
-    def __init__(self, reason: str) -> None:
-        self.reason = reason
-        BaseException.__init__(self, reason)
-
     @typing_extensions.override
     def __str__(self) -> str:
         return self.reason
 
 
+@dataclasses.dataclass(eq=False, repr=False)
 class UnrecognisedEntityError(HikariError):
     """An exception thrown when an unrecognised entity is found."""
 
     reason: str
     """A string to explain the issue."""
 
-    __match_args__ = ("reason",)
-
-    def __init__(self, reason: str) -> None:
-        self.reason = reason
-        BaseException.__init__(self, reason)
-
     @typing_extensions.override
     def __str__(self) -> str:
         return self.reason
 
 
+@dataclasses.dataclass(eq=False, repr=False)
 class GatewayError(HikariError):
     """A base exception type for anything that can be thrown by the Gateway."""
 
     reason: str
     """A string to explain the issue."""
-
-    __match_args__ = ("reason",)
-
-    def __init__(self, reason: str) -> None:
-        self.reason = reason
-        BaseException.__init__(self, reason)
 
     @typing_extensions.override
     def __str__(self) -> str:
@@ -272,13 +263,14 @@ class GatewayConnectionError(GatewayError):
         return f"Failed to connect to server: {self.reason!r}"
 
 
+@dataclasses.dataclass(eq=False, repr=False)
 class GatewayServerClosedConnectionError(GatewayError):
     """An exception raised when the server closes the connection."""
 
-    code: ShardCloseCode | int | None
+    code: ShardCloseCode | int | None = None
     """Return the close code that was received, if there is one."""
 
-    can_reconnect: bool
+    can_reconnect: bool = False
     """Return [`True`][] if we can recover from this closure.
 
     If [`True`][], it will try to reconnect after this is raised rather
@@ -286,14 +278,6 @@ class GatewayServerClosedConnectionError(GatewayError):
     be raised, thus stopping the application unless handled explicitly by the
     user.
     """
-
-    __match_args__ = ("reason", "code", "can_reconnect")
-
-    def __init__(self, reason: str, code: ShardCloseCode | int | None = None, can_reconnect: bool = False) -> None:  # noqa: FBT001, FBT002
-        self.reason = reason
-        self.code = code
-        self.can_reconnect = can_reconnect
-        BaseException.__init__(self, reason, code, can_reconnect)
 
     @typing_extensions.override
     def __str__(self) -> str:
@@ -313,6 +297,7 @@ class HTTPError(HikariError):
         BaseException.__init__(self, message)
 
 
+@dataclasses.dataclass(eq=False, repr=False)
 class HTTPResponseError(HTTPError):
     """Base exception for an erroneous HTTP response."""
 
@@ -332,30 +317,11 @@ class HTTPResponseError(HTTPError):
     raw_body: typing.Any
     """The response body."""
 
-    message: str
+    message: str = ""
     """The error message."""
 
-    code: int
+    code: int = 0
     """The error code."""
-
-    __match_args__ = ("url", "status", "headers", "raw_body", "message", "code")
-
-    def __init__(
-        self,
-        url: str,
-        status: http.HTTPStatus | int,
-        headers: data_binding.Headers,
-        raw_body: typing.Any,  # noqa: ANN401
-        message: str = "",
-        code: int = 0,
-    ) -> None:
-        self.url = url
-        self.status = status
-        self.headers = headers
-        self.raw_body = raw_body
-        self.message = message
-        self.code = code
-        BaseException.__init__(self, url, status, headers, raw_body, message, code)
 
     @typing_extensions.override
     def __str__(self) -> str:
@@ -408,13 +374,14 @@ def _dump_errors(obj: data_binding.JSONObject, obj_string: str = "") -> str:
     return string
 
 
+@dataclasses.dataclass(eq=False, repr=False)
 class BadRequestError(ClientHTTPResponseError):
     """Raised when you send an invalid request somehow."""
 
-    status: http.HTTPStatus
+    status: http.HTTPStatus = dataclasses.field(default=http.HTTPStatus.BAD_REQUEST, init=False)
     """The HTTP status code for the response."""
 
-    errors: typing.Mapping[str, data_binding.JSONObject] | None
+    errors: typing.Mapping[str, data_binding.JSONObject] | None = dataclasses.field(default=None, kw_only=True)
     """Dict of top level field names to field specific error paths.
 
     For more information, this error format is loosely defined at
@@ -422,29 +389,7 @@ class BadRequestError(ClientHTTPResponseError):
     returned for 50035 errors.
     """
 
-    _cached_str: str | None
-
-    __match_args__ = ("url", "headers", "raw_body", "message", "code")
-
-    def __init__(
-        self,
-        url: str,
-        headers: data_binding.Headers,
-        raw_body: typing.Any,  # noqa: ANN401
-        message: str = "",
-        code: int = 0,
-        *,
-        errors: typing.Mapping[str, data_binding.JSONObject] | None = None,
-    ) -> None:
-        self.url = url
-        self.headers = headers
-        self.raw_body = raw_body
-        self.message = message
-        self.code = code
-        self.status = http.HTTPStatus.BAD_REQUEST
-        self.errors = errors
-        self._cached_str = None
-        BaseException.__init__(self, url, headers, raw_body, message, code, errors)
+    _cached_str: str | None = dataclasses.field(default=None, init=False)
 
     @typing_extensions.override
     def __str__(self) -> str:
@@ -464,31 +409,15 @@ class BadRequestError(ClientHTTPResponseError):
         return value
 
 
+@dataclasses.dataclass(eq=False, repr=False)
 class UnauthorizedError(ClientHTTPResponseError):
     """Raised when you are not authorized to access a specific resource."""
 
-    status: http.HTTPStatus
+    status: http.HTTPStatus = dataclasses.field(default=http.HTTPStatus.UNAUTHORIZED, init=False)
     """The HTTP status code for the response."""
 
-    __match_args__ = ("url", "headers", "raw_body", "message", "code")
 
-    def __init__(
-        self,
-        url: str,
-        headers: data_binding.Headers,
-        raw_body: typing.Any,  # noqa: ANN401
-        message: str = "",
-        code: int = 0,
-    ) -> None:
-        self.url = url
-        self.headers = headers
-        self.raw_body = raw_body
-        self.message = message
-        self.code = code
-        self.status = http.HTTPStatus.UNAUTHORIZED
-        BaseException.__init__(self, url, headers, raw_body, message, code)
-
-
+@dataclasses.dataclass(eq=False, repr=False)
 class ForbiddenError(ClientHTTPResponseError):
     """Raised when you are not allowed to access a specific resource.
 
@@ -497,53 +426,19 @@ class ForbiddenError(ClientHTTPResponseError):
     to use a specific endpoint.
     """
 
-    status: http.HTTPStatus
+    status: http.HTTPStatus = dataclasses.field(default=http.HTTPStatus.FORBIDDEN, init=False)
     """The HTTP status code for the response."""
 
-    __match_args__ = ("url", "headers", "raw_body", "message", "code")
 
-    def __init__(
-        self,
-        url: str,
-        headers: data_binding.Headers,
-        raw_body: typing.Any,  # noqa: ANN401
-        message: str = "",
-        code: int = 0,
-    ) -> None:
-        self.url = url
-        self.headers = headers
-        self.raw_body = raw_body
-        self.message = message
-        self.code = code
-        self.status = http.HTTPStatus.FORBIDDEN
-        BaseException.__init__(self, url, headers, raw_body, message, code)
-
-
+@dataclasses.dataclass(eq=False, repr=False)
 class NotFoundError(ClientHTTPResponseError):
     """Raised when something is not found."""
 
-    status: http.HTTPStatus
+    status: http.HTTPStatus = dataclasses.field(default=http.HTTPStatus.NOT_FOUND, init=False)
     """The HTTP status code for the response."""
 
-    __match_args__ = ("url", "headers", "raw_body", "message", "code")
 
-    def __init__(
-        self,
-        url: str,
-        headers: data_binding.Headers,
-        raw_body: typing.Any,  # noqa: ANN401
-        message: str = "",
-        code: int = 0,
-    ) -> None:
-        self.url = url
-        self.headers = headers
-        self.raw_body = raw_body
-        self.message = message
-        self.code = code
-        self.status = http.HTTPStatus.NOT_FOUND
-        BaseException.__init__(self, url, headers, raw_body, message, code)
-
-
+@dataclasses.dataclass(eq=False, repr=False, kw_only=True)
 class RateLimitTooLongError(HTTPError):
     """Internal error raised if the wait for a rate limit is too long.
 
@@ -577,35 +472,17 @@ class RateLimitTooLongError(HTTPError):
     period: float | None
     """How long the rate limit window lasts for from start to end, if known."""
 
-    message: str
+    message: str = dataclasses.field(init=False)
     """The error message."""
 
-    __match_args__ = ()
-
-    def __init__(
-        self,
-        *,
-        route: routes.CompiledRoute,
-        is_global: bool,
-        retry_after: float,
-        max_retry_after: float,
-        reset_at: float,
-        limit: int | None,
-        period: float | None,
-    ) -> None:
-        self.route = route
-        self.is_global = is_global
-        self.retry_after = retry_after
-        self.max_retry_after = max_retry_after
-        self.reset_at = reset_at
-        self.limit = limit
-        self.period = period
+    @typing_extensions.override
+    def __post_init__(self) -> None:
         self.message = (
             "The request has been rejected, as you would be waiting for more than "
-            f"the max retry-after ({max_retry_after}) on route '{route}' "
-            f"[is_global={is_global}]"
+            f"the max retry-after ({self.max_retry_after}) on route '{self.route}' "
+            f"[is_global={self.is_global}]"
         )
-        BaseException.__init__(self, route, is_global, retry_after, max_retry_after, reset_at, limit, period)
+        _set_args(self)
 
     # This may support other types of limits in the future, this currently
     # exists to be self-documenting to the user and for future compatibility
@@ -638,6 +515,7 @@ class MissingIntentWarning(HikariWarning):
     """
 
 
+@dataclasses.dataclass(eq=False, repr=False)
 class BulkDeleteError(HikariError):
     """Exception raised when a bulk delete fails midway through a call.
 
@@ -648,17 +526,12 @@ class BulkDeleteError(HikariError):
     deleted_messages: snowflakes.SnowflakeishSequence[messages.PartialMessage]
     """Any message objects that were deleted before an exception occurred."""
 
-    __match_args__ = ("deleted_messages",)
-
-    def __init__(self, deleted_messages: snowflakes.SnowflakeishSequence[messages.PartialMessage]) -> None:
-        self.deleted_messages = deleted_messages
-        BaseException.__init__(self, deleted_messages)
-
     @typing_extensions.override
     def __str__(self) -> str:
         return f"Error encountered when bulk deleting messages ({len(self.deleted_messages)} messages deleted)"
 
 
+@dataclasses.dataclass(eq=False, repr=False)
 class SearchNotIndexedError(HikariError):
     """An exception thrown when the search index for the entity is not yet available.
 
@@ -675,13 +548,6 @@ class SearchNotIndexedError(HikariError):
     If this is `0`, the request should be retried after a short delay.
     """
 
-    __match_args__ = ("documents_indexed", "retry_after")
-
-    def __init__(self, documents_indexed: int, retry_after: float) -> None:
-        self.documents_indexed = documents_indexed
-        self.retry_after = retry_after
-        BaseException.__init__(self, documents_indexed, retry_after)
-
     @typing_extensions.override
     def __str__(self) -> str:
         return (
@@ -694,6 +560,7 @@ class VoiceError(HikariError):
     """Error raised when a problem occurs with the voice subsystem."""
 
 
+@dataclasses.dataclass(eq=False, repr=False)
 class MissingIntentError(HikariError, ValueError):
     """Error raised when you try to perform an action without an intent.
 
@@ -703,12 +570,6 @@ class MissingIntentError(HikariError, ValueError):
 
     intents: intents_.Intents
     """The combination of intents that are missing."""
-
-    __match_args__ = ("intents",)
-
-    def __init__(self, intents: intents_.Intents) -> None:
-        self.intents = intents
-        BaseException.__init__(self, intents)
 
     @typing_extensions.override
     def __str__(self) -> str:
