@@ -88,6 +88,7 @@ class TestThreadedFileReaderContextManagerImpl:
 
     @pytest.mark.asyncio
     async def test_enter_dunder_method_closes_file_when_cancelled_while_opening(self):
+        # The open runs in a pool thread that cannot be interrupted, so it is held until after the cancel.
         file = io.BytesIO()
         opening = threading.Event()
         finish_opening = threading.Event()
@@ -106,6 +107,7 @@ class TestThreadedFileReaderContextManagerImpl:
 
         task.cancel()
         finish_opening.set()
+        # Wait for the pool thread, then give the loop a turn to run the callback that closes the file.
         executor.shutdown(wait=True)
         await asyncio.wait([task])
         await asyncio.sleep(0)
