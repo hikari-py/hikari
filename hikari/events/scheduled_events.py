@@ -34,19 +34,14 @@ __all__: typing.Sequence[str] = (
 import abc
 import typing
 
-import attrs
-
 from hikari import intents
+from hikari import scheduled_events
+from hikari import snowflakes
+from hikari import traits
+from hikari.api import shard as gateway_shard
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
 from hikari.internal import typing_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import scheduled_events
-    from hikari import snowflakes
-    from hikari import traits
-    from hikari.api import shard as gateway_shard
 
 
 @base_events.requires_intents(intents.Intents.GUILD_SCHEDULED_EVENTS)
@@ -61,16 +56,14 @@ class ScheduledEventEvent(shard_events.ShardEvent, abc.ABC):
         """ID of the scheduled event."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_SCHEDULED_EVENTS)
-class ScheduledEventCreateEvent(ScheduledEventEvent):
+class ScheduledEventCreateEvent(ScheduledEventEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild scheduled event is created."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    event: scheduled_events.ScheduledEvent = attrs.field()
+    event: scheduled_events.ScheduledEvent
     """The scheduled event that was created."""
 
     @property
@@ -86,16 +79,14 @@ class ScheduledEventCreateEvent(ScheduledEventEvent):
         return self.event.id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_SCHEDULED_EVENTS)
-class ScheduledEventDeleteEvent(ScheduledEventEvent):
+class ScheduledEventDeleteEvent(ScheduledEventEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild scheduled event is deleted."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    event: scheduled_events.ScheduledEvent = attrs.field()
+    event: scheduled_events.ScheduledEvent
     """The scheduled event that was deleted."""
 
     @property
@@ -111,16 +102,14 @@ class ScheduledEventDeleteEvent(ScheduledEventEvent):
         return self.event.id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_SCHEDULED_EVENTS)
-class ScheduledEventUpdateEvent(ScheduledEventEvent):
+class ScheduledEventUpdateEvent(ScheduledEventEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild scheduled event is updated."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    event: scheduled_events.ScheduledEvent = attrs.field()
+    event: scheduled_events.ScheduledEvent
     """The scheduled event that was updated."""
 
     @property
@@ -136,45 +125,41 @@ class ScheduledEventUpdateEvent(ScheduledEventEvent):
         return self.event.id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_SCHEDULED_EVENTS)
-class ScheduledEventUserAddEvent(ScheduledEventEvent):
+class ScheduledEventUserAddEvent(ScheduledEventEvent, base_events.EventModel, kw_only=True):
     """Event fired when a user subscribes to a guild scheduled event."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    event_id: snowflakes.Snowflake = attrs.field()
+    event_id: snowflakes.Snowflake
     """ID of the scheduled event that the user was added to."""
 
-    user_id: snowflakes.Snowflake = attrs.field()
+    user_id: snowflakes.Snowflake
     """ID of the user that was added to the scheduled event."""
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     """ID of the guild that the scheduled event belongs to."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_SCHEDULED_EVENTS)
-class ScheduledEventUserRemoveEvent(ScheduledEventEvent):
+class ScheduledEventUserRemoveEvent(ScheduledEventEvent, base_events.EventModel, kw_only=True):
     """Event fired when a user unsubscribes from a guild scheduled event."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    event_id: snowflakes.Snowflake = attrs.field()
+    event_id: snowflakes.Snowflake
     """ID of the scheduled event that the user was removed from."""
 
-    user_id: snowflakes.Snowflake = attrs.field()
+    user_id: snowflakes.Snowflake
     """ID of the user that was removed from the scheduled event."""
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     """ID of the guild that the scheduled event belongs to."""

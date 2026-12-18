@@ -68,7 +68,9 @@ class TestMemberChunkEvent:
     def test___getitem___with_slice(self, event):
         mock_member_0 = object()
         mock_member_1 = object()
-        event.members = {1: object(), 55: object(), 99: mock_member_0, 455: object(), 5444: mock_member_1}
+        event = event.replace(
+            members={1: object(), 55: object(), 99: mock_member_0, 455: object(), 5444: mock_member_1}
+        )
 
         assert event[2:5:2] == (mock_member_0, mock_member_1)
 
@@ -89,11 +91,13 @@ class TestMemberChunkEvent:
         member_1 = mock.Mock()
         member_2 = mock.Mock()
 
-        event.members = {
-            snowflakes.Snowflake(1): member_0,
-            snowflakes.Snowflake(2): member_1,
-            snowflakes.Snowflake(3): member_2,
-        }
+        event = event.replace(
+            members={
+                snowflakes.Snowflake(1): member_0,
+                snowflakes.Snowflake(2): member_1,
+                snowflakes.Snowflake(3): member_2,
+            }
+        )
 
         assert list(event) == [member_0, member_1, member_2]
 

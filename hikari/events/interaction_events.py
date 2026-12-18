@@ -32,30 +32,26 @@ __all__: typing.Sequence[str] = (
 
 import typing
 
-import attrs
-
+from hikari.api import shard as gateway_shard
+from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
+from hikari.interactions import base_interactions
+from hikari.interactions import command_interactions
+from hikari.interactions import component_interactions
+from hikari.interactions import modal_interactions
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
     from hikari import traits
-    from hikari.api import shard as gateway_shard
-    from hikari.interactions import base_interactions
-    from hikari.interactions import command_interactions
-    from hikari.interactions import component_interactions
-    from hikari.interactions import modal_interactions
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class InteractionCreateEvent(shard_events.ShardEvent):
+class InteractionCreateEvent(shard_events.ShardEvent, base_events.EventModel, kw_only=True):
     """Event fired when an interaction is created."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     """Shard that received this event."""
 
-    interaction: base_interactions.PartialInteraction = attrs.field(repr=True)
+    interaction: base_interactions.PartialInteraction
     """Interaction that this event is related to."""
 
     @property
@@ -65,37 +61,29 @@ class InteractionCreateEvent(shard_events.ShardEvent):
         return self.interaction.app
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class CommandInteractionCreateEvent(InteractionCreateEvent):
+class CommandInteractionCreateEvent(InteractionCreateEvent, kw_only=True):
     """Event fired when a command interaction is created."""
 
-    interaction: command_interactions.CommandInteraction = attrs.field(repr=True)
+    interaction: command_interactions.CommandInteraction
     """Interaction that this event is related to."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ComponentInteractionCreateEvent(InteractionCreateEvent):
+class ComponentInteractionCreateEvent(InteractionCreateEvent, kw_only=True):
     """Event fired when a component interaction is created."""
 
-    interaction: component_interactions.ComponentInteraction = attrs.field(repr=True)
+    interaction: component_interactions.ComponentInteraction
     """Interaction that this event is related to."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class AutocompleteInteractionCreateEvent(InteractionCreateEvent):
+class AutocompleteInteractionCreateEvent(InteractionCreateEvent, kw_only=True):
     """Event fired when an autocomplete interaction is created."""
 
-    interaction: command_interactions.AutocompleteInteraction = attrs.field(repr=True)
+    interaction: command_interactions.AutocompleteInteraction
     """Interaction that this event is related to."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ModalInteractionCreateEvent(InteractionCreateEvent):
+class ModalInteractionCreateEvent(InteractionCreateEvent, kw_only=True):
     """Event fired when a modal interaction is created."""
 
-    interaction: modal_interactions.ModalInteraction = attrs.field(repr=True)
+    interaction: modal_interactions.ModalInteraction
     """Interaction that this event is related to."""

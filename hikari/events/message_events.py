@@ -39,24 +39,21 @@ __all__: typing.Sequence[str] = (
 import abc
 import typing
 
-import attrs
-
 from hikari import channels
 from hikari import intents
+from hikari import messages
 from hikari import snowflakes
 from hikari import traits
 from hikari import undefined
+from hikari.api import shard as shard_
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
     from hikari import embeds as embeds_
     from hikari import guilds
-    from hikari import messages
     from hikari import users
-    from hikari.api import shard as shard_
 
 
 @base_events.requires_intents(intents.Intents.DM_MESSAGES, intents.Intents.GUILD_MESSAGES)
@@ -147,20 +144,18 @@ class MessageCreateEvent(MessageEvent, abc.ABC):
         return self.message.id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_MESSAGES)
-class GuildMessageCreateEvent(MessageCreateEvent):
+class GuildMessageCreateEvent(MessageCreateEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when a message is created within a guild.
 
     This contains the full message in the internal
     [`message`][hikari.events.message_events.GuildMessageCreateEvent.message] attribute.
     """
 
-    message: messages.Message = attrs.field()
+    message: messages.Message
     # <<inherited docstring from MessageCreateEvent>>
 
-    shard: shard_.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: shard_.GatewayShard
     # <<inherited docstring from ShardEvent>>
 
     @property
@@ -232,20 +227,18 @@ class GuildMessageCreateEvent(MessageCreateEvent):
         return None
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.DM_MESSAGES)
-class DMMessageCreateEvent(MessageCreateEvent):
+class DMMessageCreateEvent(MessageCreateEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when a message is created within a DM.
 
     This contains the full message in the internal
     [`message`][hikari.events.message_events.GuildMessageCreateEvent.message] attribute.
     """
 
-    message: messages.Message = attrs.field()
+    message: messages.Message
     # <<inherited docstring from MessageCreateEvent>>
 
-    shard: shard_.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: shard_.GatewayShard
     # <<inherited docstring from ShardEvent>>
 
 
@@ -368,10 +361,8 @@ class MessageUpdateEvent(MessageEvent, abc.ABC):
         return self.message.id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_MESSAGES)
-class GuildMessageUpdateEvent(MessageUpdateEvent):
+class GuildMessageUpdateEvent(MessageUpdateEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when a message is updated in a guild.
 
     !!! note
@@ -379,16 +370,16 @@ class GuildMessageUpdateEvent(MessageUpdateEvent):
         due to Discord limitations.
     """
 
-    old_message: messages.PartialMessage | None = attrs.field()
+    old_message: messages.PartialMessage | None
     """The old message object.
 
     This will be [`None`][] if the message missing from the cache.
     """
 
-    message: messages.PartialMessage = attrs.field()
+    message: messages.PartialMessage
     # <<inherited docstring from MessageUpdateEvent>>
 
-    shard: shard_.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: shard_.GatewayShard
     # <<inherited docstring from ShardEvent>>
 
     @property
@@ -460,10 +451,8 @@ class GuildMessageUpdateEvent(MessageUpdateEvent):
         return self.app.cache.get_guild(self.guild_id)
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.DM_MESSAGES)
-class DMMessageUpdateEvent(MessageUpdateEvent):
+class DMMessageUpdateEvent(MessageUpdateEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when a message is updated in a DM.
 
     !!! note
@@ -471,16 +460,16 @@ class DMMessageUpdateEvent(MessageUpdateEvent):
         due to Discord limitations.
     """
 
-    old_message: messages.PartialMessage | None = attrs.field()
+    old_message: messages.PartialMessage | None
     """The old message object.
 
     This will be [`None`][] if the message missing from the cache.
     """
 
-    message: messages.PartialMessage = attrs.field()
+    message: messages.PartialMessage
     # <<inherited docstring from MessageUpdateEvent>>
 
-    shard: shard_.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: shard_.GatewayShard
     # <<inherited docstring from ShardEvent>>
 
 
@@ -510,10 +499,8 @@ class MessageDeleteEvent(MessageEvent, abc.ABC):
         """
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_MESSAGES)
-class GuildMessageDeleteEvent(MessageDeleteEvent):
+class GuildMessageDeleteEvent(MessageDeleteEvent, base_events.EventModel, kw_only=True):
     """Event that is triggered if a message is deleted in a guild.
 
     !!! note
@@ -521,22 +508,22 @@ class GuildMessageDeleteEvent(MessageDeleteEvent):
         during deletion events.
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from MessageEvent>>
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     """ID of the guild that this event occurred in."""
 
-    message_id: snowflakes.Snowflake = attrs.field()
+    message_id: snowflakes.Snowflake
     # <<inherited docstring from MessageDeleteEvent>>
 
-    old_message: messages.Message | None = attrs.field()
+    old_message: messages.Message | None
     # <<inherited docstring from MessageDeleteEvent>>
 
-    shard: shard_.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: shard_.GatewayShard
     # <<inherited docstring from ShardEvent>>
 
     def get_channel(self) -> channels.TextableGuildChannel | None:
@@ -576,10 +563,8 @@ class GuildMessageDeleteEvent(MessageDeleteEvent):
         return self.app.cache.get_guild(self.guild_id)
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.DM_MESSAGES)
-class DMMessageDeleteEvent(MessageDeleteEvent):
+class DMMessageDeleteEvent(MessageDeleteEvent, base_events.EventModel, kw_only=True):
     """Event that is triggered if a message is deleted in a DM.
 
     !!! note
@@ -587,26 +572,24 @@ class DMMessageDeleteEvent(MessageDeleteEvent):
         during deletion events.
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from MessageEvent>>
 
-    message_id: snowflakes.Snowflake = attrs.field()
+    message_id: snowflakes.Snowflake
     # <<inherited docstring from MessageDeleteEvent>>
 
-    old_message: messages.Message | None = attrs.field()
+    old_message: messages.Message | None
     # <<inherited docstring from MessageDeleteEvent>>
 
-    shard: shard_.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: shard_.GatewayShard
     # <<inherited docstring from ShardEvent>>
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_MESSAGES)
-class GuildBulkMessageDeleteEvent(shard_events.ShardEvent):
+class GuildBulkMessageDeleteEvent(shard_events.ShardEvent, base_events.EventModel, kw_only=True):
     """Event that is triggered when a bulk deletion is triggered in a guild.
 
     !!! note
@@ -614,25 +597,25 @@ class GuildBulkMessageDeleteEvent(shard_events.ShardEvent):
         during deletion events.
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     """ID of the channel that this event concerns."""
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     """ID of the guild that this event occurred in."""
 
-    message_ids: typing.AbstractSet[snowflakes.Snowflake] = attrs.field()
+    message_ids: typing.AbstractSet[snowflakes.Snowflake]
     """Set of message IDs that were bulk deleted."""
 
-    old_messages: typing.Mapping[snowflakes.Snowflake, messages.Message] = attrs.field()
+    old_messages: typing.Mapping[snowflakes.Snowflake, messages.Message]
     """Mapping of a snowflake to the deleted message object.
 
     If the message was not found in the cache it will be missing from the mapping.
     """
 
-    shard: shard_.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: shard_.GatewayShard
     # <<inherited docstring from ShardEvent>>
 
     def get_channel(self) -> channels.TextableGuildChannel | None:

@@ -30,18 +30,11 @@ __all__: typing.Sequence[str] = ("StartedEvent", "StartingEvent", "StoppedEvent"
 
 import typing
 
-import attrs
-
+from hikari import traits
 from hikari.events import base_events
-from hikari.internal import attrs_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import traits
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class StartingEvent(base_events.Event):
+class StartingEvent(base_events.Event, base_events.EventModel, kw_only=True):
     """Event that is triggered before the application connects to Discord.
 
     This will only fire once per startup, so is suitable for
@@ -58,13 +51,11 @@ class StartingEvent(base_events.Event):
     should consider using [`hikari.events.lifetime_events.StartedEvent`][] instead.
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class StartedEvent(base_events.Event):
+class StartedEvent(base_events.Event, base_events.EventModel, kw_only=True):
     """Event that is triggered after the application has started.
 
     This will only fire once per startup, so is suitable for
@@ -75,13 +66,11 @@ class StartedEvent(base_events.Event):
     consider using [`hikari.events.lifetime_events.StartingEvent`][] instead.
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class StoppingEvent(base_events.Event):
+class StoppingEvent(base_events.Event, base_events.EventModel, kw_only=True):
     """Event that is triggered as soon as the application is requested to close.
 
     This will fire before the connection is physically disconnected.
@@ -100,13 +89,11 @@ class StoppingEvent(base_events.Event):
     should consider using [`hikari.events.lifetime_events.StoppedEvent`][] instead.
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class StoppedEvent(base_events.Event):
+class StoppedEvent(base_events.Event, base_events.EventModel, kw_only=True):
     """Event that is triggered once the application has disconnected.
 
     This will only fire once per close, so is suitable for
@@ -124,5 +111,5 @@ class StoppedEvent(base_events.Event):
     [`hikari.events.lifetime_events.StoppingEvent`][] instead.
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.

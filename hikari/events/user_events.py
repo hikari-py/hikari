@@ -26,33 +26,29 @@ __all__: typing.Sequence[str] = ("OwnUserUpdateEvent",)
 
 import typing
 
-import attrs
-
+from hikari import users
+from hikari.api import shard as gateway_shard
+from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
     from hikari import traits
-    from hikari import users
-    from hikari.api import shard as gateway_shard
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class OwnUserUpdateEvent(shard_events.ShardEvent):
+class OwnUserUpdateEvent(shard_events.ShardEvent, base_events.EventModel, kw_only=True):
     """Event fired when the account user is updated."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    old_user: users.OwnUser | None = attrs.field()
+    old_user: users.OwnUser | None
     """The old application user.
 
     This will be [`None`][] if the user missing from the cache.
     """
 
-    user: users.OwnUser = attrs.field()
+    user: users.OwnUser
     """This application user."""
 
     @property

@@ -27,19 +27,14 @@ __all__: typing.Sequence[str] = ("RoleCreateEvent", "RoleDeleteEvent", "RoleEven
 import abc
 import typing
 
-import attrs
-
+from hikari import guilds
 from hikari import intents
+from hikari import snowflakes
+from hikari import traits
+from hikari.api import shard as gateway_shard
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
 from hikari.internal import typing_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import guilds
-    from hikari import snowflakes
-    from hikari import traits
-    from hikari.api import shard as gateway_shard
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
@@ -59,16 +54,14 @@ class RoleEvent(shard_events.ShardEvent, abc.ABC):
         """ID of the role that this event relates to."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILDS)
-class RoleCreateEvent(RoleEvent):
+class RoleCreateEvent(RoleEvent, base_events.EventModel, kw_only=True):
     """Event fired when a role is created."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    role: guilds.Role = attrs.field()
+    role: guilds.Role
     """Role that was created."""
 
     @property
@@ -90,22 +83,20 @@ class RoleCreateEvent(RoleEvent):
         return self.role.id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILDS)
-class RoleUpdateEvent(RoleEvent):
+class RoleUpdateEvent(RoleEvent, base_events.EventModel, kw_only=True):
     """Event fired when a role is updated."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    old_role: guilds.Role | None = attrs.field()
+    old_role: guilds.Role | None
     """The old role object.
 
     This will be [`None`][] if the role missing from the cache.
     """
 
-    role: guilds.Role = attrs.field()
+    role: guilds.Role
     """Role that was updated."""
 
     @property
@@ -127,25 +118,23 @@ class RoleUpdateEvent(RoleEvent):
         return self.role.id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILDS)
-class RoleDeleteEvent(RoleEvent):
+class RoleDeleteEvent(RoleEvent, base_events.EventModel, kw_only=True):
     """Event fired when a role is deleted."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from RoleEvent>>.
 
-    role_id: snowflakes.Snowflake = attrs.field()
+    role_id: snowflakes.Snowflake
     # <<inherited docstring from RoleEvent>>.
 
-    old_role: guilds.Role | None = attrs.field()
+    old_role: guilds.Role | None
     """The old role object.
 
     This will be [`None`][] if the role was missing from the cache.

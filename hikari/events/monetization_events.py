@@ -31,50 +31,38 @@ __all__: typing.Sequence[str] = (
 
 import typing
 
-import attrs
-
+from hikari import monetization
+from hikari import traits
+from hikari.api import shard as gateway_shard
+from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import monetization
-    from hikari import traits
-    from hikari.api import shard as gateway_shard
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class EntitlementEvent(shard_events.ShardEvent):
+class EntitlementEvent(shard_events.ShardEvent, base_events.EventModel, kw_only=True):
     """Base class related to entitlement change events."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    entitlement: monetization.Entitlement = attrs.field()
+    entitlement: monetization.Entitlement
     """The entitlement that changed."""
 
 
-class EntitlementCreateEvent(EntitlementEvent):
+class EntitlementCreateEvent(EntitlementEvent, kw_only=True):
     """Event fired when an entitlement is created."""
 
-    __slots__: typing.Sequence[str] = ()
 
-
-class EntitlementUpdateEvent(EntitlementEvent):
+class EntitlementUpdateEvent(EntitlementEvent, kw_only=True):
     """Event fired when an entitlement is updated."""
 
-    __slots__: typing.Sequence[str] = ()
 
-
-class EntitlementDeleteEvent(EntitlementEvent):
+class EntitlementDeleteEvent(EntitlementEvent, kw_only=True):
     """Event fired when an entitlement is deleted.
 
     Entitlements are not deleted when they expire, so this event is only
     fired when a refund is issued by Discord or Discord removes the
     entitlement from a user via internal tooling.
     """
-
-    __slots__: typing.Sequence[str] = ()

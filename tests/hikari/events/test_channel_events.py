@@ -274,3 +274,28 @@ class TestGuildThreadUpdateEvent:
 
     def test_thread_id_property(self, event: channel_events.GuildThreadUpdateEvent):
         assert event.thread_id is event.thread.id
+
+
+class TestThreadMembersUpdateEvent:
+    @pytest.fixture
+    def event(self) -> channel_events.ThreadMembersUpdateEvent:
+        return channel_events.ThreadMembersUpdateEvent(
+            app=mock.Mock(),
+            shard=mock.Mock(),
+            thread_id=snowflakes.Snowflake(1),
+            guild_id=snowflakes.Snowflake(2),
+            approximate_member_count=10,
+            added_members={},
+            removed_member_ids=[],
+            guild_members={},
+            guild_presences={},
+        )
+
+    def test___eq___ignores_approximate_member_count(self, event: channel_events.ThreadMembersUpdateEvent):
+        assert event == event.replace(approximate_member_count=50)
+
+    def test___eq___compares_other_fields(self, event: channel_events.ThreadMembersUpdateEvent):
+        assert event != event.replace(removed_member_ids=[snowflakes.Snowflake(3)])
+
+    def test___eq___with_other_type(self, event: channel_events.ThreadMembersUpdateEvent):
+        assert event != object()

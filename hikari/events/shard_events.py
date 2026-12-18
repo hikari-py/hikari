@@ -38,25 +38,19 @@ __all__: typing.Sequence[str] = (
 )
 
 import abc
+import datetime
 import typing
 
-import attrs
-
+from hikari import applications
+from hikari import guilds
+from hikari import presences as presences_
+from hikari import snowflakes
+from hikari import traits
+from hikari import users
+from hikari.api import shard as gateway_shard
 from hikari.events import base_events
-from hikari.internal import attrs_extensions
 from hikari.internal import collections
 from hikari.internal import typing_extensions
-
-if typing.TYPE_CHECKING:
-    import datetime
-
-    from hikari import applications
-    from hikari import guilds
-    from hikari import presences as presences_
-    from hikari import snowflakes
-    from hikari import traits
-    from hikari import users
-    from hikari.api import shard as gateway_shard
 
 
 class ShardEvent(base_events.Event, abc.ABC):
@@ -70,9 +64,7 @@ class ShardEvent(base_events.Event, abc.ABC):
         """Shard that received this event."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ShardPayloadEvent(ShardEvent):
+class ShardPayloadEvent(ShardEvent, base_events.EventModel, kw_only=True):
     """Event fired for most shard events with their raw payload.
 
     !!! note
@@ -80,16 +72,16 @@ class ShardPayloadEvent(ShardEvent):
         Discord and not artificial events like the [`hikari.events.shard_events.ShardStateEvent`][] events.
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<docstring inherited from ShardEvent>>.
 
-    name: str = attrs.field()
+    name: str
     """Name of the received event."""
 
-    payload: typing.Mapping[str, typing.Any] = attrs.field()
+    payload: typing.Mapping[str, typing.Any]
     """The raw payload for this event."""
 
 
@@ -102,61 +94,64 @@ class ShardStateEvent(ShardEvent, abc.ABC):
     __slots__: typing.Sequence[str] = ()
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ShardConnectedEvent(ShardStateEvent):
+class ShardConnectedEvent(ShardStateEvent, base_events.EventModel, kw_only=True):
     """Event fired when a shard successfully connects."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<docstring inherited from ShardEvent>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ShardDisconnectedEvent(ShardStateEvent):
+class ShardDisconnectedEvent(ShardStateEvent, base_events.EventModel, kw_only=True):
     """Event fired when a shard disconnects."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<docstring inherited from ShardEvent>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ShardReadyEvent(ShardStateEvent):
+class ShardReadyEvent(ShardStateEvent, base_events.EventModel, kw_only=True):
     """Event fired when a shard declares it is ready."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = (
+        "shard",
+        "actual_gateway_version",
+        "session_id",
+        "my_user",
+        "application_id",
+        "application_flags",
+    )
+
+    shard: gateway_shard.GatewayShard
     # <<docstring inherited from ShardEvent>>.
 
-    actual_gateway_version: int = attrs.field(repr=True)
+    actual_gateway_version: int
     """Actual gateway version being used."""
 
-    resume_gateway_url: str = attrs.field(repr=False)
+    resume_gateway_url: str
     """The URL to use to when reconnecting to the gateway."""
 
-    session_id: str = attrs.field(repr=True)
+    session_id: str
     """ID for this session."""
 
-    my_user: users.OwnUser = attrs.field(repr=True)
+    my_user: users.OwnUser
     """User for the current bot account this connection is authenticated with."""
 
-    unavailable_guilds: typing.Sequence[snowflakes.Snowflake] = attrs.field(repr=False)
+    unavailable_guilds: typing.Sequence[snowflakes.Snowflake]
     """Sequence of the IDs for all guilds this bot is currently in.
 
     All guilds will start off "unavailable" and should become available after
     a few seconds of connecting one-by-one.
     """
 
-    application_id: snowflakes.Snowflake = attrs.field(repr=True)
+    application_id: snowflakes.Snowflake
     """ID of the application this ready event is for."""
 
-    application_flags: applications.ApplicationFlags = attrs.field(repr=True)
+    application_flags: applications.ApplicationFlags
     """Flags of the application this ready event is for."""
 
     @property
@@ -166,82 +161,83 @@ class ShardReadyEvent(ShardStateEvent):
         return self.my_user.app
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ShardResumedEvent(ShardStateEvent):
+class ShardResumedEvent(ShardStateEvent, base_events.EventModel, kw_only=True):
     """Event fired when a shard resumes an existing session."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<docstring inherited from ShardEvent>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ShardRateLimitedEvent(ShardEvent):
+class ShardRateLimitedEvent(ShardEvent, base_events.EventModel, kw_only=True):
     """Event fired when a gateway operation is rate limited on a shard."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<docstring inherited from ShardEvent>>.
 
-    opcode: int = attrs.field(repr=True)
+    opcode: int
     """Opcode of the gateway operation that was rate limited."""
 
-    retry_after: float = attrs.field(repr=True)
+    retry_after: float
     """How many seconds to wait before the operation can be retried."""
 
-    meta: typing.Mapping[str, typing.Any] = attrs.field(repr=True)
+    meta: typing.Mapping[str, typing.Any]
     """The raw metadata for the operation that was rate limited."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class RequestGuildMembersRateLimitedEvent(ShardRateLimitedEvent):
+class RequestGuildMembersRateLimitedEvent(ShardRateLimitedEvent, kw_only=True):
     """Event fired when requesting guild members is rate limited on a shard."""
 
-    guild_id: snowflakes.Snowflake = attrs.field(repr=True)
+    guild_id: snowflakes.Snowflake
     """ID of the guild members were requested for."""
 
-    nonce: str | None = attrs.field(repr=True)
+    nonce: str | None
     """The nonce sent in the request that was rate limited, if any."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class MemberChunkEvent(ShardEvent, typing.Sequence["guilds.Member"]):
+class MemberChunkEvent(ShardEvent, typing.Sequence["guilds.Member"], base_events.EventModel, kw_only=True):
     """Event fired when a member chunk payload is received on a gateway shard."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = (
+        "shard",
+        "guild_id",
+        "chunk_index",
+        "chunk_count",
+        "not_found",
+        "nonce",
+    )
+
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<docstring inherited from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field(repr=True)
+    guild_id: snowflakes.Snowflake
     # <<docstring inherited from ShardEvent>>.
 
-    members: typing.Mapping[snowflakes.Snowflake, guilds.Member] = attrs.field(repr=False)
+    members: typing.Mapping[snowflakes.Snowflake, guilds.Member]
     """Mapping of user IDs to the objects of the members in this chunk."""
 
-    chunk_index: int = attrs.field(repr=True)
+    chunk_index: int
     """Zero-indexed position of this within the queued up chunks for this request."""
 
-    chunk_count: int = attrs.field(repr=True)
+    chunk_count: int
     """Total number of expected chunks for the request this is associated with."""
 
-    not_found: typing.Sequence[snowflakes.Snowflake] = attrs.field(repr=True)
+    not_found: typing.Sequence[snowflakes.Snowflake]
     """Sequence of the snowflakes that were not found while making this request.
 
     This is only applicable when user IDs are specified while making the
     member request the chunk is associated with.
     """
 
-    presences: typing.Mapping[snowflakes.Snowflake, presences_.MemberPresence] = attrs.field(repr=False)
+    presences: typing.Mapping[snowflakes.Snowflake, presences_.MemberPresence]
     """Mapping of user IDs to found member presence objects.
 
     This will be empty if no presences are found or
@@ -249,7 +245,7 @@ class MemberChunkEvent(ShardEvent, typing.Sequence["guilds.Member"]):
     not passed as [`True`][] while requesting the member chunks.
     """
 
-    nonce: str | None = attrs.field(repr=True)
+    nonce: str | None
     """String nonce used to identify the request member chunks are associated with.
 
     This is the nonce value passed while requesting member chunks or [`None`][]
@@ -275,25 +271,23 @@ class MemberChunkEvent(ShardEvent, typing.Sequence["guilds.Member"]):
         return len(self.members)
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ChannelInfo:
+class ChannelInfo(base_events.EventModel, kw_only=True):
     """Ephemeral information for a channel in a guild.
 
     This is sent as part of a [`hikari.events.shard_events.ChannelInfoEvent`][].
     """
 
-    channel_id: snowflakes.Snowflake = attrs.field(repr=True)
+    channel_id: snowflakes.Snowflake
     """ID of the channel this information is for."""
 
-    status: str | None = attrs.field(repr=True)
+    status: str | None
     """The voice channel status.
 
     This will be [`None`][] if no status is set or the field was not
     requested.
     """
 
-    voice_start_time: datetime.datetime | None = attrs.field(repr=True)
+    voice_start_time: datetime.datetime | None
     """When the ongoing voice session started.
 
     This will be [`None`][] if there is no ongoing voice session or the
@@ -301,23 +295,23 @@ class ChannelInfo:
     """
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ChannelInfoEvent(ShardEvent):
+class ChannelInfoEvent(ShardEvent, base_events.EventModel, kw_only=True):
     """Event fired when a channel info payload is received on a gateway shard.
 
     This is sent in response to
     [`hikari.api.shard.GatewayShard.request_channel_info`][].
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard", "guild_id")
+
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<docstring inherited from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field(repr=True)
+    guild_id: snowflakes.Snowflake
     """ID of the guild this event is for."""
 
-    channels: typing.Mapping[snowflakes.Snowflake, ChannelInfo] = attrs.field(repr=False)
+    channels: typing.Mapping[snowflakes.Snowflake, ChannelInfo]
     """Mapping of channel IDs to the ephemeral information of the guild's channels."""

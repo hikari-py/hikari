@@ -695,8 +695,8 @@ class TestEventManagerImpl:
         create_task.assert_called_once_with(
             mock_request_guild_members.return_value, name="123:456 guild create members request"
         )
-        assert mock_event.chunk_nonce == "123.abc"
-        stateless_event_manager_impl.dispatch.assert_called_once_with(mock_event)
+        mock_event.replace.assert_called_once_with(chunk_nonce="123.abc")
+        stateless_event_manager_impl.dispatch.assert_called_once_with(mock_event.replace.return_value)
 
     @pytest.mark.parametrize("cache_enabled", [True, False])
     @pytest.mark.parametrize("large", [True, False])

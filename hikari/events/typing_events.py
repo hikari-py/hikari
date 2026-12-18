@@ -25,25 +25,21 @@ from __future__ import annotations
 __all__: typing.Sequence[str] = ("DMTypingEvent", "GuildTypingEvent", "TypingEvent")
 
 import abc
+import datetime
 import typing
 
-import attrs
-
 from hikari import channels
+from hikari import guilds
 from hikari import intents
+from hikari import snowflakes
 from hikari import traits
+from hikari.api import shard as gateway_shard
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    import datetime
-
-    from hikari import guilds
-    from hikari import snowflakes
     from hikari import users
-    from hikari.api import shard as gateway_shard
     from hikari.api import special_endpoints
 
 
@@ -128,24 +124,24 @@ class TypingEvent(shard_events.ShardEvent, abc.ABC):
 
 
 @base_events.requires_intents(intents.Intents.GUILD_MESSAGE_TYPING)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildTypingEvent(TypingEvent):
+class GuildTypingEvent(TypingEvent, base_events.EventModel, kw_only=True):
     """Event fired when a user starts typing in a guild channel."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard", "channel_id", "guild_id")
+
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from TypingEvent>>.
 
-    timestamp: datetime.datetime = attrs.field(repr=False)
+    timestamp: datetime.datetime
     # <<inherited docstring from TypingEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     """ID of the guild that this event relates to."""
 
-    member: guilds.Member = attrs.field(repr=False)
+    member: guilds.Member
     """Object of the member who triggered this typing event."""
 
     @property
@@ -239,24 +235,24 @@ class GuildTypingEvent(TypingEvent):
 
 
 @base_events.requires_intents(intents.Intents.DM_MESSAGES)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class DMTypingEvent(TypingEvent):
+class DMTypingEvent(TypingEvent, base_events.EventModel, kw_only=True):
     """Event fired when a user starts typing in a guild channel."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard", "channel_id", "user_id")
+
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from TypingEvent>>.
 
-    user_id: snowflakes.Snowflake = attrs.field(repr=True)
+    user_id: snowflakes.Snowflake
     # <<inherited docstring from TypingEvent>>.
 
-    timestamp: datetime.datetime = attrs.field(repr=False)
+    timestamp: datetime.datetime
     # <<inherited docstring from TypingEvent>>.
 
     @typing_extensions.override

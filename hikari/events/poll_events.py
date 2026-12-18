@@ -26,56 +26,46 @@ __all__: typing.Sequence[str] = ("PollVoteCreateEvent", "PollVoteDeleteEvent")
 
 import typing
 
-import attrs
-
+from hikari import snowflakes
+from hikari import traits
+from hikari.api import shard as gateway_shard
+from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import snowflakes
-    from hikari import traits
-    from hikari.api import shard as gateway_shard
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class BasePollVoteEvent(shard_events.ShardEvent):
+class BasePollVoteEvent(shard_events.ShardEvent, base_events.EventModel, kw_only=True):
     """Event base for any event that involves a user voting on a poll."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    user_id: snowflakes.Snowflake = attrs.field()
+    user_id: snowflakes.Snowflake
     """ID of the user that added their vote to the poll."""
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     """ID of the channel that the poll is in."""
 
-    message_id: snowflakes.Snowflake = attrs.field()
+    message_id: snowflakes.Snowflake
     """ID of the message that the poll is in."""
 
-    guild_id: snowflakes.Snowflake | None = attrs.field()
+    guild_id: snowflakes.Snowflake | None
     """ID of the guild that the poll is in."""
 
-    answer_id: int = attrs.field()
+    answer_id: int
     """ID of the answer that the user voted for."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class PollVoteCreateEvent(BasePollVoteEvent):
+class PollVoteCreateEvent(BasePollVoteEvent, kw_only=True):
     """Event that is fired when a user add their vote to a poll.
 
     If the poll allows multiple selection, one event will be fired for each vote.
     """
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class PollVoteDeleteEvent(BasePollVoteEvent):
+class PollVoteDeleteEvent(BasePollVoteEvent, kw_only=True):
     """Event that is fired when a user remove their vote to a poll.
 
     If the poll allows multiple selection, one event will be fired for each vote.

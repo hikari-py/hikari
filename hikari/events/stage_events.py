@@ -25,18 +25,15 @@ from __future__ import annotations
 import abc
 import typing
 
-import attrs
-
 from hikari import intents
+from hikari import stage_instances
+from hikari.api import shard as gateway_shard
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
     from hikari import traits
-    from hikari.api import shard as gateway_shard
-    from hikari.stage_instances import StageInstance
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
@@ -53,44 +50,38 @@ class StageInstanceEvent(shard_events.ShardEvent, abc.ABC):
 
     @property
     @abc.abstractmethod
-    def stage_instance(self) -> StageInstance:
+    def stage_instance(self) -> stage_instances.StageInstance:
         """Stage instance that this event relates to."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILDS)
-class StageInstanceCreateEvent(StageInstanceEvent):
+class StageInstanceCreateEvent(StageInstanceEvent, base_events.EventModel, kw_only=True):
     """Event fired when a stage instance is created."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    stage_instance: StageInstance = attrs.field()
+    stage_instance: stage_instances.StageInstance
     """The stage instance that was created."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILDS)
-class StageInstanceUpdateEvent(StageInstanceEvent):
+class StageInstanceUpdateEvent(StageInstanceEvent, base_events.EventModel, kw_only=True):
     """Event fired when a stage instance is updated."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    stage_instance: StageInstance = attrs.field()
+    stage_instance: stage_instances.StageInstance
     """The stage instance that was updated."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILDS)
-class StageInstanceDeleteEvent(StageInstanceEvent):
+class StageInstanceDeleteEvent(StageInstanceEvent, base_events.EventModel, kw_only=True):
     """Event fired when a stage instance is deleted."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    stage_instance: StageInstance = attrs.field()
+    stage_instance: stage_instances.StageInstance
     """The stage instance that was deleted."""

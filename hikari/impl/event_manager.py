@@ -419,7 +419,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
             nonce = f"{shard.id}.{_fixed_size_nonce()}"
 
             if event:
-                event.chunk_nonce = nonce
+                event = event.replace(chunk_nonce=nonce)
 
             # We create a task here instead of awaiting the result to avoid any rate-limits from delaying dispatch.
             task = asyncio.create_task(

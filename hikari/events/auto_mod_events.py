@@ -33,19 +33,14 @@ __all__: typing.Sequence[str] = (
 import abc
 import typing
 
-import attr
-
+from hikari import auto_mod
 from hikari import intents
+from hikari import snowflakes
+from hikari import traits
+from hikari.api import shard as gateway_shard
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
 from hikari.internal import typing_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import auto_mod
-    from hikari import snowflakes
-    from hikari import traits
-    from hikari.api import shard as gateway_shard
 
 
 @base_events.requires_intents(intents.Intents.AUTO_MODERATION_CONFIGURATION, intents.Intents.AUTO_MODERATION_EXECUTION)
@@ -56,15 +51,13 @@ class AutoModEvent(shard_events.ShardEvent, abc.ABC):
 
 
 @base_events.requires_intents(intents.Intents.AUTO_MODERATION_CONFIGURATION)
-@attrs_extensions.with_copy
-@attr.define(kw_only=True, weakref_slot=False)
-class AutoModRuleCreateEvent(AutoModEvent):
+class AutoModRuleCreateEvent(AutoModEvent, base_events.EventModel, kw_only=True):
     """Event that's fired when an auto-moderation rule is created."""
 
-    shard: gateway_shard.GatewayShard = attr.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    rule: auto_mod.AutoModRule = attr.field()
+    rule: auto_mod.AutoModRule
     """Object of the auto-moderation rule which was created."""
 
     @property
@@ -75,15 +68,13 @@ class AutoModRuleCreateEvent(AutoModEvent):
 
 
 @base_events.requires_intents(intents.Intents.AUTO_MODERATION_CONFIGURATION)
-@attrs_extensions.with_copy
-@attr.define(kw_only=True, weakref_slot=False)
-class AutoModRuleUpdateEvent(AutoModEvent):
+class AutoModRuleUpdateEvent(AutoModEvent, base_events.EventModel, kw_only=True):
     """Event that's fired when an auto-moderation rule is updated."""
 
-    shard: gateway_shard.GatewayShard = attr.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    rule: auto_mod.AutoModRule = attr.field()
+    rule: auto_mod.AutoModRule
     """Object of the auto-moderation rule which was updated."""
 
     @property
@@ -94,15 +85,13 @@ class AutoModRuleUpdateEvent(AutoModEvent):
 
 
 @base_events.requires_intents(intents.Intents.AUTO_MODERATION_CONFIGURATION)
-@attrs_extensions.with_copy
-@attr.define(kw_only=True, weakref_slot=False)
-class AutoModRuleDeleteEvent(AutoModEvent):
+class AutoModRuleDeleteEvent(AutoModEvent, base_events.EventModel, kw_only=True):
     """Event that's fired when an auto-moderation rule is deleted."""
 
-    shard: gateway_shard.GatewayShard = attr.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    rule: auto_mod.AutoModRule = attr.field()
+    rule: auto_mod.AutoModRule
     """Object of the auto-moderation rule which was deleted."""
 
     @property
@@ -113,63 +102,63 @@ class AutoModRuleDeleteEvent(AutoModEvent):
 
 
 @base_events.requires_intents(intents.Intents.AUTO_MODERATION_EXECUTION)
-@attrs_extensions.with_copy
-@attr.define(kw_only=True, weakref_slot=False)
-class AutoModActionExecutionEvent(AutoModEvent):
+class AutoModActionExecutionEvent(AutoModEvent, base_events.EventModel, kw_only=True):
     """Event that's fired when an auto-mod action is executed."""
 
-    app: traits.RESTAware = attr.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard", "guild_id", "rule_id")
+
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attr.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attr.field(repr=True)
+    guild_id: snowflakes.Snowflake
     """ID of the guild this action was executed in."""
 
-    action: auto_mod.PartialAutoModAction = attr.field(repr=False)
+    action: auto_mod.PartialAutoModAction
     """Object of the action which was executed."""
 
-    rule_id: snowflakes.Snowflake = attr.field()
+    rule_id: snowflakes.Snowflake
     """ID of the rule which was triggered."""
 
-    rule_trigger_type: int | auto_mod.AutoModTriggerType | None = attr.field(repr=False)
+    rule_trigger_type: int | auto_mod.AutoModTriggerType | None
     """Type of the rule which was triggered."""
 
-    user_id: snowflakes.Snowflake = attr.field(repr=False)
+    user_id: snowflakes.Snowflake
     """ID of the user who generated the context which triggered this."""
 
-    channel_id: snowflakes.Snowflake | None = attr.field(repr=False)
+    channel_id: snowflakes.Snowflake | None
     """ID of the channel the matching context was sent to.
 
     This will be [`None`][] if the message was blocked by auto-moderation
     of the matched content wasn't in a channel.
     """
 
-    message_id: snowflakes.Snowflake | None = attr.field(repr=False)
+    message_id: snowflakes.Snowflake | None
     """ID of the message the matching context was sent in.
 
     This will be [`None`][] if the message was blocked by auto-moderation
     or the matched content wasn't in a message.
     """
 
-    alert_system_message_id: snowflakes.Snowflake | None = attr.field(repr=False)
+    alert_system_message_id: snowflakes.Snowflake | None
     """ID of any system auto-moderation messages posted as a result of this action.
 
     This will only be provided for `SEND_ALERT_MESSAGE` actions.
     """
 
-    content: str | None = attr.field(repr=False)
+    content: str | None
     """The user generated content which matched this rule.
 
     This will only be provided if the `MESSAGE_CONTENT` intent has
     been declared.
     """
 
-    matched_keyword: str | None = attr.field(repr=False)
+    matched_keyword: str | None
     """The word or phrase configured in the rule which was triggered, if it's a keyword trigger."""
 
-    matched_content: str | None = attr.field(repr=False)
+    matched_content: str | None
     """The substring in content which triggered the rule.
 
     This will only be provided if the `MESSAGE_CONTENT` intent has

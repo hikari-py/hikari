@@ -24,6 +24,7 @@ from __future__ import annotations
 
 __all__: typing.Sequence[str] = (
     "Event",
+    "EventModel",
     "EventT",
     "ExceptionEvent",
     "get_required_intents_for",
@@ -36,10 +37,8 @@ import abc
 import inspect
 import typing
 
-import attrs
-
 from hikari.api import shard as gateway_shard
-from hikari.internal import attrs_extensions
+from hikari.internal import structs
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
@@ -177,14 +176,22 @@ def is_no_recursive_throw_event(obj: _T | type[_T]) -> bool:
     return result
 
 
+class EventModel(structs.Model, kw_only=True):
+    """Base for hikari's frozen event models.
+
+    Subclasses must pass `kw_only=True` too. Concrete events also inherit the
+    [`hikari.events.base_events.Event`][] interface they implement.
+    """
+
+    __hash__ = None  # type: ignore[assignment]  # Events compare by value but aren't hashable.
+
+
 EventT = typing.TypeVar("EventT", bound=Event)
 FailedCallbackT = typing.Callable[[EventT], typing.Coroutine[typing.Any, typing.Any, None]]
 
 
 @no_recursive_throw()
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ExceptionEvent(Event, typing.Generic[EventT]):
+class ExceptionEvent(Event, EventModel, typing.Generic[EventT], kw_only=True):
     """Event that is raised when another event handler raises an [`Exception`][].
 
     !!! note
@@ -195,13 +202,13 @@ class ExceptionEvent(Event, typing.Generic[EventT]):
         side-effects on the application runtime.
     """
 
-    exception: Exception = attrs.field()
+    exception: Exception
     """Exception that was raised."""
 
-    failed_event: EventT = attrs.field()
+    failed_event: EventT
     """Event instance that caused the exception."""
 
-    failed_callback: FailedCallbackT[EventT] = attrs.field()
+    failed_callback: FailedCallbackT[EventT]
     """Event callback that threw an exception."""
 
     @property

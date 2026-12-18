@@ -401,9 +401,9 @@ class TestEventManagerBase:
             mock.Mock(), 0, cache_components=config.CacheComponents.MEMBERS | config.CacheComponents.GUILD_CHANNELS
         )
         assert manager._consumers == {
-            "foo": event_manager_base._Consumer(manager.on_foo, 9, True),
-            "bar": event_manager_base._Consumer(manager.on_bar, 105, False),
-            "bat": event_manager_base._Consumer(manager.on_bat, 1048585, False),
+            "foo": event_manager_base._Consumer(manager.on_foo, 5, True),
+            "bar": event_manager_base._Consumer(manager.on_bar, 29, False),
+            "bat": event_manager_base._Consumer(manager.on_bat, 2053, False),
             "not_decorated": event_manager_base._Consumer(manager.on_not_decorated, -1, True),
         }
 
@@ -429,15 +429,15 @@ class TestEventManagerBase:
 
         manager = StubManager(mock.Mock(), 0, cache_components=config.CacheComponents.NONE)
         assert manager._consumers == {
-            "foo": event_manager_base._Consumer(manager.on_foo, 9, False),
-            "bar": event_manager_base._Consumer(manager.on_bar, 105, False),
-            "bat": event_manager_base._Consumer(manager.on_bat, 1048585, False),
+            "foo": event_manager_base._Consumer(manager.on_foo, 5, False),
+            "bar": event_manager_base._Consumer(manager.on_bar, 29, False),
+            "bat": event_manager_base._Consumer(manager.on_bat, 2053, False),
             "not_decorated": event_manager_base._Consumer(manager.on_not_decorated, -1, False),
         }
 
     def test__increment_listener_group_count(self, event_manager):
-        on_foo_consumer = event_manager_base._Consumer(None, 9, False)
-        on_bar_consumer = event_manager_base._Consumer(None, 105, False)
+        on_foo_consumer = event_manager_base._Consumer(None, 5, False)
+        on_bar_consumer = event_manager_base._Consumer(None, 29, False)
         on_bat_consumer = event_manager_base._Consumer(None, 1, False)
         event_manager._consumers = {"foo": on_foo_consumer, "bar": on_bar_consumer, "bat": on_bat_consumer}
 
@@ -448,8 +448,8 @@ class TestEventManagerBase:
         assert on_bat_consumer.listener_group_count == 0
 
     def test__increment_waiter_group_count(self, event_manager):
-        on_foo_consumer = event_manager_base._Consumer(None, 9, False)
-        on_bar_consumer = event_manager_base._Consumer(None, 105, False)
+        on_foo_consumer = event_manager_base._Consumer(None, 5, False)
+        on_bar_consumer = event_manager_base._Consumer(None, 29, False)
         on_bat_consumer = event_manager_base._Consumer(None, 1, False)
         event_manager._consumers = {"foo": on_foo_consumer, "bar": on_bar_consumer, "bat": on_bat_consumer}
 

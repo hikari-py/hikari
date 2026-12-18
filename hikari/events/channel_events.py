@@ -49,29 +49,25 @@ __all__: typing.Sequence[str] = (
 )
 
 import abc
+import datetime
 import typing
 
-import attrs
-
 from hikari import channels
+from hikari import guilds
 from hikari import intents
+from hikari import invites
 from hikari import iterators
+from hikari import presences
+from hikari import snowflakes
 from hikari import traits
+from hikari.api import shard as gateway_shard
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    import datetime
-
-    from hikari import guilds
-    from hikari import invites
     from hikari import messages
-    from hikari import presences
-    from hikari import snowflakes
     from hikari import webhooks
-    from hikari.api import shard as gateway_shard
 
 
 @base_events.requires_intents(intents.Intents.GUILDS, intents.Intents.DM_MESSAGES)
@@ -256,15 +252,13 @@ class DMChannelEvent(ChannelEvent, abc.ABC):
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildChannelCreateEvent(GuildChannelEvent):
+class GuildChannelCreateEvent(GuildChannelEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild channel is created."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    channel: channels.PermissibleGuildChannel = attrs.field(repr=True)
+    channel: channels.PermissibleGuildChannel
     """Guild channel that this event represents."""
 
     @property
@@ -287,21 +281,19 @@ class GuildChannelCreateEvent(GuildChannelEvent):
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildChannelUpdateEvent(GuildChannelEvent):
+class GuildChannelUpdateEvent(GuildChannelEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild channel is edited."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    old_channel: channels.PermissibleGuildChannel | None = attrs.field(repr=True)
+    old_channel: channels.PermissibleGuildChannel | None
     """The old guild channel object.
 
     This will be [`None`][] if the channel missing from the cache.
     """
 
-    channel: channels.PermissibleGuildChannel = attrs.field(repr=True)
+    channel: channels.PermissibleGuildChannel
     """Guild channel that this event represents."""
 
     @property
@@ -324,15 +316,13 @@ class GuildChannelUpdateEvent(GuildChannelEvent):
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildChannelDeleteEvent(GuildChannelEvent):
+class GuildChannelDeleteEvent(GuildChannelEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild channel is deleted."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    channel: channels.PermissibleGuildChannel = attrs.field(repr=True)
+    channel: channels.PermissibleGuildChannel
     """Guild channel that this event represents."""
 
     @property
@@ -399,24 +389,22 @@ class PinsUpdateEvent(ChannelEvent, abc.ABC):
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildPinsUpdateEvent(PinsUpdateEvent, GuildChannelEvent):
+class GuildPinsUpdateEvent(PinsUpdateEvent, GuildChannelEvent, base_events.EventModel, kw_only=True):
     """Event fired when a message is pinned/unpinned in a guild channel."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from ChannelEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildChannelEvent>>.
 
-    last_pin_timestamp: datetime.datetime | None = attrs.field(repr=True)
+    last_pin_timestamp: datetime.datetime | None
     # <<inherited docstring from ChannelPinsUpdateEvent>>.
 
     @typing_extensions.override
@@ -466,21 +454,19 @@ class GuildPinsUpdateEvent(PinsUpdateEvent, GuildChannelEvent):
 
 
 @base_events.requires_intents(intents.Intents.DM_MESSAGES)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class DMPinsUpdateEvent(PinsUpdateEvent, DMChannelEvent):
+class DMPinsUpdateEvent(PinsUpdateEvent, DMChannelEvent, base_events.EventModel, kw_only=True):
     """Event fired when a message is pinned/unpinned in a private channel."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from ChannelEvent>>.
 
-    last_pin_timestamp: datetime.datetime | None = attrs.field(repr=True)
+    last_pin_timestamp: datetime.datetime | None
     # <<inherited docstring from ChannelPinsUpdateEvent>>.
 
     @typing_extensions.override
@@ -544,15 +530,13 @@ class InviteEvent(GuildChannelEvent, abc.ABC):
 
 
 @base_events.requires_intents(intents.Intents.GUILD_INVITES)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class InviteCreateEvent(InviteEvent):
+class InviteCreateEvent(InviteEvent, base_events.EventModel, kw_only=True):
     """Event fired when an invite is created in a channel."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    invite: invites.InviteWithMetadata = attrs.field()
+    invite: invites.InviteWithMetadata
     """Invite that was created."""
 
     @property
@@ -585,27 +569,25 @@ class InviteCreateEvent(InviteEvent):
 
 
 @base_events.requires_intents(intents.Intents.GUILD_INVITES)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class InviteDeleteEvent(InviteEvent):
+class InviteDeleteEvent(InviteEvent, base_events.EventModel, kw_only=True):
     """Event fired when an invite is deleted from a channel."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from ChannelEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildChannelEvent>>.
 
-    code: str = attrs.field()
+    code: str
     # <<inherited docstring from InviteEvent>>.
 
-    old_invite: invites.InviteWithMetadata | None = attrs.field()
+    old_invite: invites.InviteWithMetadata | None
     """Object of the old cached invite.
 
     This will be [`None`][] if the invite is missing from the cache.
@@ -618,9 +600,7 @@ class InviteDeleteEvent(InviteEvent):
 
 
 @base_events.requires_intents(intents.Intents.GUILD_WEBHOOKS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class WebhookUpdateEvent(GuildChannelEvent):
+class WebhookUpdateEvent(GuildChannelEvent, base_events.EventModel, kw_only=True):
     """Event fired when a webhook is created/updated/deleted in a channel.
 
     Unfortunately, Discord does not provide any information on what webhook
@@ -629,16 +609,16 @@ class WebhookUpdateEvent(GuildChannelEvent):
     the channel manually beforehand.
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from ChannelEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildChannelEvent>>.
 
     async def fetch_channel_webhooks(self) -> typing.Sequence[webhooks.PartialWebhook]:
@@ -740,15 +720,13 @@ class GuildThreadEvent(shard_events.ShardEvent, abc.ABC):
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildThreadAccessEvent(GuildThreadEvent):
+class GuildThreadAccessEvent(GuildThreadEvent, base_events.EventModel, kw_only=True):
     """Event fired when you're given access to an existing private thread."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    thread: channels.GuildThreadChannel = attrs.field()
+    thread: channels.GuildThreadChannel
     """The thread that you've been given access to."""
 
     @property
@@ -771,19 +749,17 @@ class GuildThreadAccessEvent(GuildThreadEvent):
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildThreadCreateEvent(GuildThreadEvent):
+class GuildThreadCreateEvent(GuildThreadEvent, base_events.EventModel, kw_only=True):
     """Event fired when a new thread is created.
 
     This event is fired when you create a private thread or anybody creates
     a public thread in a channel you can access.
     """
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    thread: channels.GuildThreadChannel = attrs.field()
+    thread: channels.GuildThreadChannel
     """The thread that was created."""
 
     @property
@@ -806,21 +782,19 @@ class GuildThreadCreateEvent(GuildThreadEvent):
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildThreadUpdateEvent(GuildThreadEvent):
+class GuildThreadUpdateEvent(GuildThreadEvent, base_events.EventModel, kw_only=True):
     """Event fired when a thread is updated."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    old_thread: channels.GuildThreadChannel | None = attrs.field(repr=True)
+    old_thread: channels.GuildThreadChannel | None
     """The old thread object.
 
     This will be [`None`][] if the thread is missing from the cache.
     """
 
-    thread: channels.GuildThreadChannel = attrs.field()
+    thread: channels.GuildThreadChannel
     """The thread that was updated."""
 
     @property
@@ -843,90 +817,95 @@ class GuildThreadUpdateEvent(GuildThreadEvent):
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildThreadDeleteEvent(GuildThreadEvent):
+class GuildThreadDeleteEvent(GuildThreadEvent, base_events.EventModel, kw_only=True):
     """Event fired when a thread is deleted."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    thread_id: snowflakes.Snowflake = attrs.field()
+    thread_id: snowflakes.Snowflake
     # <<inherited docstring from GuildThreadEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildThreadEvent>>.
 
-    parent_id: snowflakes.Snowflake = attrs.field()
+    parent_id: snowflakes.Snowflake
     """The ID of the channel that the thread was deleted from."""
 
-    type: channels.ChannelType = attrs.field()
+    type: channels.ChannelType
     """The type of thread that was deleted."""
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ThreadMembersUpdateEvent(GuildThreadEvent):
+class ThreadMembersUpdateEvent(GuildThreadEvent, base_events.EventModel, kw_only=True):  # noqa: PLW1641 - EventModel is unhashable
     """Event fired when a thread's members are updated."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    thread_id: snowflakes.Snowflake = attrs.field()
+    thread_id: snowflakes.Snowflake
     # <<inherited docstring from GuildThreadEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildThreadEvent>>.
 
-    approximate_member_count: int = attrs.field(eq=False, hash=False, repr=True)
+    approximate_member_count: int
     """Approximate count of members in the thread channel.
 
     !!! warning
         This stops counting at 50 for threads created before 2022/06/01.
     """
 
-    added_members: typing.Mapping[snowflakes.Snowflake, channels.ThreadMember] = attrs.field()
+    added_members: typing.Mapping[snowflakes.Snowflake, channels.ThreadMember]
     """Mapping of IDs to objects of the members which were added to the thread."""
 
-    removed_member_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field()
+    removed_member_ids: typing.Sequence[snowflakes.Snowflake]
     """Sequence of IDs of users which were removed from the thread."""
 
-    guild_members: typing.Mapping[snowflakes.Snowflake, guilds.Member] = attrs.field()
+    guild_members: typing.Mapping[snowflakes.Snowflake, guilds.Member]
     """Mapping of IDs to guild member objects of the added thread members.
 
     Will only be filled if the [`hikari.intents.Intents.GUILD_MEMBERS`][] intent is declared.
     """
 
-    guild_presences: typing.Mapping[snowflakes.Snowflake, presences.MemberPresence] = attrs.field()
+    guild_presences: typing.Mapping[snowflakes.Snowflake, presences.MemberPresence]
     """Mapping of IDs to guild presence objects of the added members.
 
     Will only be filled if the [`hikari.intents.Intents.GUILD_PRESENCES`][] intent is declared.
     """
 
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        # The approximate member count is not part of equality.
+        return all(
+            getattr(self, name) == getattr(other, name)
+            for name in self.__struct_fields__
+            if name != "approximate_member_count"
+        )
+
 
 @base_events.requires_intents(intents.Intents.GUILDS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ThreadListSyncEvent(shard_events.ShardEvent):
+class ThreadListSyncEvent(shard_events.ShardEvent, base_events.EventModel, kw_only=True):
     """Event fired to sync threads when the bot gains access to one or more channels."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildThreadEvent>>.
 
-    channel_ids: typing.Sequence[snowflakes.Snowflake] | None = attrs.field()
+    channel_ids: typing.Sequence[snowflakes.Snowflake] | None
     """IDs of the text channels threads are being synced for.
 
     If this is [`None`][] then threads are being synced for all text
@@ -936,5 +915,5 @@ class ThreadListSyncEvent(shard_events.ShardEvent):
     clearing stale data.
     """
 
-    threads: typing.Mapping[snowflakes.Snowflake, channels.GuildThreadChannel] = attrs.field()
+    threads: typing.Mapping[snowflakes.Snowflake, channels.GuildThreadChannel]
     """Mapping of IDs to objects of the active threads in the given channels."""

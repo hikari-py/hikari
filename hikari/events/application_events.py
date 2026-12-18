@@ -26,27 +26,23 @@ __all__: typing.Sequence[str] = ("ApplicationCommandPermissionsUpdateEvent",)
 
 import typing
 
-import attrs
-
+from hikari import commands
+from hikari import traits
+from hikari.api import shard as gateway_shard
+from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import commands
-    from hikari import traits
-    from hikari.api import shard as gateway_shard
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ApplicationCommandPermissionsUpdateEvent(shard_events.ShardEvent):
+class ApplicationCommandPermissionsUpdateEvent(shard_events.ShardEvent, base_events.EventModel, kw_only=True):
     """Event fired when permissions for an application command are updated."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard",)
+
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    permissions: commands.GuildCommandPermissions = attrs.field(repr=False)
+    permissions: commands.GuildCommandPermissions
     """The updated application command permissions."""

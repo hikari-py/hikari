@@ -43,22 +43,19 @@ __all__: typing.Sequence[str] = (
 import abc
 import typing
 
-import attrs
-
+from hikari import colors
 from hikari import emojis
+from hikari import guilds
 from hikari import intents
+from hikari import snowflakes
+from hikari import traits
+from hikari.api import shard as gateway_shard
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    from hikari import colors
     from hikari import colours
-    from hikari import guilds
-    from hikari import snowflakes
-    from hikari import traits
-    from hikari.api import shard as gateway_shard
 
 
 @base_events.requires_intents(intents.Intents.GUILD_MESSAGE_REACTIONS, intents.Intents.DM_MESSAGE_REACTIONS)
@@ -259,37 +256,35 @@ class ReactionDeleteEmojiEvent(ReactionEvent, abc.ABC):
         return emoji.id == self.emoji_id if isinstance(emoji, emojis.CustomEmoji) else emoji == self.emoji_name
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_MESSAGE_REACTIONS)
-class GuildReactionAddEvent(GuildReactionEvent, ReactionAddEvent):
+class GuildReactionAddEvent(GuildReactionEvent, ReactionAddEvent, base_events.EventModel, kw_only=True):
     """Event fired when a reaction is added to a guild message."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    member: guilds.Member = attrs.field()
+    member: guilds.Member
     """Member that added the reaction."""
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    message_id: snowflakes.Snowflake = attrs.field()
+    message_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    emoji_name: str | emojis.UnicodeEmoji | None = attrs.field()
+    emoji_name: str | emojis.UnicodeEmoji | None
     # <<inherited docstring from ReactionAddEvent>>.
 
-    emoji_id: snowflakes.Snowflake | None = attrs.field()
+    emoji_id: snowflakes.Snowflake | None
     # <<inherited docstring from ReactionAddEvent>>.
 
-    is_animated: bool = attrs.field()
+    is_animated: bool
     # <<inherited docstring from ReactionAddEvent>>.
 
-    is_burst: bool = attrs.field()
+    is_burst: bool
     # <<inherited docstring from ReactionAddEvent>>.
 
-    burst_colors: typing.Sequence[colors.Color] = attrs.field()
+    burst_colors: typing.Sequence[colors.Color]
     # <<inherited docstring from ReactionAddEvent>>.
 
     @property
@@ -311,197 +306,183 @@ class GuildReactionAddEvent(GuildReactionEvent, ReactionAddEvent):
         return self.member.user.id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_MESSAGE_REACTIONS)
-class GuildReactionDeleteEvent(GuildReactionEvent, ReactionDeleteEvent):
+class GuildReactionDeleteEvent(GuildReactionEvent, ReactionDeleteEvent, base_events.EventModel, kw_only=True):
     """Event fired when a reaction is removed from a guild message."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    user_id: snowflakes.Snowflake = attrs.field()
+    user_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionDeleteEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildReactionEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    message_id: snowflakes.Snowflake = attrs.field()
+    message_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    emoji_name: str | emojis.UnicodeEmoji | None = attrs.field()
+    emoji_name: str | emojis.UnicodeEmoji | None
     # <<inherited docstring from ReactionDeleteEvent>>.
 
-    emoji_id: snowflakes.Snowflake | None = attrs.field()
+    emoji_id: snowflakes.Snowflake | None
     # <<inherited docstring from ReactionDeleteEvent>>.
 
-    is_burst: bool = attrs.field()
+    is_burst: bool
     # <<inherited docstring from ReactionDeleteEvent>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_MESSAGE_REACTIONS)
-class GuildReactionDeleteEmojiEvent(GuildReactionEvent, ReactionDeleteEmojiEvent):
+class GuildReactionDeleteEmojiEvent(GuildReactionEvent, ReactionDeleteEmojiEvent, base_events.EventModel, kw_only=True):
     """Event fired when all reactions of a certain emoji is removed from a guild message."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildReactionEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    message_id: snowflakes.Snowflake = attrs.field()
+    message_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    emoji_name: str | emojis.UnicodeEmoji | None = attrs.field()
+    emoji_name: str | emojis.UnicodeEmoji | None
     # <<inherited docstring from ReactionDeleteEmojiEvent>>.
 
-    emoji_id: snowflakes.Snowflake | None = attrs.field()
+    emoji_id: snowflakes.Snowflake | None
     # <<inherited docstring from ReactionDeleteEmojiEvent>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_MESSAGE_REACTIONS)
-class GuildReactionDeleteAllEvent(GuildReactionEvent, ReactionDeleteAllEvent):
+class GuildReactionDeleteAllEvent(GuildReactionEvent, ReactionDeleteAllEvent, base_events.EventModel, kw_only=True):
     """Event fired when all of a guild message's reactions are removed."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildReactionEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    message_id: snowflakes.Snowflake = attrs.field()
+    message_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.DM_MESSAGE_REACTIONS)
-class DMReactionAddEvent(DMReactionEvent, ReactionAddEvent):
+class DMReactionAddEvent(DMReactionEvent, ReactionAddEvent, base_events.EventModel, kw_only=True):
     """Event fired when a reaction is added to a private message."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    user_id: snowflakes.Snowflake = attrs.field()
+    user_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionAddEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    message_id: snowflakes.Snowflake = attrs.field()
+    message_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    emoji_name: str | emojis.UnicodeEmoji | None = attrs.field()
+    emoji_name: str | emojis.UnicodeEmoji | None
     # <<inherited docstring from ReactionAddEvent>>.
 
-    emoji_id: snowflakes.Snowflake | None = attrs.field()
+    emoji_id: snowflakes.Snowflake | None
     # <<inherited docstring from ReactionAddEvent>>.
 
-    is_animated: bool = attrs.field()
+    is_animated: bool
     # <<inherited docstring from ReactionAddEvent>>.
 
-    is_burst: bool = attrs.field()
+    is_burst: bool
     # <<inherited docstring from ReactionAddEvent>>.
 
-    burst_colors: typing.Sequence[colors.Color] = attrs.field()
+    burst_colors: typing.Sequence[colors.Color]
     # <<inherited docstring from ReactionAddEvent>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.DM_MESSAGE_REACTIONS)
-class DMReactionDeleteEvent(DMReactionEvent, ReactionDeleteEvent):
+class DMReactionDeleteEvent(DMReactionEvent, ReactionDeleteEvent, base_events.EventModel, kw_only=True):
     """Event fired when a reaction is removed from a private message."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    user_id: snowflakes.Snowflake = attrs.field()
+    user_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionDeleteEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    message_id: snowflakes.Snowflake = attrs.field()
+    message_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    emoji_name: str | emojis.UnicodeEmoji | None = attrs.field()
+    emoji_name: str | emojis.UnicodeEmoji | None
     # <<inherited docstring from ReactionDeleteEvent>>.
 
-    emoji_id: snowflakes.Snowflake | None = attrs.field()
+    emoji_id: snowflakes.Snowflake | None
     # <<inherited docstring from ReactionDeleteEvent>>.
 
-    is_burst: bool = attrs.field()
+    is_burst: bool
     # <<inherited docstring from ReactionDeleteEvent>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.DM_MESSAGE_REACTIONS)
-class DMReactionDeleteEmojiEvent(DMReactionEvent, ReactionDeleteEmojiEvent):
+class DMReactionDeleteEmojiEvent(DMReactionEvent, ReactionDeleteEmojiEvent, base_events.EventModel, kw_only=True):
     """Event fired when all reactions of a certain emoji is removed from a private message."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    message_id: snowflakes.Snowflake = attrs.field()
+    message_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    emoji_name: str | emojis.UnicodeEmoji | None = attrs.field()
+    emoji_name: str | emojis.UnicodeEmoji | None
     # <<inherited docstring from ReactionDeleteEmojiEvent>>.
 
-    emoji_id: snowflakes.Snowflake | None = attrs.field()
+    emoji_id: snowflakes.Snowflake | None
     # <<inherited docstring from ReactionDeleteEmojiEvent>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.DM_MESSAGE_REACTIONS)
-class DMReactionDeleteAllEvent(DMReactionEvent, ReactionDeleteAllEvent):
+class DMReactionDeleteAllEvent(DMReactionEvent, ReactionDeleteAllEvent, base_events.EventModel, kw_only=True):
     """Event fired when all of a private message's reactions are removed."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.
 
-    message_id: snowflakes.Snowflake = attrs.field()
+    message_id: snowflakes.Snowflake
     # <<inherited docstring from ReactionEvent>>.

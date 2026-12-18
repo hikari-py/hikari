@@ -171,10 +171,8 @@ class TestGuildMessageCreateEvent:
     def test_guild_id_property(self, event):
         assert event.guild_id == snowflakes.Snowflake(342123123)
 
-    def test_get_channel_when_no_cache_trait(self):
-        event = hikari_test_helpers.mock_class_namespace(
-            message_events.GuildMessageCreateEvent, app=None, init_=False
-        )()
+    def test_get_channel_when_no_cache_trait(self, event):
+        event.message.app = object()
 
         assert event.get_channel() is None
 
@@ -186,10 +184,8 @@ class TestGuildMessageCreateEvent:
         assert result is event.app.cache.get_guild_channel.return_value
         event.app.cache.get_guild_channel.assert_called_once_with(9121234)
 
-    def test_get_guild_when_no_cache_trait(self):
-        event = hikari_test_helpers.mock_class_namespace(
-            message_events.GuildMessageCreateEvent, app=None, init_=False
-        )()
+    def test_get_guild_when_no_cache_trait(self, event):
+        event.message.app = object()
 
         assert event.get_guild() is None
 
@@ -241,10 +237,8 @@ class TestGuildMessageUpdateEvent:
     def test_guild_id_property(self, event):
         assert event.guild_id == snowflakes.Snowflake(54123123123)
 
-    def test_get_channel_when_no_cache_trait(self):
-        event = hikari_test_helpers.mock_class_namespace(
-            message_events.GuildMessageUpdateEvent, app=None, init_=False
-        )()
+    def test_get_channel_when_no_cache_trait(self, event):
+        event.message.app = object()
 
         assert event.get_channel() is None
 
@@ -269,10 +263,8 @@ class TestGuildMessageUpdateEvent:
         assert result is event.app.cache.get_member.return_value
         event.app.cache.get_member.assert_called_once_with(event.guild_id, event.author_id)
 
-    def test_get_guild_when_no_cache_trait(self):
-        event = hikari_test_helpers.mock_class_namespace(
-            message_events.GuildMessageUpdateEvent, app=None, init_=False
-        )()
+    def test_get_guild_when_no_cache_trait(self, event):
+        event.message.app = object()
 
         assert event.get_guild() is None
 
@@ -314,7 +306,7 @@ class TestGuildMessageDeleteEvent:
         )
 
     def test_get_channel_when_no_cache_trait(self, event):
-        event.app = object()
+        event = event.replace(app=object())
 
         assert event.get_channel() is None
 
@@ -327,7 +319,7 @@ class TestGuildMessageDeleteEvent:
         event.app.cache.get_guild_channel.assert_called_once_with(54213123123)
 
     def test_get_guild_when_no_cache_trait(self, event):
-        event.app = object()
+        event = event.replace(app=object())
 
         assert event.get_guild() is None
 

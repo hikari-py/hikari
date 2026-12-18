@@ -46,26 +46,21 @@ __all__: typing.Sequence[str] = (
 import abc
 import typing
 
-import attrs
-
+from hikari import audit_logs
+from hikari import channels as channels_
+from hikari import emojis as emojis_
+from hikari import guilds
 from hikari import intents
+from hikari import presences as presences_
+from hikari import snowflakes
+from hikari import stickers as stickers_
 from hikari import traits
+from hikari import users
+from hikari import voices
+from hikari.api import shard as gateway_shard
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
 from hikari.internal import typing_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import audit_logs
-    from hikari import channels as channels_
-    from hikari import emojis as emojis_
-    from hikari import guilds
-    from hikari import presences as presences_
-    from hikari import snowflakes
-    from hikari import stickers as stickers_
-    from hikari import users
-    from hikari import voices
-    from hikari.api import shard as gateway_shard
 
 
 @base_events.requires_intents(
@@ -133,10 +128,8 @@ class GuildVisibilityEvent(GuildEvent, abc.ABC):
     __slots__: typing.Sequence[str] = ()
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILDS)
-class GuildAvailableEvent(GuildVisibilityEvent):
+class GuildAvailableEvent(GuildVisibilityEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild becomes available.
 
     This will occur on startup or after outages.
@@ -147,37 +140,39 @@ class GuildAvailableEvent(GuildVisibilityEvent):
         [`hikari.events.guild_events.GuildUnavailableEvent`][] guild visibility event models.
     """
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard", "guild")
+
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild: guilds.GatewayGuild = attrs.field()
+    guild: guilds.GatewayGuild
     """Guild that just became available."""
 
-    emojis: typing.Mapping[snowflakes.Snowflake, emojis_.KnownCustomEmoji] = attrs.field(repr=False)
+    emojis: typing.Mapping[snowflakes.Snowflake, emojis_.KnownCustomEmoji]
     """Mapping of emoji IDs to the emojis in the guild."""
 
-    stickers: typing.Mapping[snowflakes.Snowflake, stickers_.GuildSticker] = attrs.field(repr=False)
+    stickers: typing.Mapping[snowflakes.Snowflake, stickers_.GuildSticker]
     """Mapping of sticker IDs to the stickers in the guild."""
 
-    roles: typing.Mapping[snowflakes.Snowflake, guilds.Role] = attrs.field(repr=False)
+    roles: typing.Mapping[snowflakes.Snowflake, guilds.Role]
     """Mapping of role IDs to the roles in the guild."""
 
-    channels: typing.Mapping[snowflakes.Snowflake, channels_.PermissibleGuildChannel] = attrs.field(repr=False)
+    channels: typing.Mapping[snowflakes.Snowflake, channels_.PermissibleGuildChannel]
     """Mapping of channel IDs to the channels in the guild."""
 
-    threads: typing.Mapping[snowflakes.Snowflake, channels_.GuildThreadChannel] = attrs.field(repr=False)
+    threads: typing.Mapping[snowflakes.Snowflake, channels_.GuildThreadChannel]
     """Mapping of channel IDs to the threads in the guild."""
 
-    members: typing.Mapping[snowflakes.Snowflake, guilds.Member] = attrs.field(repr=False)
+    members: typing.Mapping[snowflakes.Snowflake, guilds.Member]
     """Mapping of user IDs to the members in the guild."""
 
-    presences: typing.Mapping[snowflakes.Snowflake, presences_.MemberPresence] = attrs.field(repr=False)
+    presences: typing.Mapping[snowflakes.Snowflake, presences_.MemberPresence]
     """Mapping of user IDs to the presences for the guild."""
 
-    voice_states: typing.Mapping[snowflakes.Snowflake, voices.VoiceState] = attrs.field(repr=False)
+    voice_states: typing.Mapping[snowflakes.Snowflake, voices.VoiceState]
     """Mapping of user IDs to the voice states active in this guild."""
 
-    chunk_nonce: str | None = attrs.field(repr=False, default=None)
+    chunk_nonce: str | None = None
     """Nonce used to request the member chunks for this guild.
 
     This will be [`None`][] if no chunks were requested.
@@ -199,10 +194,8 @@ class GuildAvailableEvent(GuildVisibilityEvent):
         return self.guild.id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILDS)
-class GuildJoinEvent(GuildVisibilityEvent):
+class GuildJoinEvent(GuildVisibilityEvent, base_events.EventModel, kw_only=True):
     """Event fired when the bot joins a new guild.
 
     !!! note
@@ -211,37 +204,39 @@ class GuildJoinEvent(GuildVisibilityEvent):
         and [`hikari.events.guild_events.GuildUnavailableEvent`][] guild visibility event models.
     """
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard", "guild")
+
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild: guilds.GatewayGuild = attrs.field()
+    guild: guilds.GatewayGuild
     """The guild the bot just joined."""
 
-    emojis: typing.Mapping[snowflakes.Snowflake, emojis_.KnownCustomEmoji] = attrs.field(repr=False)
+    emojis: typing.Mapping[snowflakes.Snowflake, emojis_.KnownCustomEmoji]
     """Mapping of emoji IDs to the emojis in the guild."""
 
-    stickers: typing.Mapping[snowflakes.Snowflake, stickers_.GuildSticker] = attrs.field(repr=False)
+    stickers: typing.Mapping[snowflakes.Snowflake, stickers_.GuildSticker]
     """Mapping of sticker IDs to the stickers in the guild."""
 
-    roles: typing.Mapping[snowflakes.Snowflake, guilds.Role] = attrs.field(repr=False)
+    roles: typing.Mapping[snowflakes.Snowflake, guilds.Role]
     """Mapping of role IDs to the roles in the guild."""
 
-    channels: typing.Mapping[snowflakes.Snowflake, channels_.PermissibleGuildChannel] = attrs.field(repr=False)
+    channels: typing.Mapping[snowflakes.Snowflake, channels_.PermissibleGuildChannel]
     """Mapping of channel IDs to the channels in the guild."""
 
-    threads: typing.Mapping[snowflakes.Snowflake, channels_.GuildThreadChannel] = attrs.field(repr=False)
+    threads: typing.Mapping[snowflakes.Snowflake, channels_.GuildThreadChannel]
     """Mapping of channel IDs to the threads in the guild."""
 
-    members: typing.Mapping[snowflakes.Snowflake, guilds.Member] = attrs.field(repr=False)
+    members: typing.Mapping[snowflakes.Snowflake, guilds.Member]
     """Mapping of user IDs to the members in the guild."""
 
-    presences: typing.Mapping[snowflakes.Snowflake, presences_.MemberPresence] = attrs.field(repr=False)
+    presences: typing.Mapping[snowflakes.Snowflake, presences_.MemberPresence]
     """Mapping of user IDs to the presences for the guild."""
 
-    voice_states: typing.Mapping[snowflakes.Snowflake, voices.VoiceState] = attrs.field(repr=False)
+    voice_states: typing.Mapping[snowflakes.Snowflake, voices.VoiceState]
     """Mapping of user IDs to the voice states active in this guild."""
 
-    chunk_nonce: str | None = attrs.field(repr=False, default=None)
+    chunk_nonce: str | None = None
     """Nonce used to request the member chunks for this guild.
 
     This will be [`None`][] if no chunks were requested.
@@ -263,25 +258,23 @@ class GuildJoinEvent(GuildVisibilityEvent):
         return self.guild.id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILDS)
-class GuildLeaveEvent(GuildVisibilityEvent):
+class GuildLeaveEvent(GuildVisibilityEvent, base_events.EventModel, kw_only=True):
     """Event fired when the bot is banned/kicked/leaves a guild.
 
     This will also fire if the guild was deleted.
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildEvent>>.
 
-    old_guild: guilds.GatewayGuild | None = attrs.field()
+    old_guild: guilds.GatewayGuild | None
     """The old guild object.
 
     This will be [`None`][] if the guild missing from the cache.
@@ -293,47 +286,45 @@ class GuildLeaveEvent(GuildVisibilityEvent):
         async def fetch_guild(self) -> typing.NoReturn: ...
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILDS)
-class GuildUnavailableEvent(GuildVisibilityEvent):
+class GuildUnavailableEvent(GuildVisibilityEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild becomes unavailable because of an outage."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildEvent>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILDS)
-class GuildUpdateEvent(GuildEvent):
+class GuildUpdateEvent(GuildEvent, base_events.EventModel, kw_only=True):
     """Event fired when an existing guild is updated."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard", "old_guild", "guild")
+
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    old_guild: guilds.GatewayGuild | None = attrs.field()
+    old_guild: guilds.GatewayGuild | None
     """The old guild object.
 
     This will be [`None`][] if the guild missing from the cache.
     """
 
-    guild: guilds.GatewayGuild = attrs.field()
+    guild: guilds.GatewayGuild
     """Guild that was just updated."""
 
-    emojis: typing.Mapping[snowflakes.Snowflake, emojis_.KnownCustomEmoji] = attrs.field(repr=False)
+    emojis: typing.Mapping[snowflakes.Snowflake, emojis_.KnownCustomEmoji]
     """Mapping of emoji IDs to the emojis in the guild."""
 
-    stickers: typing.Mapping[snowflakes.Snowflake, stickers_.GuildSticker] = attrs.field(repr=False)
+    stickers: typing.Mapping[snowflakes.Snowflake, stickers_.GuildSticker]
     """Mapping of sticker IDs to the stickers in the guild."""
 
-    roles: typing.Mapping[snowflakes.Snowflake, guilds.Role] = attrs.field(repr=False)
+    roles: typing.Mapping[snowflakes.Snowflake, guilds.Role]
     """Mapping of role IDs to the roles in the guild."""
 
     @property
@@ -382,19 +373,17 @@ class BanEvent(GuildEvent, abc.ABC):
         return await self.app.rest.fetch_user(self.user)
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_MODERATION)
-class BanCreateEvent(BanEvent):
+class BanCreateEvent(BanEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when a user is banned from a guild."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildEvent>>.
 
-    user: users.User = attrs.field()
+    user: users.User
     # <<inherited docstring from BanEvent>>.
 
     async def fetch_ban(self) -> guilds.GuildBan:
@@ -411,44 +400,40 @@ class BanCreateEvent(BanEvent):
         return await self.app.rest.fetch_ban(self.guild_id, self.user)
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_MODERATION)
-class BanDeleteEvent(BanEvent):
+class BanDeleteEvent(BanEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when a user is unbanned from a guild."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildEvent>>.
 
-    user: users.User = attrs.field()
+    user: users.User
     # <<inherited docstring from BanEvent>>.
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_EMOJIS)
-class EmojisUpdateEvent(GuildEvent):
+class EmojisUpdateEvent(GuildEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when the emojis in a guild are updated."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildEvent>>.
 
-    old_emojis: typing.Sequence[emojis_.KnownCustomEmoji] | None = attrs.field()
+    old_emojis: typing.Sequence[emojis_.KnownCustomEmoji] | None
     """Sequence of all old emojis in this guild.
 
     This will be [`None`][] if it's missing from the cache.
     """
 
-    emojis: typing.Sequence[emojis_.KnownCustomEmoji] = attrs.field()
+    emojis: typing.Sequence[emojis_.KnownCustomEmoji]
     """Sequence of all emojis in this guild."""
 
     async def fetch_emojis(self) -> typing.Sequence[emojis_.KnownCustomEmoji]:
@@ -462,28 +447,26 @@ class EmojisUpdateEvent(GuildEvent):
         return await self.app.rest.fetch_guild_emojis(self.guild_id)
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_EMOJIS)
-class StickersUpdateEvent(GuildEvent):
+class StickersUpdateEvent(GuildEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when the emojis in a guild are updated."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from GuildEvent>>.
 
-    old_stickers: typing.Sequence[stickers_.GuildSticker] | None = attrs.field()
+    old_stickers: typing.Sequence[stickers_.GuildSticker] | None
     """Sequence of all old stickers in this guild.
 
     This will be [`None`][] if it's missing from the cache.
     """
 
-    stickers: typing.Sequence[stickers_.GuildSticker] = attrs.field()
+    stickers: typing.Sequence[stickers_.GuildSticker]
     """Sequence of all stickers in this guild."""
 
     async def fetch_stickers(self) -> typing.Sequence[stickers_.GuildSticker]:
@@ -532,19 +515,17 @@ class IntegrationEvent(GuildEvent, abc.ABC):
         return await self.app.rest.fetch_integrations(self.guild_id)
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_INTEGRATIONS)
-class IntegrationCreateEvent(IntegrationEvent):
+class IntegrationCreateEvent(IntegrationEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when an integration is created in a guild."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    integration: guilds.Integration = attrs.field()
+    integration: guilds.Integration
     """Integration that was created."""
 
     @property
@@ -566,41 +547,37 @@ class IntegrationCreateEvent(IntegrationEvent):
         return self.integration.id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_INTEGRATIONS)
-class IntegrationDeleteEvent(IntegrationEvent):
+class IntegrationDeleteEvent(IntegrationEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when an integration is deleted in a guild."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    application_id: snowflakes.Snowflake | None = attrs.field()
+    application_id: snowflakes.Snowflake | None
     # <<inherited docstring from IntegrationEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from ShardEvent>>.
 
-    id: snowflakes.Snowflake = attrs.field()
+    id: snowflakes.Snowflake
     # <<inherited docstring from IntegrationEvent>>
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_INTEGRATIONS)
-class IntegrationUpdateEvent(IntegrationEvent):
+class IntegrationUpdateEvent(IntegrationEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when an integration is updated in a guild."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    integration: guilds.Integration = attrs.field()
+    integration: guilds.Integration
     """Integration that was updated."""
 
     @property
@@ -622,10 +599,8 @@ class IntegrationUpdateEvent(IntegrationEvent):
         return self.integration.id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_PRESENCES)
-class PresenceUpdateEvent(shard_events.ShardEvent):
+class PresenceUpdateEvent(shard_events.ShardEvent, base_events.EventModel, kw_only=True):
     """Event fired when a user in a guild updates their presence in a guild.
 
     Sent when a guild member changes their presence in a specific guild.
@@ -639,19 +614,19 @@ class PresenceUpdateEvent(shard_events.ShardEvent):
     shards that saw the presence update.
     """
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    old_presence: presences_.MemberPresence | None = attrs.field()
+    old_presence: presences_.MemberPresence | None
     """The old member presence object.
 
     This will be [`None`][] if the member presence missing from the cache.
     """
 
-    presence: presences_.MemberPresence = attrs.field()
+    presence: presences_.MemberPresence
     """Member presence."""
 
-    user: users.PartialUser | None = attrs.field()
+    user: users.PartialUser | None
     """User that was updated.
 
     This is a partial user object that only contains the fields that were
@@ -702,16 +677,14 @@ class PresenceUpdateEvent(shard_events.ShardEvent):
         return await self.app.rest.fetch_user(self.user_id)
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
 @base_events.requires_intents(intents.Intents.GUILD_MODERATION)
-class AuditLogEntryCreateEvent(GuildEvent):
+class AuditLogEntryCreateEvent(GuildEvent, base_events.EventModel, kw_only=True):
     """Event sent when a guild audit log entry was created."""
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    entry: audit_logs.AuditLogEntry = attrs.field()
+    entry: audit_logs.AuditLogEntry
     """The created entry."""
 
     @property

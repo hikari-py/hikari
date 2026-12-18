@@ -31,23 +31,17 @@ __all__: typing.Sequence[str] = (
 )
 
 import abc
+import datetime
 import typing
 
-import attrs
-
 from hikari import intents
+from hikari import snowflakes
+from hikari import traits
+from hikari import voices
+from hikari.api import shard as gateway_shard
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import attrs_extensions
 from hikari.internal import typing_extensions
-
-if typing.TYPE_CHECKING:
-    import datetime
-
-    from hikari import snowflakes
-    from hikari import traits
-    from hikari import voices
-    from hikari.api import shard as gateway_shard
 
 
 class VoiceEvent(shard_events.ShardEvent, abc.ABC):
@@ -62,9 +56,7 @@ class VoiceEvent(shard_events.ShardEvent, abc.ABC):
 
 
 @base_events.requires_intents(intents.Intents.GUILD_VOICE_STATES)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class VoiceStateUpdateEvent(VoiceEvent):
+class VoiceStateUpdateEvent(VoiceEvent, base_events.EventModel, kw_only=True):
     """Event fired when a user changes their voice state.
 
     Sent when a user joins, leaves or moves voice channel(s).
@@ -73,16 +65,16 @@ class VoiceStateUpdateEvent(VoiceEvent):
     to connect to the voice gateway to stream audio or video content.
     """
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring>>.
 
-    old_state: voices.VoiceState | None = attrs.field(repr=True)
+    old_state: voices.VoiceState | None
     """The old voice state.
 
     This will be [`None`][] if the voice state missing from the cache.
     """
 
-    state: voices.VoiceState = attrs.field(repr=True)
+    state: voices.VoiceState
     """Voice state that this update contained."""
 
     @property
@@ -98,28 +90,28 @@ class VoiceStateUpdateEvent(VoiceEvent):
         return self.state.guild_id
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class VoiceServerUpdateEvent(VoiceEvent):
+class VoiceServerUpdateEvent(VoiceEvent, base_events.EventModel, kw_only=True):
     """Event fired when a voice server is changed.
 
     Sent when initially connecting to voice and when the current voice instance
     falls over to a new server.
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard", "guild_id", "raw_endpoint")
+
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field(repr=True)
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from VoiceEvent>>
 
-    token: str = attrs.field(repr=False)
+    token: str
     """Token that should be used to authenticate with the voice gateway."""
 
-    raw_endpoint: str | None = attrs.field(repr=True)
+    raw_endpoint: str | None
     """Raw endpoint URI that Discord sent.
 
     If this is [`None`][], it means that the server has been deallocated
@@ -147,27 +139,25 @@ class VoiceServerUpdateEvent(VoiceEvent):
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class VoiceChannelStartTimeUpdateEvent(VoiceEvent):
+class VoiceChannelStartTimeUpdateEvent(VoiceEvent, base_events.EventModel, kw_only=True):
     """Event fired when the start time of a voice channel changes.
 
     Sent when a voice session starts or ends in a voice channel.
     """
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field(repr=True)
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from VoiceEvent>>
 
-    channel_id: snowflakes.Snowflake = attrs.field(repr=True)
+    channel_id: snowflakes.Snowflake
     """ID of the voice channel this event is for."""
 
-    voice_start_time: datetime.datetime | None = attrs.field(repr=True)
+    voice_start_time: datetime.datetime | None
     """When the ongoing voice session started.
 
     This will be [`None`][] if there is no ongoing voice session.
@@ -175,24 +165,22 @@ class VoiceChannelStartTimeUpdateEvent(VoiceEvent):
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class VoiceChannelStatusUpdateEvent(VoiceEvent):
+class VoiceChannelStatusUpdateEvent(VoiceEvent, base_events.EventModel, kw_only=True):
     """Event fired when the status of a voice channel changes."""
 
-    app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware
     # <<inherited docstring from Event>>.
 
-    shard: gateway_shard.GatewayShard = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
-    guild_id: snowflakes.Snowflake = attrs.field(repr=True)
+    guild_id: snowflakes.Snowflake
     # <<inherited docstring from VoiceEvent>>
 
-    channel_id: snowflakes.Snowflake = attrs.field(repr=True)
+    channel_id: snowflakes.Snowflake
     """ID of the voice channel this event is for."""
 
-    status: str | None = attrs.field(repr=True)
+    status: str | None
     """The new voice channel status.
 
     This will be [`None`][] if the status was removed.
