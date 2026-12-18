@@ -153,8 +153,31 @@ _Enum = NotImplemented
 
 class _EnumMeta(type):
     def __call__(cls, value: object) -> Enum:
-        """Cast a value to the enum, returning the raw value that was passed if value not found."""
-        return cls._value_to_member_map_.get(value, value)
+        """Cast a value to the enum.
+
+        Unknown values of the enum's base type become cached pseudo-members, so they are still instances of
+        the enum. Values of any other type are returned as is.
+        """
+        try:
+            return cls._value_to_member_map_[value]
+        except KeyError:
+            pass
+
+        if not isinstance(value, cls.__objtype__):
+            return value  # type: ignore[return-value]
+
+        temp_members = cls._temp_members_
+        try:
+            return temp_members[value]
+        except KeyError:
+            pseudomember = cls.__new__(cls, value)
+            pseudomember._name_ = f"UNKNOWN_{value}"
+            pseudomember._value_ = value
+            temp_members[value] = pseudomember
+            if len(temp_members) > _MAX_CACHED_MEMBERS:
+                temp_members.popitem()
+
+            return pseudomember
 
     def __getitem__(cls, name: str) -> Enum:
         try:
@@ -196,6 +219,7 @@ class _EnumMeta(type):
             "_name_to_member_map_": (name_to_member := {}),
             "_value_to_member_map_": (value_to_member := {}),
             "_member_names_": (member_names := []),
+            "_temp_members_": {},
             # Required to be immutable by enum API itself.
             "__members__": types.MappingProxyType(namespace.names_to_values),
             **{
@@ -336,6 +360,7 @@ class Enum(metaclass=_EnumMeta):
     _name_to_member_map_: typing.ClassVar[typing.Mapping[str, Enum]]
     _value_to_member_map_: typing.ClassVar[typing.Mapping[int, Enum]]
     _member_names_: typing.ClassVar[typing.Sequence[str]]
+    _temp_members_: typing.ClassVar[dict[typing.Any, Enum]]
     __members__: typing.ClassVar[typing.Mapping[str, Enum]]
     __objtype__: typing.ClassVar[type[typing.Any]]
     __enumtype__: typing.ClassVar[type[Enum]]

@@ -213,7 +213,26 @@ class TestEnum:
 
         returned = Enum(69)
         assert returned == 69
-        assert type(returned) is not Enum
+        assert type(returned) is Enum
+        assert returned.name == "UNKNOWN_69"
+        assert returned.value == 69
+        assert 69 not in Enum
+        assert Enum(69) is returned
+
+    def test_call_when_not_member_and_wrong_type(self):
+        class Enum(int, enums.Enum):
+            foo = 9
+
+        assert Enum("bar") == "bar"
+
+    def test_call_when_not_member_for_str_enum(self):
+        class Enum(str, enums.Enum):
+            foo = "foo"
+
+        returned = Enum("bar")
+        assert type(returned) is Enum
+        assert returned == "bar"
+        assert str(returned) == "bar"
 
     def test_getitem(self):
         class Enum(int, enums.Enum):
