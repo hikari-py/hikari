@@ -58,6 +58,7 @@ import urllib.request
 import aiohttp
 import attrs
 
+from hikari import errors
 from hikari.internal import net
 from hikari.internal import time
 
@@ -352,6 +353,11 @@ class AsyncReader(typing.AsyncIterable[bytes], abc.ABC):
         """Fetch the data URI.
 
         This reads the entire resource.
+
+        Raises
+        ------
+        TypeError
+            If the mimetype is unknown and cannot be inferred from the data.
         """
         return to_data_uri(await self.read(), self.mimetype)
 
@@ -617,24 +623,18 @@ class _WebReaderAsyncReaderContextManagerImpl(AsyncReaderContextManager[WebReade
     async def __aenter__(self) -> WebReader:
         method = "HEAD" if self._head_only else "GET"
 
-        ctx = None
+        ctx: typing.AsyncContextManager[aiohttp.ClientResponse] | None = None
         client_session = aiohttp.ClientSession()
 
         try:
-            ctx = client_session.request(method, self._web_resource.url, raise_for_status=False)
-            resp: aiohttp.ClientResponse = await ctx.__aenter__()
+            temp_ctx = client_session.request(method, self._web_resource.url, raise_for_status=False)
+            resp: aiohttp.ClientResponse = await temp_ctx.__aenter__()
+            ctx = temp_ctx
 
             if not (200 <= resp.status < 400):
                 raise await net.generate_error_response(resp)  # noqa: TRY301 - We need the traceback to be set
 
             filename = self._web_resource.filename
-
-            mimetype = None
-            if resp.content_disposition is not None:
-                mimetype = resp.content_disposition.type
-
-            if mimetype is None:
-                mimetype = resp.content_type
 
             self._client_response_ctx = ctx
             self._client_session = client_session
@@ -646,24 +646,37 @@ class _WebReaderAsyncReaderContextManagerImpl(AsyncReaderContextManager[WebReade
                 reason=str(resp.reason),
                 filename=filename,
                 charset=resp.charset,
-                mimetype=mimetype,
+                mimetype=resp.content_type if aiohttp.hdrs.CONTENT_TYPE in resp.headers else None,
                 size=resp.content_length,
                 head_only=self._head_only,
             )
 
-        except Exception as ex:
-            if ctx is not None:
-                await ctx.__aexit__(type(ex), ex, ex.__traceback__)
+        except GeneratorExit:
+            # Awaiting while the coroutine is being closed makes close() raise RuntimeError
+            raise
 
-            await client_session.close()
+        except BaseException as ex:
+            try:
+                if ctx is not None:
+                    await ctx.__aexit__(type(ex), ex, ex.__traceback__)
+
+            finally:
+                await client_session.close()
+
+            if isinstance(ex, (TimeoutError, aiohttp.ClientConnectionError)):
+                msg = f"Failed to open the web resource: {str(ex) or type(ex).__name__}"
+                raise errors.HTTPError(msg) from ex
+
             raise
 
     @typing_extensions.override
     async def __aexit__(
         self, exc_type: type[BaseException] | None, exc: BaseException | None, exc_tb: types.TracebackType | None
     ) -> None:
-        await self._client_response_ctx.__aexit__(exc_type, exc, exc_tb)
-        await self._client_session.close()
+        try:
+            await self._client_response_ctx.__aexit__(exc_type, exc, exc_tb)
+        finally:
+            await self._client_session.close()
 
 
 class WebResource(Resource[WebReader], abc.ABC):
@@ -690,6 +703,9 @@ class WebResource(Resource[WebReader], abc.ABC):
 
         You can use this to fetch the entire resource, parts of the resource,
         or just to view any metadata that may be provided.
+
+        If the response has no `Content-Type` header, the reader's mimetype
+        is [`None`][] and `data_uri()` tries to infer it from the data.
 
         Parameters
         ----------
@@ -738,6 +754,8 @@ class WebResource(Resource[WebReader], abc.ABC):
 
         Raises
         ------
+        hikari.errors.HTTPError
+            If the connection fails or the request times out while opening the stream.
         hikari.errors.BadRequestError
             If a 400 is returned.
         hikari.errors.UnauthorizedError
