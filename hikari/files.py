@@ -831,6 +831,11 @@ def _open_read_path(path: pathlib.Path) -> typing.BinaryIO:
     return path.expanduser().open("rb")
 
 
+def _close_opened_file(future: asyncio.Future[typing.BinaryIO]) -> None:
+    if not future.cancelled() and future.exception() is None:
+        future.result().close()
+
+
 @attrs.define(weakref_slot=False)
 @typing.final
 class _ThreadedFileReaderContextManagerImpl(AsyncReaderContextManager[ThreadedFileReader]):
@@ -846,7 +851,15 @@ class _ThreadedFileReaderContextManagerImpl(AsyncReaderContextManager[ThreadedFi
             raise RuntimeError(msg)
 
         loop = asyncio.get_running_loop()
-        file = await loop.run_in_executor(self.executor, _open_read_path, self.path)
+        future = loop.run_in_executor(self.executor, _open_read_path, self.path)
+
+        try:
+            # Cancelling the wait does not stop the thread, which would then open a file nobody closes.
+            file = await asyncio.shield(future)
+        except asyncio.CancelledError:
+            future.add_done_callback(_close_opened_file)
+            raise
+
         self.file = file
         return ThreadedFileReader(self.filename, None, self.executor, file)
 
