@@ -8131,8 +8131,28 @@ class TestRESTClientImplAsync:
     async def test_fetch_sku_subscriptions(self, rest_client):
         expected_route = routes.GET_SKU_SUBSCRIPTIONS.compile(sku=123)
         expected_query = {"user_id": "456", "before": "912", "after": "911", "limit": "42"}
-        mock_payload_1 = {"id": "1278078770116427839"}
-        mock_payload_2 = {"id": "1278078770116427840"}
+        mock_payload_1 = {
+            "id": "1278078770116427839",
+            "user_id": "456",
+            "sku_ids": ["123"],
+            "entitlement_ids": ["696969696969696"],
+            "renewal_sku_ids": None,
+            "current_period_start": "2024-08-27T19:48:44.406602+00:00",
+            "current_period_end": "2024-09-27T19:48:44.406602+00:00",
+            "status": 0,
+            "canceled_at": None,
+        }
+        mock_payload_2 = {
+            "id": "1278078770116427840",
+            "user_id": "456",
+            "sku_ids": ["123"],
+            "entitlement_ids": ["696969696969697"],
+            "renewal_sku_ids": None,
+            "current_period_start": "2024-07-27T19:48:44.406602+00:00",
+            "current_period_end": "2024-08-27T19:48:44.406602+00:00",
+            "status": 2,
+            "canceled_at": "2024-08-27T19:48:44.406602+00:00",
+        }
         rest_client._request = mock.AsyncMock(return_value=[mock_payload_1, mock_payload_2])
 
         result = await rest_client.fetch_sku_subscriptions(
@@ -8160,7 +8180,17 @@ class TestRESTClientImplAsync:
 
     async def test_fetch_sku_subscription(self, rest_client):
         expected_route = routes.GET_SKU_SUBSCRIPTION.compile(sku=123, subscription=456)
-        mock_payload = {"id": "456"}
+        mock_payload = {
+            "id": "456",
+            "user_id": "115590097100865541",
+            "sku_ids": ["123"],
+            "entitlement_ids": ["696969696969696"],
+            "renewal_sku_ids": None,
+            "current_period_start": "2024-08-27T19:48:44.406602+00:00",
+            "current_period_end": "2024-09-27T19:48:44.406602+00:00",
+            "status": 0,
+            "canceled_at": None,
+        }
         rest_client._request = mock.AsyncMock(return_value=mock_payload)
 
         result = await rest_client.fetch_sku_subscription(StubModel(123), StubModel(456))
