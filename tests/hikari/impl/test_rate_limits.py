@@ -173,6 +173,8 @@ class TestManualRateLimiter:
 
         with rate_limits.ManualRateLimiter() as limiter:
             futures = [event_loop.create_future() for _ in range(10)]
+            futures[0].cancel()
+            futures[1].set_result(None)
             limiter.queue = list(futures)
             await limiter.unlock_later(0.01)
             for i, future in enumerate(futures):
@@ -332,6 +334,8 @@ class TestWindowedBurstRateLimiter:
         with mock.patch.object(asyncio, "sleep"):
             with rate_limits.WindowedBurstRateLimiter(__name__, 0.001, 1) as rl:
                 rl.queue = [event_loop.create_future() for _ in range(15)]
+                rl.queue[0].cancel()
+                rl.queue[1].set_result(None)
                 old_queue = list(rl.queue)
                 await rl.throttle()
 
