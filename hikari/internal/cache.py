@@ -600,7 +600,7 @@ class RichActivityData(BaseData[presences.RichActivity]):
 
     name: str = attrs.field()
     url: str | None = attrs.field()
-    type: presences.ActivityType | int = attrs.field()
+    type: presences.ActivityType = attrs.field()
     created_at: datetime.datetime = attrs.field()
     timestamps: presences.ActivityTimestamps | None = attrs.field()
     application_id: snowflakes.Snowflake | None = attrs.field()
@@ -685,7 +685,7 @@ class MemberPresenceData(BaseData[presences.MemberPresence]):
 
     user_id: snowflakes.Snowflake = attrs.field()
     guild_id: snowflakes.Snowflake = attrs.field()
-    visible_status: presences.Status | str = attrs.field()
+    visible_status: presences.Status = attrs.field()
     activities: tuple[RichActivityData, ...] = attrs.field()
     client_status: presences.ClientStatus = attrs.field()
 

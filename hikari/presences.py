@@ -36,24 +36,23 @@ __all__: typing.Sequence[str] = (
     "Status",
 )
 
+import datetime
 import typing
 
-import attrs
+import msgspec
 
+from hikari import emojis as emojis_
 from hikari import files
 from hikari import snowflakes
+from hikari import traits
 from hikari import urls
-from hikari.internal import attrs_extensions
 from hikari.internal import enums
 from hikari.internal import routes
+from hikari.internal import structs
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    import datetime
-
-    from hikari import emojis as emojis_
     from hikari import guilds
-    from hikari import traits
     from hikari import users
 
 
@@ -90,53 +89,68 @@ class ActivityType(int, enums.Enum):
     """Shows up as `Competing in <name>`."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ActivityTimestamps:
+class ActivityTimestamps(structs.Model, kw_only=True):
     """The datetimes for the start and/or end of an activity session."""
 
-    start: datetime.datetime | None = attrs.field(repr=True)
+    start: datetime.datetime | None = None
     """When this activity's session was started, if applicable."""
 
-    end: datetime.datetime | None = attrs.field(repr=True)
+    end: datetime.datetime | None = None
     """When this activity's session will end, if applicable."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ActivityParty:
+class ActivityParty(structs.Model, kw_only=True):
     """Used to represent activity groups of users."""
 
-    id: str | None = attrs.field(hash=True, repr=True)
+    __repr_fields__ = ("id",)
+
+    id: str | None = None
     """The string id of this party instance, if set."""
 
-    current_size: int | None = attrs.field(eq=False, hash=False, repr=False)
+    current_size: int | None = None
     """Current size of this party, if applicable."""
 
-    max_size: int | None = attrs.field(eq=False, hash=False, repr=False)
+    max_size: int | None = None
     """Maximum size of this party, if applicable."""
+
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.id == other.id
+
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash(self.id)
 
 
 _DYNAMIC_URLS = {"mp": urls.MEDIA_PROXY_URL + "/{}"}
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ActivityAssets:
+class ActivityAssets(structs.Model, kw_only=True):
     """Used to represent possible assets for an activity."""
 
-    _application_id: snowflakes.Snowflake | None = attrs.field(alias="application_id", repr=False)
+    __repr_fields__ = ("large_text", "small_text")
 
-    large_image: str | None = attrs.field(repr=False)
+    # Discord sends this on the activity, so the entity factory copies it into the assets payload.
+    _application_id: snowflakes.Snowflake | None = msgspec.field(default=None, name="application_id")
+
+    large_image: str | None = None
     """The ID of the asset's large image, if set."""
 
-    large_text: str | None = attrs.field(repr=True)
+    large_text: str | None = None
     """The text that'll appear when hovering over the large image, if set."""
 
-    small_image: str | None = attrs.field(repr=False)
+    small_image: str | None = None
     """The ID of the asset's small image, if set."""
 
-    small_text: str | None = attrs.field(repr=True)
+    small_text: str | None = None
     """The text that'll appear when hovering over the small image, if set."""
 
     def _make_asset_url(
@@ -265,18 +279,16 @@ class ActivityAssets:
         return self._make_asset_url(asset=self.small_image, file_format=file_format, size=size, lossless=lossless)
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ActivitySecret:
+class ActivitySecret(structs.Model, kw_only=True):
     """The secrets used for interacting with an activity party."""
 
-    join: str | None = attrs.field(repr=False)
+    join: str | None = None
     """The secret used for joining a party, if applicable."""
 
-    spectate: str | None = attrs.field(repr=False)
+    spectate: str | None = None
     """The secret used for spectating a party, if applicable."""
 
-    match: str | None = attrs.field(repr=False)
+    match: str | None = None
     """The secret used for matching a party, if applicable."""
 
 
@@ -316,70 +328,74 @@ class ActivityFlag(enums.Flag):
 
 
 # TODO: add strict type checking to gateway for this type in an invariant way.
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class Activity:
+class Activity(structs.Model, kw_only=True):
     """Represents a regular activity that can be associated with a presence."""
 
-    name: str = attrs.field()
+    __repr_fields__ = ("name", "state", "type")
+
+    name: str
     """The activity name."""
 
-    state: str | None = attrs.field(default=None)
+    state: str | None = None
     """The activities state, if set.
 
     This field can be use to set a custom status or provide more information
     on the activity.
     """
 
-    url: str | None = attrs.field(default=None, repr=False)
+    url: str | None = None
     """The activity URL, if set.
 
     Only valid for [`hikari.presences.ActivityType.STREAMING`][] activities.
     """
 
-    type: ActivityType | int = attrs.field(converter=ActivityType, default=ActivityType.PLAYING)
+    type: ActivityType = ActivityType.PLAYING
     """The activity type."""
+
+    def __post_init__(self) -> None:
+        # Coerce a raw type passed when constructing this by hand.
+        if structs.current_context() is None:
+            msgspec.structs.force_setattr(self, "type", ActivityType(self.type))
 
     @typing_extensions.override
     def __str__(self) -> str:
         return self.name
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class RichActivity(Activity):
+class RichActivity(Activity, kw_only=True):
     """Represents a rich activity that can be associated with a presence."""
 
-    created_at: datetime.datetime = attrs.field(repr=False)
+    created_at: datetime.datetime
     """When this activity was added to the user's session."""
 
-    timestamps: ActivityTimestamps | None = attrs.field(repr=False)
+    timestamps: ActivityTimestamps | None = None
     """The timestamps for when this activity's current state will start and end, if applicable."""
 
-    application_id: snowflakes.Snowflake | None = attrs.field(repr=False)
+    application_id: snowflakes.Snowflake | None = None
     """The ID of the application this activity is for, if applicable."""
 
-    details: str | None = attrs.field(repr=False)
+    details: str | None = None
     """The text that describes what the activity's target is doing, if set."""
 
-    emoji: emojis_.Emoji | None = attrs.field(repr=False)
+    emoji: emojis_.Emoji | None = None
     """The emoji of this activity, if it is a custom status and set."""
 
-    party: ActivityParty | None = attrs.field(repr=False)
+    party: ActivityParty | None = None
     """Information about the party associated with this activity, if set."""
 
-    assets: ActivityAssets | None = attrs.field(repr=False)
+    assets: ActivityAssets | None = None
     """Images and their hover over text for the activity."""
 
-    secrets: ActivitySecret | None = attrs.field(repr=False)
+    secrets: ActivitySecret | None = None
     """Secrets for Rich Presence joining and spectating."""
 
-    is_instance: bool | None = attrs.field(repr=False)
+    is_instance: bool | None = msgspec.field(default=None, name="instance")
     """Whether this activity is an instanced game session."""
 
-    flags: ActivityFlag | None = attrs.field(repr=False)
+    flags: ActivityFlag | None = None
     """Flags that describe what the activity includes, if present."""
 
-    buttons: typing.Sequence[str] = attrs.field(repr=False)
+    buttons: typing.Sequence[str] = msgspec.field(default=[])
     """A sequence of up to 2 of the button labels shown in this rich presence."""
 
 
@@ -400,52 +416,64 @@ class Status(str, enums.Enum):
     """Offline or invisible/grey."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ClientStatus:
+class ClientStatus(structs.Model, kw_only=True):
     """The client statuses for this member."""
 
-    desktop: Status | str = attrs.field(repr=True)
+    desktop: Status = Status.OFFLINE
     """The status of the target user's desktop session."""
 
-    mobile: Status | str = attrs.field(repr=True)
+    mobile: Status = Status.OFFLINE
     """The status of the target user's mobile session."""
 
-    web: Status | str = attrs.field(repr=True)
+    web: Status = Status.OFFLINE
     """The status of the target user's web session."""
 
-    vr: Status | str = attrs.field(repr=True)
+    vr: Status = Status.OFFLINE
     """The status of the target user's virtual reality session."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class MemberPresence:
+class MemberPresence(structs.AppAware, kw_only=True):
     """Used to represent a guild member's presence."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__ = ("user_id", "guild_id", "visible_status")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    user_id: snowflakes.Snowflake = attrs.field(repr=True, hash=True)
+    user_id: snowflakes.Snowflake
     """The ID of the user this presence belongs to."""
 
-    guild_id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    guild_id: snowflakes.Snowflake
     """The ID of the guild this presence belongs to."""
 
-    visible_status: Status | str = attrs.field(eq=False, hash=False, repr=True)
+    visible_status: Status = msgspec.field(name="status")
     """This user's current status being displayed by the client."""
 
-    activities: typing.Sequence[RichActivity] = attrs.field(eq=False, hash=False, repr=False)
+    activities: typing.Sequence[RichActivity]
     """All active user activities.
 
     You can assume the first activity is the one that the GUI Discord client
     will show.
     """
 
-    client_status: ClientStatus = attrs.field(eq=False, hash=False, repr=False)
+    client_status: ClientStatus
     """Platform-specific user-statuses."""
+
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.user_id == other.user_id and self.guild_id == other.guild_id
+
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.user_id, self.guild_id))
 
     async def fetch_user(self) -> users.User:
         """Fetch the user this presence is for.

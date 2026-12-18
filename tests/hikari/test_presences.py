@@ -39,7 +39,7 @@ def mock_app():
 class TestActivityAssets:
     def test_make_large_asset_url_format_set_to_deprecated_ext_argument_if_provided(self):
         asset = presences.ActivityAssets(
-            application_id=snowflakes.Snowflake(1),
+            _application_id=snowflakes.Snowflake(1),
             large_image="abc",
             large_text="def",
             small_image="ghi",
@@ -57,7 +57,7 @@ class TestActivityAssets:
 
     def test_make_large_image_url(self):
         asset = presences.ActivityAssets(
-            application_id=45123123, large_image="541sdfasdasd", large_text=None, small_image=None, small_text=None
+            _application_id=45123123, large_image="541sdfasdasd", large_text=None, small_image=None, small_text=None
         )
 
         with mock.patch.object(routes, "CDN_APPLICATION_ASSET") as route:
@@ -69,7 +69,7 @@ class TestActivityAssets:
 
     def test_make_large_image_url_when_no_hash(self):
         asset = presences.ActivityAssets(
-            application_id=None, large_image=None, large_text=None, small_image=None, small_text=None
+            _application_id=None, large_image=None, large_text=None, small_image=None, small_text=None
         )
 
         assert asset.make_large_image_url() is None
@@ -79,14 +79,14 @@ class TestActivityAssets:
     )
     def test_make_large_image_url_when_dynamic_url(self, asset_hash: str, expected: str):
         asset = presences.ActivityAssets(
-            application_id=None, large_image=asset_hash, large_text=None, small_image=None, small_text=None
+            _application_id=None, large_image=asset_hash, large_text=None, small_image=None, small_text=None
         )
 
         assert asset.make_large_image_url() == files.URL(expected)
 
     def test_make_large_image_url_when_unknown_dynamic_url(self):
         asset = presences.ActivityAssets(
-            application_id=None, large_image="uwu:nou", large_text=None, small_image=None, small_text=None
+            _application_id=None, large_image="uwu:nou", large_text=None, small_image=None, small_text=None
         )
 
         with pytest.raises(RuntimeError, match="Unknown asset type"):
@@ -94,7 +94,7 @@ class TestActivityAssets:
 
     def test_make_small_asset_url_format_set_to_deprecated_ext_argument_if_provided(self):
         asset = presences.ActivityAssets(
-            application_id=snowflakes.Snowflake(1),
+            _application_id=snowflakes.Snowflake(1),
             large_image="abc",
             large_text="def",
             small_image="ghi",
@@ -112,7 +112,7 @@ class TestActivityAssets:
 
     def test_make_small_image_url(self):
         asset = presences.ActivityAssets(
-            application_id=123321, large_image=None, large_text=None, small_image="aseqwsdas", small_text=None
+            _application_id=123321, large_image=None, large_text=None, small_image="aseqwsdas", small_text=None
         )
 
         with mock.patch.object(routes, "CDN_APPLICATION_ASSET") as route:
@@ -124,7 +124,7 @@ class TestActivityAssets:
 
     def test_make_small_image_url_when_no_hash(self):
         asset = presences.ActivityAssets(
-            application_id=None, large_image=None, large_text=None, small_image=None, small_text=None
+            _application_id=None, large_image=None, large_text=None, small_image=None, small_text=None
         )
 
         assert asset.make_small_image_url() is None
@@ -132,14 +132,14 @@ class TestActivityAssets:
     @pytest.mark.parametrize(("asset_hash", "expected"), [("mp:4123fdssdf", "https://media.discordapp.net/4123fdssdf")])
     def test_make_small_image_url_when_dynamic_url(self, asset_hash: str, expected: str):
         asset = presences.ActivityAssets(
-            application_id=None, large_image=None, large_text=None, small_image=asset_hash, small_text=None
+            _application_id=None, large_image=None, large_text=None, small_image=asset_hash, small_text=None
         )
 
         assert asset.make_small_image_url() == files.URL(expected)
 
     def test_make_small_image_url_when_unknown_dynamic_url(self):
         asset = presences.ActivityAssets(
-            application_id=None, large_image=None, large_text=None, small_image="meow:nyaa", small_text=None
+            _application_id=None, large_image=None, large_text=None, small_image="meow:nyaa", small_text=None
         )
 
         with pytest.raises(RuntimeError, match="Unknown asset type"):

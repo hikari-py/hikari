@@ -3107,6 +3107,31 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     # PRESENCE MODELS #
     ###################
 
+    def _deserialize_rich_activity(self, payload: data_binding.JSONObject) -> presence_models.RichActivity:
+        # Discord sends millisecond timestamps, the party size as a pair and the application ID outside the assets.
+        # Emojis are untagged unicode/custom emojis, so they are set after decoding.
+        activity = {**payload, "created_at": time.unix_epoch_to_datetime(payload["created_at"]), "emoji": None}
+
+        if "timestamps" in payload:
+            activity["timestamps"] = {
+                key: time.unix_epoch_to_datetime(value)
+                for key, value in payload["timestamps"].items()
+                if key in {"start", "end"}
+            }
+
+        if "party" in payload and "size" in (party := payload["party"]):
+            current_size, max_size = party["size"]
+            activity["party"] = {**party, "current_size": current_size, "max_size": max_size}
+
+        if "assets" in payload:
+            activity["assets"] = {**payload["assets"], "application_id": payload.get("application_id")}
+
+        rich_activity = structs.convert(activity, presence_models.RichActivity, self._app)
+        if (raw_emoji := payload.get("emoji")) is not None:
+            rich_activity = rich_activity.replace(emoji=self.deserialize_emoji(raw_emoji))
+
+        return rich_activity
+
     @typing_extensions.override
     def deserialize_member_presence(
         self,
@@ -3114,116 +3139,13 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> presence_models.MemberPresence:
-        activities: list[presence_models.RichActivity] = []
-        for activity_payload in payload["activities"]:
-            timestamps: presence_models.ActivityTimestamps | None = None
-            if "timestamps" in activity_payload:
-                timestamps_payload = activity_payload["timestamps"]
-                start = (
-                    time.unix_epoch_to_datetime(timestamps_payload["start"]) if "start" in timestamps_payload else None
-                )
-                end = time.unix_epoch_to_datetime(timestamps_payload["end"]) if "end" in timestamps_payload else None
-                timestamps = presence_models.ActivityTimestamps(start=start, end=end)
-
-            application_id = (
-                snowflakes.Snowflake(activity_payload["application_id"])
-                if "application_id" in activity_payload
-                else None
-            )
-
-            party: presence_models.ActivityParty | None = None
-            if "party" in activity_payload:
-                party_payload = activity_payload["party"]
-
-                current_size: int | None
-                max_size: int | None
-                if "size" in party_payload:
-                    raw_current_size, raw_max_size = party_payload["size"]
-                    current_size = int(raw_current_size)
-                    max_size = int(raw_max_size)
-                else:
-                    current_size = max_size = None
-
-                party = presence_models.ActivityParty(
-                    id=party_payload.get("id"), current_size=current_size, max_size=max_size
-                )
-
-            assets: presence_models.ActivityAssets | None = None
-            if "assets" in activity_payload:
-                assets_payload = activity_payload["assets"]
-                assets = presence_models.ActivityAssets(
-                    application_id=application_id,
-                    large_image=assets_payload.get("large_image"),
-                    large_text=assets_payload.get("large_text"),
-                    small_image=assets_payload.get("small_image"),
-                    small_text=assets_payload.get("small_text"),
-                )
-
-            secrets: presence_models.ActivitySecret | None = None
-            if "secrets" in activity_payload:
-                secrets_payload = activity_payload["secrets"]
-                secrets = presence_models.ActivitySecret(
-                    join=secrets_payload.get("join"),
-                    spectate=secrets_payload.get("spectate"),
-                    match=secrets_payload.get("match"),
-                )
-
-            emoji: emoji_models.Emoji | None = None
-            raw_emoji = activity_payload.get("emoji")
-            if raw_emoji is not None:
-                emoji = self.deserialize_emoji(raw_emoji)
-
-            activity = presence_models.RichActivity(
-                name=activity_payload["name"],
-                # RichActivity's generated init already declares a converter for the "type" field
-                type=activity_payload["type"],
-                url=activity_payload.get("url"),
-                created_at=time.unix_epoch_to_datetime(activity_payload["created_at"]),
-                timestamps=timestamps,
-                application_id=application_id,
-                details=activity_payload.get("details"),
-                state=activity_payload.get("state"),
-                emoji=emoji,
-                party=party,
-                assets=assets,
-                secrets=secrets,
-                is_instance=activity_payload.get("instance"),  # TODO: can we safely default this to False?
-                flags=presence_models.ActivityFlag(activity_payload["flags"]) if "flags" in activity_payload else None,
-                buttons=activity_payload.get("buttons") or [],
-            )
-            activities.append(activity)
-
-        client_status_payload = payload["client_status"]
-        desktop = (
-            presence_models.Status(client_status_payload["desktop"])
-            if "desktop" in client_status_payload
-            else presence_models.Status.OFFLINE
-        )
-        mobile = (
-            presence_models.Status(client_status_payload["mobile"])
-            if "mobile" in client_status_payload
-            else presence_models.Status.OFFLINE
-        )
-        web = (
-            presence_models.Status(client_status_payload["web"])
-            if "web" in client_status_payload
-            else presence_models.Status.OFFLINE
-        )
-        vr = (
-            presence_models.Status(client_status_payload["vr"])
-            if "vr" in client_status_payload
-            else presence_models.Status.OFFLINE
-        )
-        client_status = presence_models.ClientStatus(desktop=desktop, mobile=mobile, web=web, vr=vr)
-
-        return presence_models.MemberPresence(
-            app=self._app,
-            user_id=snowflakes.Snowflake(payload["user"]["id"]),
-            guild_id=guild_id if guild_id is not undefined.UNDEFINED else snowflakes.Snowflake(payload["guild_id"]),
-            visible_status=presence_models.Status(payload["status"]),
-            activities=activities,
-            client_status=client_status,
-        )
+        payload = {
+            **payload,
+            "user_id": payload["user"]["id"],
+            "guild_id": payload["guild_id"] if guild_id is undefined.UNDEFINED else guild_id,
+            "activities": [self._deserialize_rich_activity(activity) for activity in payload["activities"]],
+        }
+        return structs.convert(payload, presence_models.MemberPresence, self._app)
 
     ##########################
     # SCHEDULED EVENT MODELS #
