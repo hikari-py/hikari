@@ -67,13 +67,15 @@ class Model(msgspec.Struct, metaclass=ABCStructMeta, frozen=True, kw_only=True):
     Subclasses must pass `kw_only=True` too: msgspec and mypy only apply it to the class it is set on.
     """
 
-    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ()
-    """Fields to include in the repr. Empty means all fields except `app`."""
+    __repr_fields__: typing.ClassVar[tuple[str, ...] | None] = None
+    """Fields to include in the repr. [`None`][] means all fields except `app`."""
 
     @typing.final
     @typing_extensions.override
     def __repr__(self) -> str:
-        names = self.__repr_fields__ or tuple(name for name in self.__struct_fields__ if name != "app")
+        names = self.__repr_fields__
+        if names is None:
+            names = tuple(name for name in self.__struct_fields__ if name != "app")
         args = ", ".join(f"{name}={getattr(self, name)!r}" for name in names)
         return f"{type(self).__name__}({args})"
 

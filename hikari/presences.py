@@ -139,7 +139,7 @@ class ActivityAssets(structs.Model, kw_only=True):
     __repr_fields__ = ("large_text", "small_text")
 
     # Discord sends this on the activity, so the entity factory copies it into the assets payload.
-    _application_id: snowflakes.Snowflake | None = msgspec.field(default=None, name="application_id")
+    application_id: snowflakes.Snowflake | None = None
 
     large_image: str | None = None
     """The ID of the asset's large image, if set."""
@@ -173,11 +173,11 @@ class ActivityAssets(structs.Model, kw_only=True):
             raise RuntimeError(msg) from None
 
         except ValueError:
-            assert self._application_id is not None
+            assert self.application_id is not None
 
             return routes.CDN_APPLICATION_ASSET.compile_to_file(
                 urls.CDN_URL,
-                application_id=self._application_id,
+                application_id=self.application_id,
                 hash=asset,
                 size=size,
                 file_format=file_format,
@@ -281,6 +281,9 @@ class ActivityAssets(structs.Model, kw_only=True):
 
 class ActivitySecret(structs.Model, kw_only=True):
     """The secrets used for interacting with an activity party."""
+
+    # Secrets stay out of reprs and logs.
+    __repr_fields__ = ()
 
     join: str | None = None
     """The secret used for joining a party, if applicable."""
