@@ -20,6 +20,8 @@
 # SOFTWARE.
 from __future__ import annotations
 
+import datetime
+
 import mock
 import pytest
 
@@ -27,17 +29,24 @@ from hikari import scheduled_events
 from hikari import snowflakes
 from hikari import urls
 from hikari.internal import routes
-from tests.hikari import hikari_test_helpers
 
 
 class TestScheduledEvent:
     @pytest.fixture
     def model(self) -> scheduled_events.ScheduledEvent:
-        return hikari_test_helpers.mock_class_namespace(scheduled_events.ScheduledEvent, init_=False, slots_=False)()
+        return scheduled_events.ScheduledEvent(
+            app=mock.Mock(),
+            id=snowflakes.Snowflake(543123),
+            guild_id=snowflakes.Snowflake(123),
+            name="event",
+            start_time=datetime.datetime(2022, 1, 1, tzinfo=datetime.UTC),
+            privacy_level=scheduled_events.EventPrivacyLevel.GUILD_ONLY,
+            status=scheduled_events.ScheduledEventStatus.SCHEDULED,
+            entity_type=scheduled_events.ScheduledEventType.VOICE,
+            image_hash="ododododo",
+        )
 
     def test_make_image_url(self, model: scheduled_events.ScheduledEvent):
-        model.id = snowflakes.Snowflake(543123)
-        model.image_hash = "ododododo"
         with mock.patch.object(routes, "SCHEDULED_EVENT_COVER") as route:
             assert model.make_image_url(file_format="JPEG", size=1) is route.compile_to_file.return_value
 
@@ -46,7 +55,7 @@ class TestScheduledEvent:
         )
 
     def test_make_image_url_when_image_hash_is_none(self, model: scheduled_events.ScheduledEvent):
-        model.image_hash = None
+        model = model.replace(image_hash=None)
 
         with mock.patch.object(routes, "SCHEDULED_EVENT_COVER") as route:
             assert model.make_image_url(file_format="JPEG", size=1) is None

@@ -38,23 +38,23 @@ __all__: typing.Sequence[str] = (
     "ScheduledVoiceEvent",
 )
 
+import datetime
 import typing
 
-import attrs
+import msgspec
 
+from hikari import guilds
 from hikari import snowflakes
+from hikari import traits
 from hikari import urls
-from hikari.internal import attrs_extensions
+from hikari import users
 from hikari.internal import enums
 from hikari.internal import routes
+from hikari.internal import structs
+from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    import datetime
-
     from hikari import files
-    from hikari import guilds
-    from hikari import traits
-    from hikari import users
 
 
 class EventPrivacyLevel(int, enums.Enum):
@@ -141,21 +141,17 @@ class ScheduledEventRecurrenceMonth(int, enums.Enum):
     DECEMBER = 12
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ScheduledEventRecurrenceNWeekday:
+class ScheduledEventRecurrenceNWeekday(structs.Model, kw_only=True):
     """A specific day within a specific week for a scheduled event to recur on."""
 
-    n: int = attrs.field(repr=True)
+    n: int
     """The week within the month to recur on, between 1 and 5."""
 
-    day: ScheduledEventRecurrenceWeekday | int = attrs.field(repr=True)
+    day: ScheduledEventRecurrenceWeekday
     """The day within the week to recur on."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ScheduledEventRecurrenceRule:
+class ScheduledEventRecurrenceRule(structs.Model, kw_only=True):
     """The definition for how often a scheduled event should recur.
 
     This is a subset of the behaviours defined in the
@@ -165,13 +161,15 @@ class ScheduledEventRecurrenceRule:
     [here](https://discord.com/developers/docs/resources/guild-scheduled-event#guild-scheduled-event-recurrence-rule-object).
     """
 
-    start: datetime.datetime = attrs.field(repr=True)
+    __repr_fields__ = ("start", "frequency", "interval")
+
+    start: datetime.datetime
     """The starting time of the recurrence interval."""
 
-    frequency: ScheduledEventRecurrenceFrequency | int = attrs.field(repr=True)
+    frequency: ScheduledEventRecurrenceFrequency
     """How often the event occurs."""
 
-    interval: int = attrs.field(default=1, repr=True)
+    interval: int = 1
     """The spacing between events, defined by `frequency`.
 
     For example, a `frequency` of
@@ -179,19 +177,19 @@ class ScheduledEventRecurrenceRule:
     an `interval` of `2` would be "every-other week".
     """
 
-    by_weekday: typing.Sequence[ScheduledEventRecurrenceWeekday | int] | None = attrs.field(default=None, repr=False)
+    by_weekday: typing.Sequence[ScheduledEventRecurrenceWeekday] | None = None
     """The specific days within a week for the event to recur on, if set."""
 
-    by_n_weekday: typing.Sequence[ScheduledEventRecurrenceNWeekday] | None = attrs.field(default=None, repr=False)
+    by_n_weekday: typing.Sequence[ScheduledEventRecurrenceNWeekday] | None = None
     """The specific days within specific weeks for the event to recur on, if set."""
 
-    by_month: typing.Sequence[ScheduledEventRecurrenceMonth | int] | None = attrs.field(default=None, repr=False)
+    by_month: typing.Sequence[ScheduledEventRecurrenceMonth] | None = None
     """The specific months to recur on, if set."""
 
-    by_month_day: typing.Sequence[int] | None = attrs.field(default=None, repr=False)
+    by_month_day: typing.Sequence[int] | None = None
     """The specific dates within a month to recur on (1-31), if set."""
 
-    end: datetime.datetime | None = attrs.field(default=None, repr=False)
+    end: datetime.datetime | None = None
     """The ending time of the recurrence interval, if set.
 
     !!! note
@@ -199,7 +197,7 @@ class ScheduledEventRecurrenceRule:
         will be ignored there.
     """
 
-    by_year_day: typing.Sequence[int] | None = attrs.field(default=None, repr=False)
+    by_year_day: typing.Sequence[int] | None = None
     """The specific days within a year to recur on (1-364), if set.
 
     !!! note
@@ -207,7 +205,7 @@ class ScheduledEventRecurrenceRule:
         will be ignored there.
     """
 
-    count: int | None = attrs.field(default=None, repr=False)
+    count: int | None = None
     """The total amount of times the event is allowed to recur before stopping, if set.
 
     !!! note
@@ -216,67 +214,70 @@ class ScheduledEventRecurrenceRule:
     """
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ScheduledEvent(snowflakes.Unique):
+# AppAware comes first so equality compares every field, like before; hashing is by ID.
+class ScheduledEvent(structs.AppAware, snowflakes.Unique, kw_only=True):
     """Base class for scheduled events."""
 
     # entity_id is ignored right now due to always being null
     # creator_id is ignored as it just dupes creator.id
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__ = ("id", "guild_id", "name", "status", "entity_type")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     """ID of the scheduled event."""
 
-    guild_id: snowflakes.Snowflake = attrs.field(hash=False, repr=True)
+    guild_id: snowflakes.Snowflake
     """ID of the guild this scheduled event belongs to."""
 
-    name: str = attrs.field(hash=False, repr=True)
+    name: str
     """Name of the scheduled event."""
 
-    description: str | None = attrs.field(hash=False, repr=False)
+    description: str | None = None
     """Description of the scheduled event."""
 
-    start_time: datetime.datetime = attrs.field(hash=False, repr=False)
+    start_time: datetime.datetime = msgspec.field(name="scheduled_start_time")
     """When the event is scheduled to start."""
 
-    end_time: datetime.datetime | None = attrs.field(hash=False, repr=False)
+    end_time: datetime.datetime | None = msgspec.field(default=None, name="scheduled_end_time")
     """When the event is scheduled to end, if set."""
 
-    privacy_level: EventPrivacyLevel = attrs.field(hash=False, repr=False)
+    privacy_level: EventPrivacyLevel
     """Privacy level of the scheduled event.
 
     This restricts who can view and join the scheduled event.
     """
 
-    status: ScheduledEventStatus = attrs.field(hash=False, repr=True)
+    status: ScheduledEventStatus
     """Status of the scheduled event."""
 
-    entity_type: ScheduledEventType = attrs.field(hash=False, repr=True)
+    entity_type: ScheduledEventType
     """The type of entity this scheduled event is associated with."""
 
-    creator: users.User | None = attrs.field(hash=False, repr=False)
+    creator: users.UserImpl | None = None
     """The user who created the scheduled event.
 
     This will only be set for event created after 2021-10-25.
     """
 
-    user_count: int | None = attrs.field(hash=False, repr=False)
+    user_count: int | None = None
     """The number of users that have subscribed to the event.
 
     This will be [`None`][] on gateway events when creating and
     editing a scheduled event.
     """
 
-    image_hash: str | None = attrs.field(hash=False, repr=False)
+    image_hash: str | None = msgspec.field(default=None, name="image")
     """Hash of the image used for the scheduled event, if set."""
 
-    recurrence_rule: ScheduledEventRecurrenceRule | None = attrs.field(hash=False, repr=False)
+    recurrence_rule: ScheduledEventRecurrenceRule | None = None
     """The definition for how often this event should recur, if set."""
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash(self.id)
 
     def make_image_url(
         self,
@@ -329,12 +330,10 @@ class ScheduledEvent(snowflakes.Unique):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ScheduledExternalEvent(ScheduledEvent):
+class ScheduledExternalEvent(ScheduledEvent, kw_only=True):
     """A scheduled event that takes place outside of Discord."""
 
-    location: str = attrs.field(hash=False, repr=False)
+    location: str
     """The location of the scheduled event.
 
     !!! note
@@ -342,38 +341,34 @@ class ScheduledExternalEvent(ScheduledEvent):
         friendly string.
     """
 
-    end_time: datetime.datetime = attrs.field(hash=False, repr=False)
+    end_time: datetime.datetime = msgspec.field(name="scheduled_end_time")
     """When the event is scheduled to end."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ScheduledStageEvent(ScheduledEvent):
+class ScheduledStageEvent(ScheduledEvent, kw_only=True):
     """A scheduled event that takes place in a stage channel."""
 
-    channel_id: snowflakes.Snowflake = attrs.field(hash=False, repr=False)
+    channel_id: snowflakes.Snowflake
     """ID of the stage channel this event is scheduled in."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ScheduledVoiceEvent(ScheduledEvent):
+class ScheduledVoiceEvent(ScheduledEvent, kw_only=True):
     """A scheduled event that takes place in a voice channel."""
 
-    channel_id: snowflakes.Snowflake = attrs.field(hash=False, repr=False)
+    channel_id: snowflakes.Snowflake
     """ID of the voice channel this scheduled event is in."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ScheduledEventUser:
+class ScheduledEventUser(structs.Model, kw_only=True):
     """A user who is subscribed to a scheduled event."""
 
-    event_id: snowflakes.Snowflake = attrs.field(hash=False, repr=True)
+    __repr_fields__ = ("event_id", "user")
+
+    event_id: snowflakes.Snowflake = msgspec.field(name="guild_scheduled_event_id")
     """ID of the scheduled event they're subscribed to."""
 
-    user: users.User = attrs.field(hash=True, repr=True)
+    user: users.UserImpl
     """Object representing the user."""
 
-    member: guilds.Member | None = attrs.field(hash=False, repr=False)
+    member: guilds.Member | None = None
     """Their guild member object if they're in the event's guild."""

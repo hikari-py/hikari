@@ -3151,144 +3151,24 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     # SCHEDULED EVENT MODELS #
     ##########################
 
-    def _deserialize_scheduled_event_recurrence_rule(
-        self, payload: data_binding.JSONObject
-    ) -> scheduled_events_models.ScheduledEventRecurrenceRule:
-        end: datetime.datetime | None = None
-        if raw_end := payload.get("end"):
-            end = time.iso8601_datetime_string_to_datetime(raw_end)
-
-        by_weekday: list[scheduled_events_models.ScheduledEventRecurrenceWeekday | int] | None = None
-        if (raw_by_weekday := payload.get("by_weekday")) is not None:
-            by_weekday = [scheduled_events_models.ScheduledEventRecurrenceWeekday(day) for day in raw_by_weekday]
-
-        by_n_weekday: list[scheduled_events_models.ScheduledEventRecurrenceNWeekday] | None = None
-        if (raw_by_n_weekday := payload.get("by_n_weekday")) is not None:
-            by_n_weekday = [
-                scheduled_events_models.ScheduledEventRecurrenceNWeekday(
-                    n=int(n_weekday["n"]), day=scheduled_events_models.ScheduledEventRecurrenceWeekday(n_weekday["day"])
-                )
-                for n_weekday in raw_by_n_weekday
-            ]
-
-        by_month: list[scheduled_events_models.ScheduledEventRecurrenceMonth | int] | None = None
-        if (raw_by_month := payload.get("by_month")) is not None:
-            by_month = [scheduled_events_models.ScheduledEventRecurrenceMonth(month) for month in raw_by_month]
-
-        by_month_day: list[int] | None = None
-        if (raw_by_month_day := payload.get("by_month_day")) is not None:
-            by_month_day = [int(day) for day in raw_by_month_day]
-
-        by_year_day: list[int] | None = None
-        if (raw_by_year_day := payload.get("by_year_day")) is not None:
-            by_year_day = [int(day) for day in raw_by_year_day]
-
-        return scheduled_events_models.ScheduledEventRecurrenceRule(
-            start=time.iso8601_datetime_string_to_datetime(payload["start"]),
-            end=end,
-            frequency=scheduled_events_models.ScheduledEventRecurrenceFrequency(payload["frequency"]),
-            interval=payload["interval"],
-            by_weekday=by_weekday,
-            by_n_weekday=by_n_weekday,
-            by_month=by_month,
-            by_month_day=by_month_day,
-            by_year_day=by_year_day,
-            count=payload.get("count"),
-        )
-
-    def _deserialize_optional_scheduled_event_recurrence_rule(
-        self, payload: data_binding.JSONObject
-    ) -> scheduled_events_models.ScheduledEventRecurrenceRule | None:
-        if raw_recurrence_rule := payload.get("recurrence_rule"):
-            return self._deserialize_scheduled_event_recurrence_rule(raw_recurrence_rule)
-
-        return None
-
     @typing_extensions.override
     def deserialize_scheduled_external_event(
         self, payload: data_binding.JSONObject
     ) -> scheduled_events_models.ScheduledExternalEvent:
-        creator: user_models.User | None = None
-        if raw_creator := payload.get("creator"):
-            creator = self.deserialize_user(raw_creator)
-
-        return scheduled_events_models.ScheduledExternalEvent(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            name=payload["name"],
-            description=payload.get("description"),
-            start_time=time.iso8601_datetime_string_to_datetime(payload["scheduled_start_time"]),
-            end_time=time.iso8601_datetime_string_to_datetime(payload["scheduled_end_time"]),
-            privacy_level=scheduled_events_models.EventPrivacyLevel(payload["privacy_level"]),
-            status=scheduled_events_models.ScheduledEventStatus(payload["status"]),
-            entity_type=scheduled_events_models.ScheduledEventType(payload["entity_type"]),
-            creator=creator,
-            user_count=payload.get("user_count"),
-            image_hash=payload.get("image"),
-            recurrence_rule=self._deserialize_optional_scheduled_event_recurrence_rule(payload),
-            location=payload["entity_metadata"]["location"],
-        )
+        payload = {**payload, "location": payload["entity_metadata"]["location"]}
+        return structs.convert(payload, scheduled_events_models.ScheduledExternalEvent, self._app)
 
     @typing_extensions.override
     def deserialize_scheduled_stage_event(
         self, payload: data_binding.JSONObject
     ) -> scheduled_events_models.ScheduledStageEvent:
-        creator: user_models.User | None = None
-        if raw_creator := payload.get("creator"):
-            creator = self.deserialize_user(raw_creator)
-
-        end_time: datetime.datetime | None = None
-        if raw_end_time := payload.get("scheduled_end_time"):
-            end_time = time.iso8601_datetime_string_to_datetime(raw_end_time)
-
-        return scheduled_events_models.ScheduledStageEvent(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            name=payload["name"],
-            description=payload.get("description"),
-            start_time=time.iso8601_datetime_string_to_datetime(payload["scheduled_start_time"]),
-            end_time=end_time,
-            privacy_level=scheduled_events_models.EventPrivacyLevel(payload["privacy_level"]),
-            status=scheduled_events_models.ScheduledEventStatus(payload["status"]),
-            entity_type=scheduled_events_models.ScheduledEventType(payload["entity_type"]),
-            creator=creator,
-            user_count=payload.get("user_count"),
-            image_hash=payload.get("image"),
-            recurrence_rule=self._deserialize_optional_scheduled_event_recurrence_rule(payload),
-            channel_id=snowflakes.Snowflake(payload["channel_id"]),
-        )
+        return structs.convert(payload, scheduled_events_models.ScheduledStageEvent, self._app)
 
     @typing_extensions.override
     def deserialize_scheduled_voice_event(
         self, payload: data_binding.JSONObject
     ) -> scheduled_events_models.ScheduledVoiceEvent:
-        creator: user_models.User | None = None
-        if raw_creator := payload.get("creator"):
-            creator = self.deserialize_user(raw_creator)
-
-        end_time: datetime.datetime | None = None
-        if raw_end_time := payload.get("scheduled_end_time"):
-            end_time = time.iso8601_datetime_string_to_datetime(raw_end_time)
-
-        return scheduled_events_models.ScheduledVoiceEvent(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            name=payload["name"],
-            description=payload.get("description"),
-            start_time=time.iso8601_datetime_string_to_datetime(payload["scheduled_start_time"]),
-            end_time=end_time,
-            privacy_level=scheduled_events_models.EventPrivacyLevel(payload["privacy_level"]),
-            status=scheduled_events_models.ScheduledEventStatus(payload["status"]),
-            entity_type=scheduled_events_models.ScheduledEventType(payload["entity_type"]),
-            creator=creator,
-            user_count=payload.get("user_count"),
-            image_hash=payload.get("image"),
-            recurrence_rule=self._deserialize_optional_scheduled_event_recurrence_rule(payload),
-            channel_id=snowflakes.Snowflake(payload["channel_id"]),
-        )
+        return structs.convert(payload, scheduled_events_models.ScheduledVoiceEvent, self._app)
 
     @typing_extensions.override
     def deserialize_scheduled_event(self, payload: data_binding.JSONObject) -> scheduled_events_models.ScheduledEvent:
@@ -3314,9 +3194,8 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if raw_member := payload.get("member"):
             member = self.deserialize_member(raw_member, user=user, guild_id=guild_id)
 
-        return scheduled_events_models.ScheduledEventUser(
-            event_id=snowflakes.Snowflake(payload["guild_scheduled_event_id"]), user=user, member=member
-        )
+        payload = {**payload, "user": user, "member": member}
+        return structs.convert(payload, scheduled_events_models.ScheduledEventUser, self._app)
 
     ###################
     # TEMPLATE MODELS #
