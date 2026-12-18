@@ -32,13 +32,11 @@ __all__: typing.Sequence[str] = (
 )
 
 import base64
+import dataclasses
 import ssl as ssl_
 import typing
 
-import attrs
-
 from hikari.api import config
-from hikari.internal import attrs_extensions
 from hikari.internal import data_binding
 from hikari.internal import typing_extensions
 
@@ -58,27 +56,37 @@ def _ssl_factory(value: bool | ssl_.SSLContext) -> ssl_.SSLContext:  # noqa: FBT
     return ssl
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=True, weakref_slot=False)
+def _check_instance(name: str, value: object, type_: type[typing.Any]) -> None:
+    if not isinstance(value, type_):
+        msg = f"'{name}' must be {type_!r} (got {value!r} that is a {value.__class__!r})."
+        raise TypeError(msg)
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
 class BasicAuthHeader:
     """An object that can be set as a producer for a basic auth header."""
 
-    username: str = attrs.field(validator=attrs.validators.instance_of(str))
+    username: str
     """Username for the header.
 
     !!! warning
         This must not contain `":"`.
     """
 
-    password: str = attrs.field(repr=False, validator=attrs.validators.instance_of(str))
+    password: str = dataclasses.field(repr=False)
     """Password to use."""
 
-    charset: str = attrs.field(default="utf-8", validator=attrs.validators.instance_of(str))
+    charset: str = "utf-8"
     """Encoding to use for the username and password.
 
     Default is `"utf-8"`, but you may choose to use something else,
     including third-party encodings (e.g. IBM's EBCDIC codepages).
     """
+
+    @typing_extensions.override
+    def __setattr__(self, name: str, value: object) -> None:
+        _check_instance(name, value, str)
+        object.__setattr__(self, name, value)
 
     @property
     def header(self) -> str:
@@ -92,12 +100,11 @@ class BasicAuthHeader:
         return self.header
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(kw_only=True, slots=True)
 class ProxySettings(config.ProxySettings):
     """Settings for configuring an HTTP-based proxy."""
 
-    auth: typing.Any = attrs.field(default=None)
+    auth: typing.Any = None
     """Authentication header value to use.
 
     When cast to a [`str`][], this should provide the full value
@@ -111,16 +118,16 @@ class ProxySettings(config.ProxySettings):
     result in no authentication being provided.
     """
 
-    headers: data_binding.Headers | None = attrs.field(default=None)
+    headers: data_binding.Headers | None = None
     """Additional headers to use for requests via a proxy, if required."""
 
-    url: str | None = attrs.field(default=None)
+    url: str | None = None
     """Proxy URL to use.
 
     Defaults to [`None`][] which disables the use of an explicit proxy.
     """
 
-    trust_env: bool = attrs.field(default=False, validator=attrs.validators.instance_of(bool))
+    trust_env: bool = False
     """Toggle whether to look for a `netrc` file or environment variables.
 
     If [`True`][], and no `url` is given on this object, then
@@ -135,6 +142,12 @@ class ProxySettings(config.ProxySettings):
         For more details of using `netrc`, visit:
         <https://www.gnu.org/software/inetutils/manual/html_node/The-_002enetrc-file.html>
     """
+
+    @typing_extensions.override
+    def __setattr__(self, name: str, value: object) -> None:
+        if name == "trust_env":
+            _check_instance(name, value, bool)
+        object.__setattr__(self, name, value)
 
     @property
     def all_headers(self) -> data_binding.Headers | None:
@@ -152,57 +165,53 @@ class ProxySettings(config.ProxySettings):
         return {**self.headers, _PROXY_AUTHENTICATION_HEADER: self.auth}
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(kw_only=True, slots=True)
 class HTTPTimeoutSettings:
     """Settings to control HTTP request timeouts."""
 
-    acquire_and_connect: float | None = attrs.field(default=None)
+    acquire_and_connect: float | None = None
     """Timeout for `request_socket_connect` PLUS connection acquisition.
 
     By default, this has no timeout allocated. Setting it to [`None`][]
     will disable it.
     """
 
-    request_socket_connect: float | None = attrs.field(default=None)
+    request_socket_connect: float | None = None
     """Timeout for connecting a socket.
 
     By default, this has no timeout allocated. Setting it to [`None`][]
     will disable it.
     """
 
-    request_socket_read: float | None = attrs.field(default=None)
+    request_socket_read: float | None = None
     """Timeout for reading a socket.
 
     By default, this has no timeout allocated. Setting it to [`None`][]
     will disable it.
     """
 
-    total: float | None = attrs.field(default=30.0)
+    total: float | None = 30.0
     """Total timeout for entire request.
 
     By default, this has a 30 second timeout allocated. Setting it to [`None`][]
     will disable it.
     """
 
-    @acquire_and_connect.validator
-    @request_socket_connect.validator
-    @request_socket_read.validator
-    @total.validator
-    def _(self, attrsib: attrs.Attribute[float | None], value: object) -> None:
+    @typing_extensions.override
+    def __setattr__(self, name: str, value: object) -> None:
         # This error won't occur until some time in the future where it will be annoying to
         # try and determine the root cause, so validate it NOW.
         if value is not None and (not isinstance(value, (float, int)) or value <= 0):
-            msg = f"HTTPTimeoutSettings.{attrsib.name} must be None, or a POSITIVE float/int"
+            msg = f"HTTPTimeoutSettings.{name} must be None, or a POSITIVE float/int"
             raise ValueError(msg)
+        object.__setattr__(self, name, value)
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(kw_only=True, slots=True)
 class HTTPSettings(config.HTTPSettings):
     """Settings to control HTTP clients."""
 
-    enable_cleanup_closed: bool = attrs.field(default=False, validator=attrs.validators.instance_of(bool))
+    enable_cleanup_closed: bool = False
     """Toggle whether to clean up closed transports.
 
     This defaults to [`False`][] to combat various protocol and asyncio
@@ -211,7 +220,7 @@ class HTTPSettings(config.HTTPSettings):
     behavior internally.
     """
 
-    force_close_transports: bool = attrs.field(default=True, validator=attrs.validators.instance_of(bool))
+    force_close_transports: bool = True
     """Toggle whether to force close transports on shut down.
 
     This defaults to [`True`][] to combat various protocol and asyncio
@@ -220,7 +229,7 @@ class HTTPSettings(config.HTTPSettings):
     behavior internally.
     """
 
-    max_redirects: int | None = attrs.field(default=10)
+    max_redirects: int | None = 10
     """Behavior for handling redirect HTTP responses.
 
     If a [`int`][], allow following redirects from `3xx` HTTP responses
@@ -240,7 +249,7 @@ class HTTPSettings(config.HTTPSettings):
         by any value set here.
     """
 
-    connection_limit: int = attrs.field(default=0)
+    connection_limit: int = 0
     """The maximum number of concurrent connections to allow per connector.
 
     If `0`, then there will be no limit.
@@ -248,19 +257,7 @@ class HTTPSettings(config.HTTPSettings):
     The default is to not have any limit.
     """
 
-    @max_redirects.validator
-    def _(self, _: attrs.Attribute[int | None], value: object) -> None:
-        # This error won't occur until some time in the future where it will be annoying to
-        # try and determine the root cause, so validate it NOW.
-        if value is not None and (not isinstance(value, int) or value <= 0):
-            msg = "http_settings.max_redirects must be None or a POSITIVE integer"
-            raise ValueError(msg)
-
-    ssl: ssl_.SSLContext = attrs.field(
-        factory=lambda: _ssl_factory(True),
-        converter=_ssl_factory,
-        validator=attrs.validators.instance_of(ssl_.SSLContext),
-    )
+    ssl: ssl_.SSLContext = dataclasses.field(default_factory=lambda: _ssl_factory(True))
     """SSL context to use.
 
     This may be assigned a [`bool`][] or an [`ssl.SSLContext`][] object.
@@ -293,34 +290,46 @@ class HTTPSettings(config.HTTPSettings):
         if any form of personal security is in your interest.
     """
 
-    timeouts: HTTPTimeoutSettings = attrs.field(
-        factory=HTTPTimeoutSettings, validator=attrs.validators.instance_of(HTTPTimeoutSettings)
-    )
+    timeouts: HTTPTimeoutSettings = dataclasses.field(default_factory=HTTPTimeoutSettings)
     """Settings to control HTTP request timeouts.
 
     The behaviour if this is not explicitly defined is to use sane
     defaults that are most efficient for optimal use of this library.
     """
 
+    @typing_extensions.override
+    def __setattr__(self, name: str, value: object) -> None:
+        if name in {"enable_cleanup_closed", "force_close_transports"}:
+            _check_instance(name, value, bool)
+        elif name == "max_redirects":
+            # This error won't occur until some time in the future where it will be annoying to
+            # try and determine the root cause, so validate it NOW.
+            if value is not None and (not isinstance(value, int) or value <= 0):
+                msg = "http_settings.max_redirects must be None or a POSITIVE integer"
+                raise ValueError(msg)
+        elif name == "ssl":
+            value = _ssl_factory(value)  # type: ignore[arg-type]
+            _check_instance(name, value, ssl_.SSLContext)
+        elif name == "timeouts":
+            _check_instance(name, value, HTTPTimeoutSettings)
+        object.__setattr__(self, name, value)
+
 
 # Re-export
 CacheComponents = config.CacheComponents
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(kw_only=True, slots=True)
 class CacheSettings(config.CacheSettings):
     """Settings to control the cache."""
 
-    components: config.CacheComponents = attrs.field(
-        converter=config.CacheComponents, default=config.CacheComponents.ALL
-    )
+    components: config.CacheComponents = config.CacheComponents.ALL
     """The cache components to use.
 
     Defaults to [`hikari.api.config.CacheComponents.ALL`][].
     """
 
-    max_messages: int = attrs.field(default=300)
+    max_messages: int = 300
     """The maximum number of messages to store in the cache at once.
 
     This will have no effect if the messages cache is not enabled.
@@ -328,7 +337,7 @@ class CacheSettings(config.CacheSettings):
     Defaults to `300`.
     """
 
-    max_dm_channel_ids: int = attrs.field(default=50)
+    max_dm_channel_ids: int = 50
     """The maximum number of channel IDs to store in the cache at once.
 
     This will have no effect if the channel IDs cache is not enabled.
@@ -336,7 +345,7 @@ class CacheSettings(config.CacheSettings):
     Defaults to `50`.
     """
 
-    only_my_member: bool = attrs.field(default=False)
+    only_my_member: bool = False
     """Reduce the members cache to only the bot itself.
 
     Useful when only the bot member is required (eg. permission checks).
@@ -344,3 +353,9 @@ class CacheSettings(config.CacheSettings):
 
     Defaults to [`False`][].
     """
+
+    @typing_extensions.override
+    def __setattr__(self, name: str, value: object) -> None:
+        if name == "components":
+            value = config.CacheComponents(typing.cast("int", value))
+        object.__setattr__(self, name, value)
