@@ -226,7 +226,7 @@ jobs:
 
   # Allows us to add this as a required check in Github branch rules, as all the other jobs are subject to change
   ci-done:
-    needs: [upload-coverage, linting, twemoji, docs]
+    needs: [upload-coverage, linting, docs]
     if: always() && !cancelled()
 
     runs-on: ubuntu-latest
