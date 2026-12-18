@@ -7,7 +7,6 @@ build:
     python: "3.13"
   commands:
     # Installing the latest uv breaks the build once it leaves the range pyproject.toml requires
-    - >-
-      pip install "uv$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["tool"]["uv"]["required-version"])')"
+    - pip install uv$(grep -m1 required-version pyproject.toml | cut -d\" -f2)
     - uv sync --frozen --only-group nox
     - .venv/bin/nox -s mkdocs
