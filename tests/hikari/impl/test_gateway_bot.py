@@ -234,8 +234,6 @@ class TestGatewayBot:
             max_rate_limit=200,
             max_retries=0,
             proxy_settings=bot._proxy_settings,
-            dumps=bot._dumps,
-            loads=bot._loads,
             rest_url="somewhere.com",
             token=token,
             token_type=applications.TokenType.BOT,
@@ -548,6 +546,21 @@ class TestGatewayBot:
             bot.run(close_loop=False, asyncio_debug=True)
 
         loop.set_debug.assert_called_once_with(True)
+
+    def test_run_with_loop_factory(self, bot):
+        loop_factory = mock.Mock()
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(bot_impl.GatewayBot, "start", new=mock.Mock()))
+        stack.enter_context(mock.patch.object(bot_impl.GatewayBot, "join", new=mock.Mock()))
+        stack.enter_context(
+            mock.patch.object(signals, "handle_interrupts", return_value=hikari_test_helpers.ContextManagerMock())
+        )
+        get_or_make_loop = stack.enter_context(mock.patch.object(aio, "get_or_make_loop"))
+
+        with stack:
+            bot.run(close_loop=False, loop_factory=loop_factory)
+
+        get_or_make_loop.assert_called_once_with(loop_factory=loop_factory)
 
     def test_run_with_coroutine_tracking_depth(self, bot):
         stack = contextlib.ExitStack()
@@ -1005,8 +1018,6 @@ class TestGatewayBot:
             large_threshold=1000,
             shard_id=1,
             shard_count=3,
-            loads=bot._loads,
-            dumps=bot._dumps,
             token=bot._token,
             url="https://some.website",
         )

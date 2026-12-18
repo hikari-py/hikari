@@ -49,7 +49,6 @@ from hikari.impl import rest as rest_impl
 from hikari.impl import shard as shard_impl
 from hikari.impl import voice as voice_impl
 from hikari.internal import aio
-from hikari.internal import data_binding
 from hikari.internal import signals
 from hikari.internal import time
 from hikari.internal import typing_extensions
@@ -241,10 +240,6 @@ class GatewayBot(traits.GatewayBotAware):
     proxy_settings
         Custom proxy settings to use with network-layer logic
         in your application to get through an HTTP-proxy.
-    dumps
-        The JSON encoder this application should use.
-    loads
-        The JSON decoder this application should use.
     rest_url
         Defaults to the Discord REST API URL if [`None`][]. Can be
         overridden if you are attempting to point to an unofficial endpoint, or
@@ -300,14 +295,12 @@ class GatewayBot(traits.GatewayBotAware):
         "_capabilities",
         "_closed_event",
         "_closing_event",
-        "_dumps",
         "_entity_factory",
         "_event_factory",
         "_event_manager",
         "_executor",
         "_http_settings",
         "_intents",
-        "_loads",
         "_proxy_settings",
         "_rest",
         "_shards",
@@ -328,8 +321,6 @@ class GatewayBot(traits.GatewayBotAware):
         force_color: bool = False,
         cache_settings: config_impl.CacheSettings | None = None,
         http_settings: config_impl.HTTPSettings | None = None,
-        dumps: data_binding.JSONEncoder = data_binding.default_json_dumps,
-        loads: data_binding.JSONDecoder = data_binding.default_json_loads,
         intents: intents_.Intents = intents_.Intents.ALL_UNPRIVILEGED,
         capabilities: capabilities_.GatewayCapabilities = capabilities_.GatewayCapabilities.NONE,
         auto_chunk_members: bool = True,
@@ -354,8 +345,6 @@ class GatewayBot(traits.GatewayBotAware):
         self._proxy_settings = proxy_settings if proxy_settings is not None else config_impl.ProxySettings()
         self._token = token.strip()
         self._token_id = applications.get_token_id(self._token)
-        self._dumps = dumps
-        self._loads = loads
 
         # Caching
         cache_settings = cache_settings if cache_settings is not None else config_impl.CacheSettings()
@@ -387,8 +376,6 @@ class GatewayBot(traits.GatewayBotAware):
             http_settings=self._http_settings,
             max_rate_limit=max_rate_limit,
             proxy_settings=self._proxy_settings,
-            dumps=dumps,
-            loads=loads,
             rest_url=rest_url,
             max_retries=max_retries,
             token=token,
@@ -743,6 +730,7 @@ class GatewayBot(traits.GatewayBotAware):
         idle_since: datetime.datetime | None = None,
         ignore_session_start_limit: bool = False,
         large_threshold: int = 250,
+        loop_factory: typing.Callable[[], asyncio.AbstractEventLoop] | None = None,
         propagate_interrupts: bool = False,
         status: presences.Status = presences.Status.ONLINE,
         shard_ids: typing.Sequence[int] | None = None,
@@ -809,6 +797,13 @@ class GatewayBot(traits.GatewayBotAware):
             Threshold for members in a guild before it is treated as being
             "large" and no longer sending member details in the [GUILD CREATE][]
             event.
+        loop_factory
+            A callable which creates the event loop to run the bot on, for
+            example `uvloop.new_event_loop`. If [`None`][], a new asyncio
+            event loop is created.
+
+            The factory is only used when there is no current event loop to
+            reuse, and requires Python 3.12 or newer.
         propagate_interrupts
             If [`True`][], then any internal [`hikari.errors.HikariInterrupt`][]
             that is raises as a result of catching an OS level signal will
@@ -840,6 +835,8 @@ class GatewayBot(traits.GatewayBotAware):
         ------
         hikari.errors.ComponentStateConflictError
             If bot is already running.
+        RuntimeError
+            If `loop_factory` is passed on a Python version older than 3.12.
         TypeError
             If `shard_ids` is passed without `shard_count`.
         ValueError
@@ -857,7 +854,7 @@ class GatewayBot(traits.GatewayBotAware):
             msg = "'startup_window_delay' must be at least 5 seconds"
             raise ValueError(msg)
 
-        loop = aio.get_or_make_loop()
+        loop = aio.get_or_make_loop(loop_factory=loop_factory)
 
         if asyncio_debug:
             loop.set_debug(True)
@@ -1368,8 +1365,6 @@ class GatewayBot(traits.GatewayBotAware):
             event_factory=self._event_factory,
             intents=self._intents,
             capabilities=self._capabilities,
-            dumps=self._dumps,
-            loads=self._loads,
             initial_activity=activity,
             initial_is_afk=afk,
             initial_idle_since=idle_since,

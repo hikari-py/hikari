@@ -8,6 +8,6 @@ hide:
 !!! warning
     Major and minor releases also include the changes specified in prior development releases.
 
-:: towncrier-draft
+--8<-- "public/towncrier_draft.md"
 
 --8<-- "CHANGELOG.md"

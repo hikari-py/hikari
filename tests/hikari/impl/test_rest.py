@@ -348,8 +348,6 @@ class TestRESTApp:
             http_settings=rest_app._http_settings,
             max_retries=0,
             proxy_settings=rest_app._proxy_settings,
-            dumps=rest_app._dumps,
-            loads=rest_app._loads,
             token="token",
             token_type="Type",
             rest_url=rest_app._url,
@@ -381,8 +379,6 @@ class TestRESTApp:
             http_settings=rest_app._http_settings,
             max_retries=0,
             proxy_settings=rest_app._proxy_settings,
-            dumps=rest_app._dumps,
-            loads=rest_app._loads,
             token="token",
             token_type=applications.TokenType.BEARER,
             rest_url=rest_app._url,
@@ -2126,7 +2122,7 @@ class TestRESTClientImplAsync:
             with pytest.raises(exit_exception):
                 await rest_client._request(route, json={"some": "data"})
 
-        json_payload.assert_called_once_with({"some": "data"}, dumps=rest_client._dumps)
+        json_payload.assert_called_once_with({"some": "data"})
         _, kwargs = rest_client._client_session.request.call_args_list[0]
         assert kwargs["data"] is json_payload.return_value
 
@@ -2592,6 +2588,40 @@ class TestRESTClientImplAsync:
         assert await rest_client.fetch_channel(StubModel(123)) == mock_object
         rest_client._request.assert_awaited_once_with(expected_route)
         rest_client._entity_factory.deserialize_channel.assert_called_once_with(rest_client._request.return_value)
+
+    async def test_fetch_channel_member_permissions(self, rest_client):
+        expected_route = routes.GET_CHANNEL_MEMBER_PERMISSIONS.compile(channel=123, user=456)
+        rest_client._request = mock.AsyncMock(return_value={"permissions": "2048"})
+
+        result = await rest_client.fetch_channel_member_permissions(StubModel(123), StubModel(456))
+
+        assert result == permissions.Permissions.SEND_MESSAGES
+        rest_client._request.assert_awaited_once_with(expected_route, query={"implicit": "true"})
+
+    async def test_fetch_channel_member_permissions_without_implicit(self, rest_client):
+        expected_route = routes.GET_CHANNEL_MEMBER_PERMISSIONS.compile(channel=123, user=456)
+        rest_client._request = mock.AsyncMock(return_value={"permissions": "2048"})
+
+        await rest_client.fetch_channel_member_permissions(StubModel(123), StubModel(456), implicit=False)
+
+        rest_client._request.assert_awaited_once_with(expected_route, query={"implicit": "false"})
+
+    async def test_fetch_channel_role_permissions(self, rest_client):
+        expected_route = routes.GET_CHANNEL_ROLE_PERMISSIONS.compile(channel=123, role=456)
+        rest_client._request = mock.AsyncMock(return_value={"permissions": "2048"})
+
+        result = await rest_client.fetch_channel_role_permissions(StubModel(123), StubModel(456))
+
+        assert result == permissions.Permissions.SEND_MESSAGES
+        rest_client._request.assert_awaited_once_with(expected_route, query={"implicit": "true"})
+
+    async def test_fetch_channel_role_permissions_without_implicit(self, rest_client):
+        expected_route = routes.GET_CHANNEL_ROLE_PERMISSIONS.compile(channel=123, role=456)
+        rest_client._request = mock.AsyncMock(return_value={"permissions": "2048"})
+
+        await rest_client.fetch_channel_role_permissions(StubModel(123), StubModel(456), implicit=False)
+
+        rest_client._request.assert_awaited_once_with(expected_route, query={"implicit": "false"})
 
     async def test_fetch_channel_with_dm_channel_when_cacheful(self, rest_client, mock_cache):
         expected_route = routes.GET_CHANNEL.compile(channel=123)
@@ -4340,6 +4370,14 @@ class TestRESTClientImplAsync:
 
         rest_client._request.assert_awaited_once_with(expected_route)
 
+    async def test_delete_my_user_application_role_connection(self, rest_client):
+        expected_route = routes.DELETE_MY_USER_APPLICATION_ROLE_CONNECTIONS.compile(application=123)
+        rest_client._request = mock.AsyncMock()
+
+        await rest_client.delete_my_user_application_role_connection(StubModel(123))
+
+        rest_client._request.assert_awaited_once_with(expected_route)
+
     async def test_create_dm_channel(self, rest_client, mock_cache):
         dm_channel = StubModel(43234)
         user = StubModel(123)
@@ -5915,6 +5953,15 @@ class TestRESTClientImplAsync:
         rest_client._request.assert_awaited_once_with(expected_route)
         rest_client._entity_factory.deserialize_member.assert_called_once_with({"id": "789"}, guild_id=123)
 
+    async def test_fetch_member_permissions(self, rest_client):
+        expected_route = routes.GET_GUILD_MEMBER_PERMISSIONS.compile(guild=123, user=456)
+        rest_client._request = mock.AsyncMock(return_value={"permissions": "8"})
+
+        result = await rest_client.fetch_member_permissions(StubModel(123), StubModel(456))
+
+        assert result == permissions.Permissions.ADMINISTRATOR
+        rest_client._request.assert_awaited_once_with(expected_route)
+
     async def test_fetch_my_member(self, rest_client):
         expected_route = routes.GET_MY_GUILD_MEMBER.compile(guild=45123)
         rest_client._request = mock.AsyncMock(return_value={"id": "595995"})
@@ -6324,6 +6371,15 @@ class TestRESTClientImplAsync:
 
         rest_client._request.assert_awaited_once_with(expected_route)
         rest_client._entity_factory.deserialize_role.assert_called_once_with({"id": "456"}, guild_id=123)
+
+    async def test_fetch_role_permissions(self, rest_client):
+        expected_route = routes.GET_GUILD_ROLE_PERMISSIONS.compile(guild=123, role=456)
+        rest_client._request = mock.AsyncMock(return_value={"permissions": "8"})
+
+        result = await rest_client.fetch_role_permissions(StubModel(123), StubModel(456))
+
+        assert result == permissions.Permissions.ADMINISTRATOR
+        rest_client._request.assert_awaited_once_with(expected_route)
 
     async def test_fetch_roles(self, rest_client):
         role1 = StubModel(456)

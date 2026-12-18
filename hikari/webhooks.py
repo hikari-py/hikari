@@ -523,7 +523,7 @@ class PartialWebhook(snowflakes.Unique):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -537,7 +537,7 @@ class PartialWebhook(snowflakes.Unique):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the avatar is animated or not.

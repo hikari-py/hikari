@@ -737,7 +737,9 @@ class MessageData(BaseData[messages.Message]):
     id: snowflakes.Snowflake = attrs.field()
     channel_id: snowflakes.Snowflake = attrs.field()
     guild_id: snowflakes.Snowflake | None = attrs.field()
+    channel_type: channels_.ChannelType | int | None = attrs.field()
     author: RefCell[users_.User] = attrs.field()
+    actor: RefCell[users_.User] | None = attrs.field()
     member: RefCell[MemberData] | None = attrs.field()
     content: str | None = attrs.field()
     timestamp: datetime.datetime = attrs.field()
@@ -777,12 +779,16 @@ class MessageData(BaseData[messages.Message]):
         /,
         *,
         author: RefCell[users_.User] | None = None,
+        actor: RefCell[users_.User] | None = None,
         member: RefCell[MemberData] | None = None,
         user_mentions: undefined.UndefinedOr[
             typing.Mapping[snowflakes.Snowflake, RefCell[users_.User]]
         ] = undefined.UNDEFINED,
         referenced_message: RefCell[MessageData] | None = None,
     ) -> MessageData:
+        if not actor and message.actor:
+            actor = RefCell(copy.copy(message.actor))
+
         if not member and message.member:
             member = RefCell(MemberData.build_from_entity(message.member))
 
@@ -804,7 +810,9 @@ class MessageData(BaseData[messages.Message]):
             id=message.id,
             channel_id=message.channel_id,
             guild_id=message.guild_id,
+            channel_type=message.channel_type,
             author=author or RefCell(copy.copy(message.author)),
+            actor=actor,
             member=member,
             content=message.content,
             timestamp=message.timestamp,
@@ -853,7 +861,9 @@ class MessageData(BaseData[messages.Message]):
             app=app,
             channel_id=self.channel_id,
             guild_id=self.guild_id,
+            channel_type=self.channel_type,
             author=self.author.copy(),
+            actor=self.actor.copy() if self.actor else None,
             member=self.member.object.build_entity(app) if self.member else None,
             content=self.content,
             timestamp=self.timestamp,

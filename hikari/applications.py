@@ -243,6 +243,13 @@ class OAuth2Scope(str, enums.Enum):
     CONNECTIONS = "connections"
     """Enables viewing third-party linked accounts such as Twitch."""
 
+    DM_CHANNELS_READ = "dm_channels.read"
+    """Enables viewing information about the user's DMs and group DMs.
+
+    !!! note
+        You must be whitelisted to use this scope.
+    """
+
     EMAIL = "email"
     """Enable the application to view the user's email and application info."""
 
@@ -271,6 +278,13 @@ class OAuth2Scope(str, enums.Enum):
         to retrieve this information.
     """
 
+    IDENTIFY_PREMIUM = "identify.premium"
+    """Enables viewing the user's Nitro subscription type through [`hikari.users.OwnUser.premium_type`][].
+
+    !!! note
+        You must be whitelisted to use this scope.
+    """
+
     RELATIONSHIPS_READ = "relationships.read"
     """Enables viewing a user's friend list.
 
@@ -285,11 +299,39 @@ class OAuth2Scope(str, enums.Enum):
         You must be whitelisted to use this scope.
     """
 
+    RPC_ACTIVITIES_WRITE = "rpc.activities.write"
+    """Enables the RPC application to update the user's activity.
+
+    !!! note
+        You must be whitelisted to use this scope.
+    """
+
     RPC_MESSAGES_READ = "messages.read"
     """Enables the RPC application to read messages from all channels the user is in."""
 
     RPC_NOTIFICATIONS_READ = "rpc.notifications.read"
-    """Enables the RPC application to read  from all channels the user is in.
+    """Enables the RPC application to receive notifications pushed out to the user.
+
+    !!! note
+        You must be whitelisted to use this scope.
+    """
+
+    RPC_VOICE_READ = "rpc.voice.read"
+    """Enables the RPC application to read the user's voice settings and listen for voice events.
+
+    !!! note
+        You must be whitelisted to use this scope.
+    """
+
+    RPC_VOICE_WRITE = "rpc.voice.write"
+    """Enables the RPC application to update the user's voice settings.
+
+    !!! note
+        You must be whitelisted to use this scope.
+    """
+
+    VOICE = "voice"
+    """Enables connecting to voice on the user's behalf and seeing all the voice members.
 
     !!! note
         You must be whitelisted to use this scope.
@@ -528,7 +570,7 @@ class TeamMember(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -540,7 +582,7 @@ class TeamMember(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -587,7 +629,7 @@ class Team(snowflakes.Unique):
     def make_icon_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -600,7 +642,7 @@ class Team(snowflakes.Unique):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -649,7 +691,7 @@ class InviteApplication(guilds.PartialApplication):
     def make_cover_image_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -662,7 +704,7 @@ class InviteApplication(guilds.PartialApplication):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -845,7 +887,7 @@ class Application(guilds.PartialApplication):
     def make_cover_image_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -858,7 +900,7 @@ class Application(guilds.PartialApplication):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
