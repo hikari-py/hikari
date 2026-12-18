@@ -3351,27 +3351,18 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def _deserialize_auto_mod_block_message(
         self, payload: data_binding.JSONObject
     ) -> auto_mod_models.AutoModBlockMessage:
-        custom_message: str | None = None
-        if metadata := payload.get("metadata"):
-            custom_message = metadata.get("custom_message")
-
-        return auto_mod_models.AutoModBlockMessage(
-            type=auto_mod_models.AutoModActionType(payload["type"]), custom_message=custom_message
-        )
+        payload = {**(payload.get("metadata") or {}), "type": payload["type"]}
+        return structs.convert(payload, auto_mod_models.AutoModBlockMessage, self._app)
 
     def _deserialize_auto_mod_block_send_alert_message(
         self, payload: data_binding.JSONObject
     ) -> auto_mod_models.AutoModSendAlertMessage:
-        return auto_mod_models.AutoModSendAlertMessage(
-            channel_id=snowflakes.Snowflake(payload["metadata"]["channel_id"]),
-            type=auto_mod_models.AutoModActionType(payload["type"]),
-        )
+        payload = {**payload["metadata"], "type": payload["type"]}
+        return structs.convert(payload, auto_mod_models.AutoModSendAlertMessage, self._app)
 
     def _deserialize_auto_mod_timeout(self, payload: data_binding.JSONObject) -> auto_mod_models.AutoModTimeout:
-        return auto_mod_models.AutoModTimeout(
-            type=auto_mod_models.AutoModActionType(payload["type"]),
-            duration=datetime.timedelta(seconds=payload["metadata"]["duration_seconds"]),
-        )
+        payload = {**payload["metadata"], "type": payload["type"]}
+        return structs.convert(payload, auto_mod_models.AutoModTimeout, self._app)
 
     @typing_extensions.override
     def deserialize_auto_mod_action(self, payload: data_binding.JSONObject) -> auto_mod_models.PartialAutoModAction:
@@ -3388,12 +3379,8 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         self, payload: data_binding.JSONObject | None, /
     ) -> auto_mod_models.KeywordTrigger:
         assert payload is not None
-        return auto_mod_models.KeywordTrigger(
-            type=auto_mod_models.AutoModTriggerType.KEYWORD,
-            keyword_filter=payload["keyword_filter"],
-            regex_patterns=payload["regex_patterns"],
-            allow_list=payload["allow_list"],
-        )
+        payload = {**payload, "type": auto_mod_models.AutoModTriggerType.KEYWORD}
+        return structs.convert(payload, auto_mod_models.KeywordTrigger, self._app)
 
     def _deserialize_auto_mod_spam_trigger(self, _: data_binding.JSONObject | None, /) -> auto_mod_models.SpamTrigger:
         return auto_mod_models.SpamTrigger(type=auto_mod_models.AutoModTriggerType.SPAM)
@@ -3402,32 +3389,22 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         self, payload: data_binding.JSONObject | None, /
     ) -> auto_mod_models.KeywordPresetTrigger:
         assert payload is not None
-        return auto_mod_models.KeywordPresetTrigger(
-            type=auto_mod_models.AutoModTriggerType.KEYWORD_PRESET,
-            allow_list=payload["allow_list"],
-            presets=[auto_mod_models.AutoModKeywordPresetType(preset) for preset in payload["presets"]],
-        )
+        payload = {**payload, "type": auto_mod_models.AutoModTriggerType.KEYWORD_PRESET}
+        return structs.convert(payload, auto_mod_models.KeywordPresetTrigger, self._app)
 
     def _deserialize_auto_mod_mention_spam_trigger(
         self, payload: data_binding.JSONObject | None, /
     ) -> auto_mod_models.MentionSpamTrigger:
         assert payload is not None
-        return auto_mod_models.MentionSpamTrigger(
-            type=auto_mod_models.AutoModTriggerType.MENTION_SPAM,
-            mention_total_limit=payload["mention_total_limit"],
-            mention_raid_protection_enabled=payload["mention_raid_protection_enabled"],
-        )
+        payload = {**payload, "type": auto_mod_models.AutoModTriggerType.MENTION_SPAM}
+        return structs.convert(payload, auto_mod_models.MentionSpamTrigger, self._app)
 
     def _deserialize_auto_mod_member_profile_trigger(
         self, payload: data_binding.JSONObject | None, /
     ) -> auto_mod_models.MemberProfileTrigger:
         assert payload is not None
-        return auto_mod_models.MemberProfileTrigger(
-            type=auto_mod_models.AutoModTriggerType.MEMBER_PROFILE,
-            keyword_filter=payload["keyword_filter"],
-            regex_patterns=payload["regex_patterns"],
-            allow_list=payload["allow_list"],
-        )
+        payload = {**payload, "type": auto_mod_models.AutoModTriggerType.MEMBER_PROFILE}
+        return structs.convert(payload, auto_mod_models.MemberProfileTrigger, self._app)
 
     @typing_extensions.override
     def deserialize_auto_mod_rule(self, payload: data_binding.JSONObject) -> auto_mod_models.AutoModRule:

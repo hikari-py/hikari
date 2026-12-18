@@ -40,18 +40,15 @@ __all__: typing.Sequence[str] = (
     "SpamTrigger",
 )
 
+import datetime
 import typing
 
-import attrs
+import msgspec
 
 from hikari import snowflakes
-from hikari.internal import attrs_extensions
+from hikari import traits
 from hikari.internal import enums
-
-if typing.TYPE_CHECKING:
-    import datetime
-
-    from hikari import traits
+from hikari.internal import structs
 
 
 class AutoModActionType(int, enums.Enum):
@@ -117,151 +114,138 @@ class AutoModKeywordPresetType(int, enums.Enum):
     """Trigger on personal insults and words which "may be considered hate speech"."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class PartialAutoModAction:
+class PartialAutoModAction(structs.Model, kw_only=True):
     """Base class for an action which is executed when a rule is triggered."""
 
-    type: AutoModActionType = attrs.field()
+    type: AutoModActionType
     """The type of auto-moderation action."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class AutoModBlockMessage(PartialAutoModAction):
+class AutoModBlockMessage(PartialAutoModAction, kw_only=True):
     """Block the content of the triggering message."""
 
-    custom_message: str | None = attrs.field()
+    custom_message: str | None = None
     """Additional explanation shown to members when their message is blocked."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class AutoModSendAlertMessage(PartialAutoModAction):
+class AutoModSendAlertMessage(PartialAutoModAction, kw_only=True):
     """Log the triggering content to a specific channel."""
 
-    channel_id: snowflakes.Snowflake = attrs.field()
+    channel_id: snowflakes.Snowflake
     """ID of the channel to log trigger events to."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class AutoModTimeout(PartialAutoModAction):
+class AutoModTimeout(PartialAutoModAction, kw_only=True):
     """Timeout the triggering message's author for a specified duration.
 
     This type can only be set for `KEYWORD` and `MENTION_SPAM` rules.
     """
 
-    duration: datetime.timedelta = attrs.field()
+    duration: datetime.timedelta = msgspec.field(name="duration_seconds")
     """The total seconds to timeout the user for (max 2419200 seconds/4 weeks)."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class AutoModBlockMemberAction(PartialAutoModAction):
+class AutoModBlockMemberAction(PartialAutoModAction, kw_only=True):
     """Prevents a member from using text, voice, or other interactions."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class PartialAutoModTrigger:
+class PartialAutoModTrigger(structs.Model, kw_only=True):
     """Base class representing the content a rule triggers on."""
 
-    type: AutoModTriggerType = attrs.field(eq=False, hash=False, repr=False)
+    __repr_fields__ = ("type",)
+
+    type: AutoModTriggerType
     """The type action this triggers."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class KeywordTrigger(PartialAutoModTrigger):
+class KeywordTrigger(PartialAutoModTrigger, kw_only=True):
     """A trigger based on matching message content against a list of keywords."""
 
-    keyword_filter: typing.Sequence[str] = attrs.field(eq=False, hash=False, repr=False)
+    keyword_filter: typing.Sequence[str]
     """The filter strings this trigger checks for."""
 
-    regex_patterns: typing.Sequence[str] = attrs.field(eq=False, hash=False, repr=False)
+    regex_patterns: typing.Sequence[str]
     """The filter regexes this trigger checks for."""
 
-    allow_list: typing.Sequence[str] = attrs.field(eq=False, hash=False, repr=False)
+    allow_list: typing.Sequence[str]
     """A sequence of filters which will be exempt from triggering the preset trigger."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class SpamTrigger(PartialAutoModTrigger):
+class SpamTrigger(PartialAutoModTrigger, kw_only=True):
     """A trigger based on Discord's spam detection."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class KeywordPresetTrigger(PartialAutoModTrigger):
+class KeywordPresetTrigger(PartialAutoModTrigger, kw_only=True):
     """A trigger based on a predefined set of presets provided by Discord."""
 
-    allow_list: typing.Sequence[str] = attrs.field(eq=False, hash=False, repr=False)
+    allow_list: typing.Sequence[str]
     """A sequence of filters which will be exempt from triggering the preset trigger."""
 
-    presets: typing.Sequence[AutoModKeywordPresetType | int] = attrs.field(eq=False, hash=False, repr=False)
+    presets: typing.Sequence[AutoModKeywordPresetType]
     """The predefined presets provided by Discord to match against."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class MentionSpamTrigger(PartialAutoModTrigger):
+class MentionSpamTrigger(PartialAutoModTrigger, kw_only=True):
     """A trigger based on matching mention spams in message content."""
 
-    mention_total_limit: int = attrs.field(eq=False, hash=False, repr=False)
+    mention_total_limit: int
     """Total number of unique role and user mentions allowed per message."""
 
-    mention_raid_protection_enabled: bool = attrs.field(eq=False, hash=False, repr=False)
+    mention_raid_protection_enabled: bool
     """Whether to automatically detect mention raids."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class MemberProfileTrigger(PartialAutoModTrigger):
+class MemberProfileTrigger(PartialAutoModTrigger, kw_only=True):
     """A trigger based on matching user profile content against a list of keywords."""
 
-    keyword_filter: typing.Sequence[str] = attrs.field(eq=False, hash=False, repr=False)
+    keyword_filter: typing.Sequence[str]
     """The filter strings this trigger checks for.
 
     This supports a wildcard matching strategy which is documented at
     <https://discord.com/developers/docs/resources/auto-moderation#auto-moderation-rule-object-keyword-matching-strategies>.
     """
 
-    regex_patterns: typing.Sequence[str] = attrs.field(eq=False, hash=False, repr=False)
+    regex_patterns: typing.Sequence[str]
     """The filter regexes this trigger checks for."""
 
-    allow_list: typing.Sequence[str] = attrs.field(eq=False, hash=False, repr=False)
+    allow_list: typing.Sequence[str]
     """A sequence of filters which will be exempt from triggering the preset trigger."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(hash=True, kw_only=True, weakref_slot=False)
-class AutoModRule(snowflakes.Unique):
+class AutoModRule(snowflakes.Unique, structs.AppAware, kw_only=True):
     """Auto moderation rule which defines how user content is filtered."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__ = ("id", "guild_id", "name", "creator_id", "event_type")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """The client application that models may use for procedures."""
 
-    id: snowflakes.Snowflake = attrs.field(eq=True, hash=True, repr=True)
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    guild_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    guild_id: snowflakes.Snowflake
     """ID of the guild this rule belongs to."""
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
+    name: str
     """The rule's name."""
 
-    creator_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    creator_id: snowflakes.Snowflake
     """ID of the user who originally created this rule."""
 
-    event_type: AutoModEventType = attrs.field(eq=False, hash=False, repr=True)
+    event_type: AutoModEventType
     """The type of event this rule triggers on."""
 
-    trigger: PartialAutoModTrigger = attrs.field(eq=False, hash=False, repr=False)
+    trigger: PartialAutoModTrigger
     """The content this rule triggers on."""
 
-    actions: typing.Sequence[PartialAutoModAction] = attrs.field(eq=False, hash=False, repr=False)
+    actions: typing.Sequence[PartialAutoModAction]
     """Sequence of the actions which will execute when this rule is triggered."""
 
-    is_enabled: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_enabled: bool = msgspec.field(name="enabled")
     """Whether this rule is enabled."""
 
-    exempt_role_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(eq=False, hash=False, repr=False)
+    exempt_role_ids: typing.Sequence[snowflakes.Snowflake] = msgspec.field(name="exempt_roles")
     """A sequence of IDs of (up to 50) roles which aren't effected by this rule."""
 
-    exempt_channel_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(eq=False, hash=False, repr=False)
+    exempt_channel_ids: typing.Sequence[snowflakes.Snowflake] = msgspec.field(name="exempt_channels")
     """A sequence of IDs of (up to 20) channels which aren't effected by this rule."""
