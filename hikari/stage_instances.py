@@ -26,13 +26,13 @@ __all__: typing.Sequence[str] = ("StageInstance", "StageInstancePrivacyLevel")
 
 import typing
 
-import attrs
+import msgspec
 
-from hikari import scheduled_events
 from hikari import snowflakes
 from hikari import traits
-from hikari.internal import attrs_extensions
 from hikari.internal import enums
+from hikari.internal import structs
+from hikari.internal import typing_extensions
 
 
 @typing.final
@@ -46,34 +46,41 @@ class StageInstancePrivacyLevel(int, enums.Enum):
     """The Stage instance is visible to only guild members."""
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class StageInstance(snowflakes.Unique):
+class StageInstance(snowflakes.Unique, structs.AppAware, kw_only=True):
     """Represents a stage instance."""
 
-    id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = ("id",)
+
+    id: snowflakes.Snowflake
     """ID of the stage instance."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    app: traits.RESTAware = structs.APP_FIELD
     """The client application that models may use for procedures."""
 
-    channel_id: snowflakes.Snowflake = attrs.field(hash=True, repr=False)
+    channel_id: snowflakes.Snowflake
     """The channel ID of the stage instance."""
 
-    guild_id: snowflakes.Snowflake = attrs.field(hash=True, repr=False)
+    guild_id: snowflakes.Snowflake
     """The guild ID of the stage instance."""
 
-    topic: str = attrs.field(eq=False, hash=False, repr=False)
+    topic: str
     """The topic of the stage instance."""
 
-    privacy_level: StageInstancePrivacyLevel = attrs.field(eq=False, hash=False, repr=False)
+    privacy_level: StageInstancePrivacyLevel
     """The privacy level of the stage instance."""
 
-    discoverable_disabled: bool = attrs.field(eq=False, hash=False, repr=False)
+    discoverable_disabled: bool
     """Whether or not stage discovery is disabled."""
 
-    scheduled_event_id: snowflakes.SnowflakeishOr[scheduled_events.ScheduledEvent] | None = attrs.field(
-        eq=False, hash=False, repr=False
-    )
+    scheduled_event_id: snowflakes.Snowflake | None = msgspec.field(name="guild_scheduled_event_id")
     """The ID of the scheduled event for this stage instance, if it exists."""
+
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.channel_id == other.channel_id and self.guild_id == other.guild_id
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.channel_id, self.guild_id))

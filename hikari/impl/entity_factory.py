@@ -1354,19 +1354,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_stage_instance(self, payload: data_binding.JSONObject) -> stage_instances.StageInstance:
-        raw_event_id = payload["guild_scheduled_event_id"]
-        guild_scheduled_event_id = snowflakes.Snowflake(raw_event_id) if raw_event_id else None
-
-        return stage_instances.StageInstance(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            channel_id=snowflakes.Snowflake(payload["channel_id"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            topic=payload["topic"],
-            privacy_level=stage_instances.StageInstancePrivacyLevel(payload["privacy_level"]),
-            discoverable_disabled=payload["discoverable_disabled"],
-            scheduled_event_id=guild_scheduled_event_id,
-        )
+        return structs.convert(payload, stage_instances.StageInstance, self._app)
 
     @typing_extensions.override
     def deserialize_channel(
@@ -1628,18 +1616,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_gateway_bot_info(self, payload: data_binding.JSONObject) -> gateway_models.GatewayBotInfo:
-        session_start_limit_payload = payload["session_start_limit"]
-        session_start_limit = gateway_models.SessionStartLimit(
-            total=int(session_start_limit_payload["total"]),
-            remaining=int(session_start_limit_payload["remaining"]),
-            reset_after=datetime.timedelta(milliseconds=session_start_limit_payload["reset_after"]),
-            # I do not trust that this may never be zero for some unknown reason. If it was 0, it
-            # would hang the application on start up, so I enforce it is at least 1.
-            max_concurrency=max(session_start_limit_payload.get("max_concurrency", 0), 1),
-        )
-        return gateway_models.GatewayBotInfo(
-            url=payload["url"], shard_count=int(payload["shards"]), session_start_limit=session_start_limit
-        )
+        return structs.convert(payload, gateway_models.GatewayBotInfo, self._app)
 
     ################
     # GUILD MODELS #
@@ -4062,48 +4039,16 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if guild_id is undefined.UNDEFINED:
             guild_id = snowflakes.Snowflake(payload["guild_id"])
 
-        channel_id: snowflakes.Snowflake | None = None
-        if (raw_channel_id := payload["channel_id"]) is not None:
-            channel_id = snowflakes.Snowflake(raw_channel_id)
+        # The guild ID and member passed in take precedence over the payload's.
+        overridden_payload = {**payload, "guild_id": guild_id}
+        if member is not undefined.UNDEFINED:
+            overridden_payload["member"] = member
 
-        member_obj: guild_models.Member | None = None
-        if member is undefined.UNDEFINED:
-            # It is insanely rare for this to happen, but we can receive voice states
-            # with no member object attached to them unfortunately.
-            member_obj = self.deserialize_member(payload["member"], guild_id=guild_id) if "member" in payload else None
-        else:
-            member_obj = member
-
-        requested_to_speak_at: datetime.datetime | None = None
-        if raw_requested_to_speak_at := payload.get("request_to_speak_timestamp"):
-            requested_to_speak_at = time.iso8601_datetime_string_to_datetime(raw_requested_to_speak_at)
-
-        return voice_models.VoiceState(
-            app=self._app,
-            guild_id=guild_id,
-            channel_id=channel_id,
-            user_id=snowflakes.Snowflake(payload["user_id"]),
-            member=member_obj,
-            session_id=payload["session_id"],
-            is_guild_deafened=payload["deaf"],
-            is_guild_muted=payload["mute"],
-            is_self_deafened=payload["self_deaf"],
-            is_self_muted=payload["self_mute"],
-            is_streaming=payload.get("self_stream", False),
-            is_video_enabled=payload["self_video"],
-            is_suppressed=payload["suppress"],
-            requested_to_speak_at=requested_to_speak_at,
-        )
+        return structs.convert(overridden_payload, voice_models.VoiceState, self._app, guild_id=guild_id)
 
     @typing_extensions.override
     def deserialize_voice_region(self, payload: data_binding.JSONObject) -> voice_models.VoiceRegion:
-        return voice_models.VoiceRegion(
-            id=payload["id"],
-            name=payload["name"],
-            is_optimal_location=payload["optimal"],
-            is_deprecated=payload["deprecated"],
-            is_custom=payload["custom"],
-        )
+        return structs.convert(payload, voice_models.VoiceRegion, self._app)
 
     ##################
     # WEBHOOK MODELS #
@@ -4194,32 +4139,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_entitlement(self, payload: data_binding.JSONObject) -> monetization_models.Entitlement:
-        starts_at = time.iso8601_datetime_string_to_datetime(payload["starts_at"]) if payload.get("starts_at") else None
-
-        return monetization_models.Entitlement(
-            id=snowflakes.Snowflake(payload["id"]),
-            type=monetization_models.EntitlementType(payload["type"]),
-            sku_id=snowflakes.Snowflake(payload["sku_id"]),
-            application_id=snowflakes.Snowflake(payload["application_id"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]) if "guild_id" in payload else None,
-            user_id=snowflakes.Snowflake(payload["user_id"]) if "user_id" in payload else None,
-            is_deleted=payload["deleted"],
-            is_consumed=payload.get("consumed", False),
-            starts_at=starts_at,
-            ends_at=time.iso8601_datetime_string_to_datetime(payload["ends_at"]) if payload.get("ends_at") else None,
-            subscription_id=snowflakes.Snowflake(payload["subscription_id"]) if "subscription_id" in payload else None,
-        )
+        return structs.convert(payload, monetization_models.Entitlement, self._app)
 
     @typing_extensions.override
     def deserialize_sku(self, payload: data_binding.JSONObject) -> monetization_models.SKU:
-        return monetization_models.SKU(
-            id=snowflakes.Snowflake(payload["id"]),
-            type=monetization_models.SKUType(payload["type"]),
-            application_id=snowflakes.Snowflake(payload["application_id"]),
-            name=payload["name"],
-            slug=payload["slug"],
-            flags=monetization_models.SKUFlags(payload["flags"]),
-        )
+        return structs.convert(payload, monetization_models.SKU, self._app)
 
     ###############
     # POLL MODELS #
@@ -4232,37 +4156,16 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_poll(self, payload: data_binding.JSONObject) -> poll_models.Poll:
-        answers: list[poll_models.PollAnswer] = []
-        for answer_payload in payload["answers"]:
-            answer = poll_models.PollAnswer(
-                answer_id=answer_payload["answer_id"],
-                poll_media=self._deserialize_poll_media(answer_payload["poll_media"]),
-            )
-
-            answers.append(answer)
-
-        expiry: datetime.datetime | None = None
-        if expiry_payload := payload["expiry"]:
-            expiry = time.iso8601_datetime_string_to_datetime(expiry_payload)
-
-        results: poll_models.PollResult | None = None
-        if (result_payload := payload.get("results")) is not None:
-            is_finalized = result_payload["is_finalized"]
-
-            answer_counts = tuple(
-                poll_models.PollAnswerCount(id=payload["id"], count=payload["count"], me_voted=payload["me_voted"])
-                for payload in result_payload["answer_counts"]
-            )
-            results = poll_models.PollResult(is_finalized=is_finalized, answer_counts=answer_counts)
-
-        return poll_models.Poll(
-            question=self._deserialize_poll_media(payload["question"]),
-            answers=answers,
-            expiry=expiry,
-            allow_multiselect=payload["allow_multiselect"],
-            layout_type=poll_models.PollLayoutType(payload["layout_type"]),
-            results=results,
-        )
+        # Poll media emojis are untagged unicode/custom emojis, so they are built here and passed in decoded.
+        payload = {
+            **payload,
+            "question": self._deserialize_poll_media(payload["question"]),
+            "answers": [
+                {**answer, "poll_media": self._deserialize_poll_media(answer["poll_media"])}
+                for answer in payload["answers"]
+            ],
+        }
+        return structs.convert(payload, poll_models.Poll, self._app)
 
     ###################
     # AUTO-MOD MODELS #

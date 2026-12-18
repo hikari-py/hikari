@@ -24,67 +24,54 @@ from __future__ import annotations
 
 __all__: typing.Sequence[str] = ("Poll", "PollAnswer", "PollAnswerCount", "PollLayoutType", "PollMedia", "PollResult")
 
+import datetime
 import typing
 
-import attrs
-
-from hikari.internal import attrs_extensions
+from hikari import emojis
 from hikari.internal import enums
-
-if typing.TYPE_CHECKING:
-    import datetime
-
-    from hikari import emojis
+from hikari.internal import structs
 
 
-@attrs_extensions.with_copy
-@attrs.define(hash=False, kw_only=True, weakref_slot=False)
-class PollMedia:
+class PollMedia(structs.Model, kw_only=True):
     """Common object backing a poll's questions and answers."""
 
-    text: str | None = attrs.field(default=None, repr=True)
+    text: str | None = None
     """The text of the element, or [`None`][] if not present."""
 
-    emoji: emojis.Emoji | None = attrs.field(default=None, repr=True)
+    emoji: emojis.Emoji | None = None
     """The emoji of the element, or [`None`][] if not present."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(hash=False, kw_only=True, weakref_slot=False)
-class PollAnswer:
+class PollAnswer(structs.Model, kw_only=True):
     """Represents an answer to a poll."""
 
-    answer_id: int = attrs.field(repr=True)
+    answer_id: int
     """The ID that labels this answer."""
 
-    poll_media: PollMedia = attrs.field(repr=True)
+    poll_media: PollMedia
     """The [media][hikari.polls.PollMedia] associated with this answer."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(hash=False, kw_only=True, weakref_slot=False)
-class PollResult:
+class PollResult(structs.Model, kw_only=True):
     """Represents a poll result."""
 
-    is_finalized: bool = attrs.field(repr=True)
+    is_finalized: bool
     """Whether the poll is finalized and the votes are precisely counted."""
 
-    answer_counts: typing.Sequence[PollAnswerCount] = attrs.field(repr=True)
+    answer_counts: typing.Sequence[PollAnswerCount]
     """The counts for each answer."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(hash=False, kw_only=True, weakref_slot=False)
-class PollAnswerCount:
+class PollAnswerCount(structs.Model, kw_only=True):
     """Represents the count of a poll answer."""
 
-    id: int = attrs.field(repr=True)
+    id: int
     """The ID of the answer."""
 
-    count: int = attrs.field(repr=True)
+    count: int
     """The number of votes for this answer."""
 
-    me_voted: bool = attrs.field(repr=True)
+    me_voted: bool
     """Whether the current user voted for this answer."""
 
 
@@ -95,25 +82,23 @@ class PollLayoutType(int, enums.Enum):
     """The default layout of a poll."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=True, weakref_slot=False)
-class Poll:
+class Poll(structs.Model, kw_only=True):
     """Represents an existing poll."""
 
-    question: PollMedia = attrs.field(repr=True)
+    question: PollMedia
     """The question of the poll."""
 
-    answers: typing.Sequence[PollAnswer] = attrs.field(repr=True)
+    answers: typing.Sequence[PollAnswer]
     """The answers attached to the poll."""
 
-    expiry: datetime.datetime | None = attrs.field(repr=True)
+    expiry: datetime.datetime | None
     """The expiry time for the poll."""
 
-    allow_multiselect: bool = attrs.field(repr=True)
+    allow_multiselect: bool
     """Whether a user can select multiple answers."""
 
-    layout_type: PollLayoutType = attrs.field(repr=True)
+    layout_type: PollLayoutType
     """The type of layout the poll uses."""
 
-    results: PollResult | None = attrs.field(repr=True)
+    results: PollResult | None = None
     """The results of the poll."""

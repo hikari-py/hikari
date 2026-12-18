@@ -24,15 +24,14 @@ from __future__ import annotations
 
 __all__: typing.Sequence[str] = ("SKU", "Entitlement", "EntitlementOwnerType", "EntitlementType", "SKUFlags", "SKUType")
 
+import datetime
 import typing
 
-import attrs
+import msgspec
 
 from hikari import snowflakes
 from hikari.internal import enums
-
-if typing.TYPE_CHECKING:
-    import datetime
+from hikari.internal import structs
 
 
 @typing.final
@@ -115,69 +114,69 @@ class EntitlementOwnerType(int, enums.Enum):
     """Entitlement is owned by a user"""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class SKU(snowflakes.Unique):
+class SKU(snowflakes.Unique, structs.Model, kw_only=True):
     """Represents an SKU (stock-keeping unit).
 
     SKUs on Discord represent premium offerings that can be
     made available to your application's users or guilds.
     """
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     """The ID of the SKU"""
 
-    type: SKUType | int = attrs.field(eq=False, hash=False, repr=True)
+    type: SKUType
     """The type of the SKU"""
 
-    application_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    application_id: snowflakes.Snowflake
     """The ID of the parent application"""
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
+    name: str
     """Customer-facing name of the SKU"""
 
-    slug: str = attrs.field(eq=False, hash=False, repr=True)
+    slug: str
     """Discord-generated URL slug based on the SKU's name"""
 
-    flags: SKUFlags = attrs.field(eq=False, hash=False, repr=True)
+    flags: SKUFlags
     """The flags for the SKU"""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class Entitlement(snowflakes.Unique):
+class Entitlement(snowflakes.Unique, structs.Model, kw_only=True):
     """An entitlement represents that a user or guild has access to a premium offering in your application."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    __repr_fields__ = ("id", "sku_id", "application_id", "user_id", "type")
+
+    id: snowflakes.Snowflake
     """ID of the entitlement"""
 
-    sku_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    sku_id: snowflakes.Snowflake
     """ID of the SKU"""
 
-    application_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    application_id: snowflakes.Snowflake
     """ID of the parent application"""
 
-    user_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    user_id: snowflakes.Snowflake | None = None
     """ID of the user that is granted access to the entitlement's SKU"""
 
-    type: EntitlementType | int = attrs.field(eq=False, hash=False, repr=True)
+    type: EntitlementType
     """Type of entitlement"""
 
-    is_deleted: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_deleted: bool = msgspec.field(name="deleted")
     """Whether the entitlement has been deleted"""
 
-    is_consumed: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_consumed: bool = msgspec.field(default=False, name="consumed")
     """For consumable items, whether the entitlement has been consumed"""
 
-    starts_at: datetime.datetime | None = attrs.field(eq=False, hash=False, repr=False)
+    starts_at: datetime.datetime | None = None
     """Start date at which the entitlement is valid. Not present when using test entitlements."""
 
-    ends_at: datetime.datetime | None = attrs.field(eq=False, hash=False, repr=False)
+    ends_at: datetime.datetime | None = None
     """Date at which the entitlement is no longer valid. Not present when using test entitlements."""
 
-    guild_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    guild_id: snowflakes.Snowflake | None = None
     """ID of the guild that is granted access to the entitlement's SKU"""
 
     # Only partially documented by Discord
-    subscription_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    subscription_id: snowflakes.Snowflake | None = None
     """The ID of the subscription that this entitlement is associated with.
 
     Not present when using test entitlements.
