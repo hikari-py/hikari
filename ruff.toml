@@ -89,6 +89,14 @@ ignore = [
 # at typecheck time
 "hikari/internal/typing_extensions.py" = ["ANN"]
 
+[lint.flake8-type-checking]
+# msgspec resolves field annotations at runtime, so the types they use must be imported at runtime
+runtime-evaluated-base-classes = [
+    "msgspec.Struct",
+    "hikari.internal.structs.Model",
+    "hikari.internal.structs.AppAware",
+]
+
 [lint.isort]
 required-imports = ["from __future__ import annotations"]
 force-single-line = true
