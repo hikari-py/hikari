@@ -6266,7 +6266,7 @@ class TestEntityFactoryImpl:
         assert menu.is_disabled is False
 
     @pytest.fixture
-    def auto_populated_select_menu_payload(self):
+    def mentionable_select_menu_payload(self):
         return {
             "type": 7,
             "id": 9830742,
@@ -6281,22 +6281,10 @@ class TestEntityFactoryImpl:
             "disabled": True,
         }
 
-    @pytest.mark.parametrize(
-        ("type_", "method", "expected_cls"),
-        [
-            (5, "_deserialize_user_select_menu", component_models.UserSelectMenuComponent),
-            (6, "_deserialize_role_select_menu", component_models.RoleSelectMenuComponent),
-            (7, "_deserialize_mentionable_select_menu", component_models.MentionableSelectMenuComponent),
-        ],
-    )
-    def test__deserialize_auto_populated_select_menus(
-        self, entity_factory_impl, auto_populated_select_menu_payload, type_, method, expected_cls
-    ):
-        auto_populated_select_menu_payload["type"] = type_
+    def test__deserialize_mentionable_select_menu(self, entity_factory_impl, mentionable_select_menu_payload):
+        menu = entity_factory_impl._deserialize_mentionable_select_menu(mentionable_select_menu_payload)
 
-        menu = getattr(entity_factory_impl, method)(auto_populated_select_menu_payload)
-
-        assert menu.type == type_
+        assert menu.type is component_models.ComponentType.MENTIONABLE_SELECT_MENU
         assert menu.id == 9830742
         assert menu.custom_id == "pick mentionables"
         assert menu.placeholder == "Pick some mentionables"
@@ -6311,10 +6299,12 @@ class TestEntityFactoryImpl:
         assert menu.min_values == 2
         assert menu.max_values == 5
         assert menu.is_disabled is True
-        assert isinstance(menu, expected_cls)
+        assert isinstance(menu, component_models.MentionableSelectMenuComponent)
 
-    def test__deserialize_auto_populated_select_menus_partial(self, entity_factory_impl):
-        menu = entity_factory_impl._deserialize_user_select_menu({"type": 5, "id": 0, "custom_id": "pick users"})
+    def test__deserialize_mentionable_select_menu_partial(self, entity_factory_impl):
+        menu = entity_factory_impl._deserialize_mentionable_select_menu(
+            {"type": 7, "id": 0, "custom_id": "pick mentionables"}
+        )
 
         assert menu.placeholder is None
         assert menu.default_values == []
@@ -6510,6 +6500,23 @@ class TestEntityFactoryImpl:
         action_row = entity_factory_impl._deserialize_action_row_component(action_row_payload)
 
         assert action_row.components == []
+
+    @pytest.mark.parametrize(
+        ("type_", "expected_cls"),
+        [
+            (5, component_models.UserSelectMenuComponent),
+            (6, component_models.RoleSelectMenuComponent),
+            (7, component_models.MentionableSelectMenuComponent),
+        ],
+    )
+    def test__deserialize_action_row_component_with_auto_populated_select_menu(
+        self, entity_factory_impl, type_, expected_cls
+    ):
+        payload = {"type": 1, "id": 8394572, "components": [{"type": type_, "id": 9830742, "custom_id": "pick"}]}
+
+        action_row = entity_factory_impl._deserialize_action_row_component(payload)
+
+        assert [type(component) for component in action_row.components] == [expected_cls]
 
     def test__deserialize_section_component(
         self, entity_factory_impl, section_payload, button_payload, text_display_payload

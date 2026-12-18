@@ -2180,9 +2180,11 @@ class TestUserSelectMenuBuilder:
     def test_build_without_optional_fields(self):
         menu = special_endpoints.UserSelectMenuBuilder(custom_id="o2o2o2")
 
-        payload, _ = menu.build()
+        payload, attachments = menu.build()
 
-        assert "default_values" not in payload
+        assert payload == {"type": components.ComponentType.USER_SELECT_MENU, "custom_id": "o2o2o2"}
+
+        assert attachments == []
 
 
 class TestRoleSelectMenuBuilder:
@@ -2240,9 +2242,11 @@ class TestRoleSelectMenuBuilder:
     def test_build_without_optional_fields(self):
         menu = special_endpoints.RoleSelectMenuBuilder(custom_id="o2o2o2")
 
-        payload, _ = menu.build()
+        payload, attachments = menu.build()
 
-        assert "default_values" not in payload
+        assert payload == {"type": components.ComponentType.ROLE_SELECT_MENU, "custom_id": "o2o2o2"}
+
+        assert attachments == []
 
 
 class TestMentionableSelectMenuBuilder:
@@ -2318,9 +2322,11 @@ class TestMentionableSelectMenuBuilder:
     def test_build_without_optional_fields(self):
         menu = special_endpoints.MentionableSelectMenuBuilder(custom_id="o2o2o2")
 
-        payload, _ = menu.build()
+        payload, attachments = menu.build()
 
-        assert "default_values" not in payload
+        assert payload == {"type": components.ComponentType.MENTIONABLE_SELECT_MENU, "custom_id": "o2o2o2"}
+
+        assert attachments == []
 
 
 class TestChannelSelectMenuBuilder:
@@ -2532,24 +2538,30 @@ class TestMessageActionRowBuilder:
     def test_add_select_menu(self):
         row = special_endpoints.MessageActionRowBuilder()
 
+        row.add_select_menu(
+            components.ComponentType.ROLE_SELECT_MENU,
+            "two trucks",
+            placeholder="holding hands",
+            min_values=6,
+            max_values=9,
+            is_disabled=True,
+        )
+
+        assert len(row.components) == 1
+        component = row.components[0]
+        assert isinstance(component, special_endpoints_api.SelectMenuBuilder)
+
+    def test_add_select_menu_is_deprecated(self):
+        row = special_endpoints.MessageActionRowBuilder()
+
         with mock.patch.object(deprecation, "warn_deprecated") as warn_deprecated:
-            row.add_select_menu(
-                components.ComponentType.ROLE_SELECT_MENU,
-                "two trucks",
-                placeholder="holding hands",
-                min_values=6,
-                max_values=9,
-                is_disabled=True,
-            )
+            row.add_select_menu(components.ComponentType.ROLE_SELECT_MENU, "two trucks")
 
         warn_deprecated.assert_called_once_with(
             "MessageActionRowBuilder.add_select_menu",
             removal_version="2.9.0",
             additional_info="Use 'add_user_menu', 'add_role_menu' or 'add_mentionable_menu' instead.",
         )
-        assert len(row.components) == 1
-        component = row.components[0]
-        assert isinstance(component, special_endpoints_api.SelectMenuBuilder)
 
     def test_add_channel_menu(self):
         row = special_endpoints.MessageActionRowBuilder()
