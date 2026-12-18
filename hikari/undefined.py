@@ -34,57 +34,16 @@ __all__: typing.Sequence[str] = (
 
 import typing
 
-from hikari.internal import typing_extensions
+import msgspec
 
-if typing.TYPE_CHECKING:
-    from typing import Self
+UndefinedType = msgspec.UnsetType
+"""The type of the [`hikari.undefined.UNDEFINED`][] singleton sentinel value.
 
+This is msgspec's `UnsetType`, so absent fields decode straight to [`hikari.undefined.UNDEFINED`][].
+"""
 
-class UndefinedType:
-    """The type of the [`hikari.undefined.UNDEFINED`][] singleton sentinel value."""
-
-    __slots__: typing.Sequence[str] = ()
-
-    def __bool__(self) -> typing.Literal[False]:
-        return False
-
-    def __copy__(self) -> Self:
-        # This is meant to be a singleton
-        return self
-
-    def __deepcopy__(self, memo: typing.MutableMapping[int, typing.Any]) -> Self:
-        memo[id(self)] = self
-
-        # This is meant to be a singleton
-        return self
-
-    def __getstate__(self) -> bool:
-        # Returning False tells pickle to not call [`__setstate__`][] on unpickling.
-        return False
-
-    def __repr__(self) -> str:
-        return "UNDEFINED"
-
-    def __reduce__(self) -> str:
-        # Returning a string makes pickle fetch from the module namespace.
-        return "UNDEFINED"
-
-    @typing_extensions.override
-    def __str__(self) -> str:
-        return "UNDEFINED"
-
-
-UNDEFINED = UndefinedType()
+UNDEFINED: typing.Final = msgspec.UNSET
 """A sentinel singleton that denotes a missing or omitted value."""
-
-
-def _forbidden_new(cls: UndefinedType) -> typing.NoReturn:  # noqa: ARG001 - Unused arguments
-    msg = "Cannot initialize multiple instances of singleton UNDEFINED"
-    raise TypeError(msg)  # pragma: nocover
-
-
-UndefinedType.__new__ = _forbidden_new
-del _forbidden_new
 
 T_co = typing.TypeVar("T_co", covariant=True)
 UndefinedOr = T_co | UndefinedType

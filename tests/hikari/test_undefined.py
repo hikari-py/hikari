@@ -23,17 +23,16 @@ from __future__ import annotations
 import copy
 import pickle
 
+import msgspec
 import pytest
 
 from hikari import undefined
 
 
 class TestUndefined:
-    def test_repr(self):
-        assert repr(undefined.UNDEFINED) == "UNDEFINED"
-
-    def test_str(self):
-        assert str(undefined.UNDEFINED) == "UNDEFINED"
+    def test_is_msgspec_unset(self):
+        assert undefined.UNDEFINED is msgspec.UNSET
+        assert undefined.UndefinedType is msgspec.UnsetType
 
     def test_bool(self):
         assert bool(undefined.UNDEFINED) is False
@@ -47,9 +46,8 @@ class TestUndefined:
     def test_count(self):
         assert undefined.count(9, 18, undefined.UNDEFINED, 36, undefined.UNDEFINED, 54) == 2
 
-    def test_cannot_reinstatiate(self):
-        with pytest.raises(TypeError):
-            type(undefined.UNDEFINED)()
+    def test_reinstantiating_returns_singleton(self):
+        assert type(undefined.UNDEFINED)() is undefined.UNDEFINED
 
     def test_copy(self):
         assert copy.copy(undefined.UNDEFINED) is undefined.UNDEFINED
@@ -61,9 +59,6 @@ class TestUndefined:
         data = pickle.dumps(undefined.UNDEFINED)
         deser = pickle.loads(data)  # noqa: S301 pickle loads is unsafe with untrusted data
         assert deser is undefined.UNDEFINED
-
-    def test__getstate__(self):
-        assert undefined.UNDEFINED.__getstate__() is False
 
 
 @pytest.mark.parametrize(
