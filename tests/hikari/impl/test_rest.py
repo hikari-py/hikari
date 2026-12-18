@@ -2602,14 +2602,18 @@ class TestRESTClientImplAsync:
         assert result == permissions.Permissions.SEND_MESSAGES
         rest_client._request.assert_awaited_once_with(expected_route, query={})
 
-    async def test_fetch_channel_member_permissions_with_implicit(self, rest_client):
+    @pytest.mark.parametrize(
+        ("implicit", "expected_query"), [(True, {"implicit": "true"}), (False, {"implicit": "false"})]
+    )
+    async def test_fetch_channel_member_permissions_sends_implicit_when_given(
+        self, rest_client, implicit, expected_query
+    ):
         expected_route = routes.GET_CHANNEL_MEMBER_PERMISSIONS.compile(channel=123, user=456)
         rest_client._request = mock.AsyncMock(return_value={"permissions": "2048"})
 
-        result = await rest_client.fetch_channel_member_permissions(StubModel(123), StubModel(456), implicit=False)
+        await rest_client.fetch_channel_member_permissions(StubModel(123), StubModel(456), implicit=implicit)
 
-        assert result == permissions.Permissions.SEND_MESSAGES
-        rest_client._request.assert_awaited_once_with(expected_route, query={"implicit": "false"})
+        rest_client._request.assert_awaited_once_with(expected_route, query=expected_query)
 
     async def test_fetch_channel_role_permissions(self, rest_client):
         expected_route = routes.GET_CHANNEL_ROLE_PERMISSIONS.compile(channel=123, role=456)
@@ -2620,14 +2624,18 @@ class TestRESTClientImplAsync:
         assert result == permissions.Permissions.SEND_MESSAGES
         rest_client._request.assert_awaited_once_with(expected_route, query={})
 
-    async def test_fetch_channel_role_permissions_with_implicit(self, rest_client):
+    @pytest.mark.parametrize(
+        ("implicit", "expected_query"), [(True, {"implicit": "true"}), (False, {"implicit": "false"})]
+    )
+    async def test_fetch_channel_role_permissions_sends_implicit_when_given(
+        self, rest_client, implicit, expected_query
+    ):
         expected_route = routes.GET_CHANNEL_ROLE_PERMISSIONS.compile(channel=123, role=456)
         rest_client._request = mock.AsyncMock(return_value={"permissions": "2048"})
 
-        result = await rest_client.fetch_channel_role_permissions(StubModel(123), StubModel(456), implicit=True)
+        await rest_client.fetch_channel_role_permissions(StubModel(123), StubModel(456), implicit=implicit)
 
-        assert result == permissions.Permissions.SEND_MESSAGES
-        rest_client._request.assert_awaited_once_with(expected_route, query={"implicit": "true"})
+        rest_client._request.assert_awaited_once_with(expected_route, query=expected_query)
 
     async def test_fetch_channel_with_dm_channel_when_cacheful(self, rest_client, mock_cache):
         expected_route = routes.GET_CHANNEL.compile(channel=123)
