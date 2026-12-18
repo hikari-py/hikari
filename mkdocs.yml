@@ -1,5 +1,5 @@
 site_name: hikari
-site_url: https://docs.hikari-py.dev/
+site_url: !ENV [READTHEDOCS_CANONICAL_URL, https://docs.hikari-py.dev/]
 site_dir: !ENV [DOCS_OUTPUT_PATH, public/docs]
 
 repo_url: https://github.com/hikari-py/hikari/
