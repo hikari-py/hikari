@@ -21,8 +21,11 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import io
 import pathlib
 import shutil
+import threading
 
 import aiohttp
 import mock
@@ -85,6 +88,34 @@ class TestThreadedFileReaderContextManagerImpl:
 
         with pytest.raises(RuntimeError, match="File isn't open"):
             await manager.__aexit__(None, None, None)
+
+    @pytest.mark.asyncio
+    async def test_enter_dunder_method_closes_file_when_cancelled_while_opening(self):
+        # The open runs in a pool thread that cannot be interrupted, so it is held until after the cancel.
+        file = io.BytesIO()
+        opening = threading.Event()
+        finish_opening = threading.Event()
+
+        def open_read_path(_):
+            opening.set()
+            finish_opening.wait(timeout=5)
+            return file
+
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        manager = files._ThreadedFileReaderContextManagerImpl(executor, "meow.txt", pathlib.Path("meow.txt"))
+        with mock.patch.object(files, "_open_read_path", open_read_path):
+            task = asyncio.create_task(manager.__aenter__())
+            await asyncio.sleep(0)
+        opening.wait(timeout=5)
+
+        task.cancel()
+        finish_opening.set()
+        # Wait for the pool thread, then give the loop a turn to run the callback that closes the file.
+        executor.shutdown(wait=True)
+        await asyncio.wait([task])
+        await asyncio.sleep(0)
+
+        assert file.closed is True
 
     @pytest.mark.asyncio
     async def test_context_manager(self):
