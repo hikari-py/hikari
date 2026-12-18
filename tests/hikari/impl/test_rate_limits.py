@@ -214,6 +214,19 @@ class TestManualRateLimiter:
             await limiter.unlock_later(0)
         assert limiter.throttle_task is None
 
+    @pytest.mark.asyncio
+    async def test_cancelled_waiter_does_not_block_later_waiters(self):
+        with rate_limits.ManualRateLimiter() as limiter:
+            limiter.throttle(0.01)
+            cancelled_waiter = asyncio.create_task(limiter.acquire())
+            waiter = asyncio.create_task(limiter.acquire())
+            await asyncio.sleep(0)
+
+            cancelled_waiter.cancel()
+            done, _ = await asyncio.wait([waiter], timeout=1)
+
+        assert done == {waiter}
+
 
 class TestWindowedBurstRateLimiter:
     @pytest.fixture
@@ -338,6 +351,31 @@ class TestWindowedBurstRateLimiter:
         assert len(rl.queue) == 0
         for i, future in enumerate(old_queue):
             assert future.done(), f"future {i} was incomplete!"
+
+    @pytest.mark.asyncio
+    async def test_cancelled_waiter_does_not_block_later_waiters(self):
+        with rate_limits.WindowedBurstRateLimiter(__name__, 0.01, 1) as limiter:
+            await limiter.acquire()
+            cancelled_waiter = asyncio.create_task(limiter.acquire())
+            waiter = asyncio.create_task(limiter.acquire())
+            await asyncio.sleep(0)
+
+            cancelled_waiter.cancel()
+            done, _ = await asyncio.wait([waiter], timeout=1)
+
+        assert done == {waiter}
+
+    @pytest.mark.asyncio
+    async def test_throttle_does_not_spend_remaining_on_cancelled_waiter(self):
+        cancelled_waiter = asyncio.get_running_loop().create_future()
+        cancelled_waiter.cancel()
+
+        with rate_limits.WindowedBurstRateLimiter(__name__, 0.01, 1) as limiter:
+            limiter.queue = [cancelled_waiter]
+
+            await limiter.throttle()
+
+        assert limiter.remaining == 1
 
     @pytest.mark.asyncio
     async def test_throttle_when_limited_sleeps_then_bursts_repeatedly(self):

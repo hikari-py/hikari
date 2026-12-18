@@ -170,6 +170,44 @@ class TestRESTBucket:
         super_acquire.assert_awaited_once_with()
         global_ratelimit.acquire.assert_awaited_once_with()
 
+    @pytest.mark.asyncio
+    async def test_acquire_proceeds_once_a_full_bucket_is_released(self, compiled_route):
+        bucket = buckets.RESTBucket(buckets.UNKNOWN_HASH, compiled_route, mock.Mock(), float("inf"))
+        await bucket.acquire()
+        waiter = asyncio.create_task(bucket.acquire())
+        await asyncio.sleep(0)
+
+        bucket.release()
+        done, _ = await asyncio.wait([waiter], timeout=1)
+
+        assert done == {waiter}
+
+    @pytest.mark.asyncio
+    async def test_acquire_keeps_waiting_when_released_slot_is_taken_first(self, compiled_route):
+        bucket = buckets.RESTBucket(buckets.UNKNOWN_HASH, compiled_route, mock.Mock(), float("inf"))
+        await bucket.acquire()
+        waiter = asyncio.create_task(bucket.acquire())
+        await asyncio.sleep(0)
+
+        bucket.release()
+        await bucket.acquire()
+        await asyncio.sleep(0)
+
+        assert waiter.done() is False
+
+    @pytest.mark.asyncio
+    async def test_acquire_frees_its_slot_when_cancelled_while_rate_limited(self, compiled_route):
+        bucket = buckets.RESTBucket(buckets.UNKNOWN_HASH, compiled_route, rate_limits.ManualRateLimiter(), float("inf"))
+        bucket.resolve("bucket", remaining=0, limit=1, reset_at=time.time() + 0.01, reset_after=0.01)
+        cancelled_acquire = asyncio.create_task(bucket.acquire())
+        await asyncio.sleep(0)
+
+        cancelled_acquire.cancel()
+        waiter = asyncio.create_task(bucket.acquire())
+        done, _ = await asyncio.wait([waiter], timeout=1)
+
+        assert done == {waiter}
+
     def test_resolve_when_not_unknown(self, compiled_route):
         bucket = buckets.RESTBucket("spaghetti", compiled_route, mock.Mock(), float("inf"))
         bucket._is_unknown = False

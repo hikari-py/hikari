@@ -240,7 +240,8 @@ class ManualRateLimiter(BurstRateLimiter):
 
         while self.queue:
             next_future = self.queue.pop(0)
-            next_future.set_result(None)
+            if not next_future.done():
+                next_future.set_result(None)
         self.throttle_task = None
 
     def get_time_until_reset(self, now: float) -> float:
@@ -425,8 +426,12 @@ class WindowedBurstRateLimiter(BurstRateLimiter):
                 await asyncio.sleep(sleep_for)
 
             while self.remaining > 0 and self.queue:
+                future = self.queue.pop(0)
+                if future.done():
+                    continue
+
                 self.remaining -= 1
-                self.queue.pop(0).set_result(None)
+                future.set_result(None)
 
         self.throttle_task = None
 
