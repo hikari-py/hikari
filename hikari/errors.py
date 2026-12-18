@@ -49,7 +49,6 @@ __all__: typing.Sequence[str] = (
     "VoiceError",
 )
 
-import copy
 import http
 import typing
 
@@ -70,15 +69,9 @@ _ErrorT = typing.TypeVar("_ErrorT", bound=BaseException)
 
 
 def _copy_error(error: _ErrorT) -> _ErrorT:
+    # The default copy calls cls(*args), which fails for errors with keyword-only arguments.
     copied = type(error).__new__(type(error), *error.args)
     copied.__dict__.update(error.__dict__)
-    return copied
-
-
-def _deepcopy_error(error: _ErrorT, memo: dict[int, typing.Any]) -> _ErrorT:
-    copied = type(error).__new__(type(error), *copy.deepcopy(error.args, memo))
-    memo[id(error)] = copied
-    copied.__dict__.update(copy.deepcopy(error.__dict__, memo))
     return copied
 
 
@@ -93,8 +86,8 @@ class HikariError(RuntimeError):
 
     __match_args__: typing.ClassVar[tuple[str, ...]] = ()
 
+    # Copied by the REST client before re-raising.
     __copy__ = _copy_error
-    __deepcopy__ = _deepcopy_error
 
 
 class HikariWarning(RuntimeWarning):
@@ -107,9 +100,6 @@ class HikariWarning(RuntimeWarning):
     """
 
     __match_args__: typing.ClassVar[tuple[str, ...]] = ()
-
-    __copy__ = _copy_error
-    __deepcopy__ = _deepcopy_error
 
 
 class HikariInterrupt(KeyboardInterrupt):
