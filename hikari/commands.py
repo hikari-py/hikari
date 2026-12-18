@@ -37,20 +37,21 @@ __all__: typing.Sequence[str] = (
 
 import typing
 
-import attrs
+import msgspec
 
+from hikari import applications
+from hikari import channels
+from hikari import locales
 from hikari import permissions
 from hikari import snowflakes
 from hikari import traits
 from hikari import undefined
-from hikari.internal import attrs_extensions
 from hikari.internal import enums
+from hikari.internal import structs
+from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    from hikari import applications
-    from hikari import channels
     from hikari import guilds
-    from hikari import locales
 
 
 class CommandType(int, enums.Enum):
@@ -110,32 +111,46 @@ class OptionType(int, enums.Enum):
     """Denotes a command option where the value will be an attachment."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class CommandChoice:
+class CommandChoice(structs.Model, kw_only=True):
     """Represents the choices set for an application command's argument."""
 
-    name: str = attrs.field(repr=True)
+    __repr_fields__ = ("name", "value")
+
+    name: str
     """The choice's name (inclusively between 1-100 characters)."""
 
-    name_localizations: typing.Mapping[locales.Locale | str, str] = attrs.field(
-        eq=False, factory=dict, hash=False, repr=False
-    )
+    name_localizations: typing.Mapping[locales.Locale, str] = msgspec.field(default={})
     """A mapping of name localizations for this command choice."""
 
-    value: str | int | float = attrs.field(repr=True)
+    value: str | int | float
     """Value of the choice (up to 100 characters if a string)."""
 
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.name == other.name and self.value == other.value
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class CommandOption:
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.name, self.value))
+
+
+class CommandOption(structs.Model, kw_only=True):
     """Represents an application command's argument."""
 
-    type: OptionType | int = attrs.field(repr=True)
+    __repr_fields__ = ("type", "name")
+
+    type: OptionType
     """The type of command option this is."""
 
-    name: str = attrs.field(repr=True)
+    name: str
     r"""The command option's name.
 
     !!! note
@@ -143,17 +158,17 @@ class CommandOption:
         lowercase.
     """
 
-    description: str = attrs.field(repr=False)
+    description: str
     """The command option's description.
 
     !!! note
         This will be inclusively between 1-100 characters in length.
     """
 
-    is_required: bool = attrs.field(default=False, repr=False)
+    is_required: bool = msgspec.field(default=False, name="required")
     """Whether this command option is required."""
 
-    choices: typing.Sequence[CommandChoice] | None = attrs.field(default=None, repr=False)
+    choices: typing.Sequence[CommandChoice] | None = None
     """A sequence of up to (and including) 25 choices for this command.
 
     This will be [`None`][] if the input values for this option aren't
@@ -161,75 +176,104 @@ class CommandOption:
     option.
     """
 
-    options: typing.Sequence[CommandOption] | None = attrs.field(default=None, repr=False)
+    options: typing.Sequence[CommandOption] | None = None
     """Sequence of up to (and including) 25 of the options for this command option."""
 
-    channel_types: typing.Sequence[channels.ChannelType | int] | None = attrs.field(default=None, repr=False)
+    channel_types: typing.Sequence[channels.ChannelType] | None = None
     """The channel types that this option will accept.
 
     If [`None`][], then all channel types will be accepted.
     """
 
-    autocomplete: bool = attrs.field(default=False, repr=False)
+    autocomplete: bool = False
     """Whether this option has autocomplete."""
 
-    min_value: int | float | None = attrs.field(default=None, repr=False)
+    min_value: int | float | None = None
     """The minimum value permitted (inclusive).
 
     This will be [`int`][] if the type of the option is [`hikari.commands.OptionType.INTEGER`][]
     and [`float`][] if the type is [`hikari.commands.OptionType.FLOAT`][].
     """
 
-    max_value: int | float | None = attrs.field(default=None, repr=False)
+    max_value: int | float | None = None
     """The maximum value permitted (inclusive).
 
     This will be [`int`][] if the type of the option is [`hikari.commands.OptionType.INTEGER`][]
     and [`float`][] if the type is [`hikari.commands.OptionType.FLOAT`][].
     """
 
-    name_localizations: typing.Mapping[locales.Locale | str, str] = attrs.field(
-        eq=False, factory=dict, hash=False, repr=False
-    )
+    name_localizations: typing.Mapping[locales.Locale, str] = msgspec.field(default={})
     """A mapping of name localizations for this option."""
 
-    description_localizations: typing.Mapping[locales.Locale | str, str] = attrs.field(
-        eq=False, factory=dict, hash=False, repr=False
-    )
+    description_localizations: typing.Mapping[locales.Locale, str] = msgspec.field(default={})
     """A mapping of description localizations for this option."""
 
-    min_length: int | None = attrs.field(default=None, repr=False)
+    min_length: int | None = None
     """The minimum length permitted (inclusive).
 
     This is only valid for [`hikari.commands.OptionType.STRING`][],
     otherwise it will be [`None`][].
     """
 
-    max_length: int | None = attrs.field(default=None, repr=False)
+    max_length: int | None = None
     """The maximum length permitted (inclusive).
 
     This is only valid for [`hikari.commands.OptionType.STRING`][],
     otherwise it will be [`None`][].
     """
 
+    def _eq_key(self) -> tuple[object, ...]:
+        # Localizations aren't compared.
+        return (
+            self.type,
+            self.name,
+            self.description,
+            self.is_required,
+            self.choices,
+            self.options,
+            self.channel_types,
+            self.autocomplete,
+            self.min_value,
+            self.max_value,
+            self.min_length,
+            self.max_length,
+        )
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PartialCommand(snowflakes.Unique):
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self._eq_key() == other._eq_key()
+
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.type, self.name))
+
+
+class PartialCommand(snowflakes.Unique, structs.AppAware, kw_only=True):
     """Represents any application command on Discord."""
 
-    app: traits.RESTAware = attrs.field(eq=False, hash=False, repr=False)
+    __repr_fields__ = ("id", "type", "application_id", "name", "default_member_permissions", "is_nsfw", "version")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     # <<inherited docstring from Unique>>.
 
-    type: CommandType = attrs.field(hash=True, repr=True)
+    type: CommandType
     """The type of a command."""
 
-    application_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    application_id: snowflakes.Snowflake
     """ID of the application this command belongs to."""
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
+    name: str
     r"""The command's name.
 
     !!! note
@@ -237,34 +281,42 @@ class PartialCommand(snowflakes.Unique):
         lowercase.
     """
 
-    default_member_permissions: permissions.Permissions = attrs.field(eq=False, hash=False, repr=True)
+    default_member_permissions: permissions.Permissions
     """Member permissions necessary to utilize this command by default.
 
     This excludes administrators of the guild and overwrites.
     """
 
-    is_nsfw: bool = attrs.field(eq=False, hash=False, repr=True)
+    is_nsfw: bool = msgspec.field(default=False, name="nsfw")
     """Whether this command is age-restricted."""
 
-    guild_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    guild_id: snowflakes.Snowflake | None
     """ID of the guild this command is in.
 
     This will be [`None`][] if this is a global command.
     """
 
-    version: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    version: snowflakes.Snowflake
     """Auto-incrementing version identifier updated during substantial record changes."""
 
-    name_localizations: typing.Mapping[locales.Locale | str, str] = attrs.field(eq=False, hash=False, repr=False)
+    name_localizations: typing.Mapping[locales.Locale, str] = msgspec.field(default={})
     """A mapping of name localizations for this command."""
 
-    integration_types: typing.Sequence[applications.ApplicationIntegrationType] = attrs.field(
-        eq=False, hash=False, repr=False
-    )
+    integration_types: typing.Sequence[applications.ApplicationIntegrationType] = msgspec.field(default=[])
     """The integration types allowed for this command."""
 
-    context_types: typing.Sequence[applications.ApplicationContextType] = attrs.field(eq=False, hash=False, repr=False)
+    context_types: typing.Sequence[applications.ApplicationContextType] = msgspec.field(default=[], name="contexts")
     """The context types allowed for this command."""
+
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.id == other.id and self.type == other.type
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.id, self.type))
 
     async def fetch_self(self) -> PartialCommand:
         """Fetch an up-to-date version of this command object.
@@ -436,12 +488,10 @@ class PartialCommand(snowflakes.Unique):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class SlashCommand(PartialCommand):
+class SlashCommand(PartialCommand, kw_only=True):
     """Represents a slash command on Discord."""
 
-    description: str = attrs.field(eq=False, hash=False, repr=False)
+    description: str
     """The command's description.
 
     None if this command is not a slash command.
@@ -450,16 +500,14 @@ class SlashCommand(PartialCommand):
         This will be inclusively between 1-100 characters in length.
     """
 
-    description_localizations: typing.Mapping[locales.Locale | str, str] = attrs.field(eq=False, hash=False, repr=False)
+    description_localizations: typing.Mapping[locales.Locale, str] = msgspec.field(default={})
     """A set of description localizations for this command."""
 
-    options: typing.Sequence[CommandOption] | None = attrs.field(eq=False, hash=False, repr=False)
+    options: typing.Sequence[CommandOption] | None = None
     """Sequence of up to (and including) 25 of the options for this command."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ContextMenuCommand(PartialCommand):
+class ContextMenuCommand(PartialCommand, kw_only=True):
     """Represents a context menu command on Discord."""
 
 
@@ -476,12 +524,10 @@ class CommandPermissionType(int, enums.Enum):
     """A command permission which toggles access in a specific channel."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class CommandPermission:
+class CommandPermission(structs.Model, kw_only=True):
     """Representation of a permission which enables or disables a command for a user or role."""
 
-    id: snowflakes.Snowflake = attrs.field(converter=snowflakes.Snowflake)
+    id: snowflakes.Snowflake
     """ID of the role or user this permission changes the permission's state for.
 
     There are some special constants for this field:
@@ -490,19 +536,23 @@ class CommandPermission:
     * If equals to (`guild_id` - 1), then it applies to all channels in a guild.
     """
 
-    type: CommandPermissionType | int = attrs.field(converter=CommandPermissionType)
+    type: CommandPermissionType
     """The entity this permission overrides the command's state for."""
 
-    has_access: bool = attrs.field()
+    has_access: bool = msgspec.field(name="permission")
     """Whether this permission marks the target entity as having access to the command."""
 
+    def __post_init__(self) -> None:
+        # Coerce the raw values allowed when constructing this by hand.
+        if structs.current_context() is None:
+            msgspec.structs.force_setattr(self, "id", snowflakes.Snowflake(self.id))
+            msgspec.structs.force_setattr(self, "type", CommandPermissionType(self.type))
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class GuildCommandPermissions:
+
+class GuildCommandPermissions(structs.Model, kw_only=True):
     """Representation of the permissions set for a command within a guild."""
 
-    id: snowflakes.Snowflake = attrs.field()
+    id: snowflakes.Snowflake
     """ID of the entity these permissions apply to.
 
     This may be the ID of a specific command or the application ID. When this is equal
@@ -510,14 +560,14 @@ class GuildCommandPermissions:
     explicit overwrites.
     """
 
-    application_id: snowflakes.Snowflake = attrs.field()
+    application_id: snowflakes.Snowflake
     """ID of the application the relevant command belongs to."""
 
-    command_id: snowflakes.Snowflake = attrs.field()
+    command_id: snowflakes.Snowflake
     """ID of the command these permissions are for."""
 
-    guild_id: snowflakes.Snowflake = attrs.field()
+    guild_id: snowflakes.Snowflake
     """ID of the guild these permissions are in."""
 
-    permissions: typing.Sequence[CommandPermission] = attrs.field()
+    permissions: typing.Sequence[CommandPermission]
     """Sequence of up to (and including) 100 of the command permissions set in this guild."""

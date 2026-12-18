@@ -1651,56 +1651,43 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     # INTERACTION MODELS #
     ######################
 
-    def _deserialize_command_option(self, payload: data_binding.JSONObject) -> commands.CommandOption:
-        choices: list[commands.CommandChoice] | None = None
-        if raw_choices := payload.get("choices"):
-            choices = [
-                commands.CommandChoice(
-                    name=choice["name"],
-                    name_localizations=choice.get("name_localizations") or {},
-                    value=choice["value"],
-                )
-                for choice in raw_choices
+    def _reshape_command_option(self, payload: data_binding.JSONObject) -> data_binding.JSONObject:
+        # Discord sends null for unset localizations, and empty choices/options/channel types mean unset.
+        return {
+            **payload,
+            "name_localizations": payload.get("name_localizations") or {},
+            "description_localizations": payload.get("description_localizations") or {},
+            "choices": [
+                {**choice, "name_localizations": choice.get("name_localizations") or {}}
+                for choice in payload.get("choices") or ()
             ]
+            or None,
+            "options": [self._reshape_command_option(option) for option in payload.get("options") or ()] or None,
+            "channel_types": payload.get("channel_types") or None,
+        }
 
-        suboptions: list[commands.CommandOption] | None = None
-        if raw_options := payload.get("options"):
-            suboptions = [self._deserialize_command_option(option) for option in raw_options]
+    def _reshape_command(
+        self, payload: data_binding.JSONObject, guild_id: undefined.UndefinedNoneOr[snowflakes.Snowflake]
+    ) -> data_binding.JSONObject:
+        # Discord considers 0 the same thing as ADMINISTRATORS, but we make it nicer to work with
+        # by setting it correctly.
+        default_member_permissions = payload["default_member_permissions"]
+        if default_member_permissions == 0:
+            default_member_permissions = permission_models.Permissions.ADMINISTRATOR
 
-        channel_types: typing.Sequence[channel_models.ChannelType | int] | None = None
-        if raw_channel_types := payload.get("channel_types"):
-            channel_types = [channel_models.ChannelType(channel_type) for channel_type in raw_channel_types]
+        payload = {
+            **payload,
+            "default_member_permissions": default_member_permissions or 0,
+            "name_localizations": payload.get("name_localizations") or {},
+            "description_localizations": payload.get("description_localizations") or {},
+            "integration_types": [int(integration_type) for integration_type in payload.get("integration_types", ())],
+            "contexts": [int(context) for context in payload.get("contexts") or ()],
+            "options": [self._reshape_command_option(option) for option in payload.get("options") or ()] or None,
+        }
+        if guild_id is not undefined.UNDEFINED:
+            payload["guild_id"] = guild_id
 
-        name_localizations: typing.Mapping[str, str]
-        if raw_name_localizations := payload.get("name_localizations"):
-            name_localizations = {locales.Locale(k): raw_name_localizations[k] for k in raw_name_localizations}
-        else:
-            name_localizations = {}
-
-        description_localizations: typing.Mapping[str, str]
-        if raw_description_localizations := payload.get("description_localizations"):
-            description_localizations = {
-                locales.Locale(k): raw_description_localizations[k] for k in raw_description_localizations
-            }
-        else:
-            description_localizations = {}
-
-        return commands.CommandOption(
-            type=commands.OptionType(payload["type"]),
-            name=payload["name"],
-            description=payload["description"],
-            is_required=payload.get("required", False),
-            choices=choices,
-            options=suboptions,
-            channel_types=channel_types,
-            autocomplete=payload.get("autocomplete", False),
-            min_value=payload.get("min_value"),
-            max_value=payload.get("max_value"),
-            name_localizations=name_localizations,
-            description_localizations=description_localizations,
-            min_length=payload.get("min_length"),
-            max_length=payload.get("max_length"),
-        )
+        return payload
 
     @typing_extensions.override
     def deserialize_slash_command(
@@ -1709,62 +1696,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedNoneOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> commands.SlashCommand:
-        if guild_id is undefined.UNDEFINED:
-            raw_guild_id = payload["guild_id"]
-            guild_id = snowflakes.Snowflake(raw_guild_id) if raw_guild_id is not None else None
-
-        options: list[commands.CommandOption] | None = None
-        if raw_options := payload.get("options"):
-            options = [self._deserialize_command_option(option) for option in raw_options]
-
-        name_localizations: typing.Mapping[locales.Locale | str, str]
-        if raw_name_localizations := payload.get("name_localizations"):
-            name_localizations = {locales.Locale(k): raw_name_localizations[k] for k in raw_name_localizations}
-        else:
-            name_localizations = {}
-
-        description_localizations: typing.Mapping[locales.Locale | str, str]
-        if raw_description_localizations := payload.get("description_localizations"):
-            description_localizations = {
-                locales.Locale(k): raw_description_localizations[k] for k in raw_description_localizations
-            }
-        else:
-            description_localizations = {}
-
-        # Discord considers 0 the same thing as ADMINISTRATORS, but we make it nicer to work with
-        # by setting it correctly.
-        default_member_permissions = payload["default_member_permissions"]
-        if default_member_permissions == 0:
-            default_member_permissions = permission_models.Permissions.ADMINISTRATOR
-        else:
-            default_member_permissions = permission_models.Permissions(default_member_permissions or 0)
-
-        integration_types = [
-            application_models.ApplicationIntegrationType(int(integration_type))
-            for integration_type in payload.get("integration_types", ())
-        ]
-
-        context_types = [
-            application_models.ApplicationContextType(int(context)) for context in payload.get("contexts") or ()
-        ]
-
-        return commands.SlashCommand(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            type=commands.CommandType(payload["type"]),
-            application_id=snowflakes.Snowflake(payload["application_id"]),
-            name=payload["name"],
-            description=payload["description"],
-            options=options,
-            default_member_permissions=default_member_permissions,
-            is_nsfw=payload.get("nsfw", False),
-            guild_id=guild_id,
-            version=snowflakes.Snowflake(payload["version"]),
-            name_localizations=name_localizations,
-            description_localizations=description_localizations,
-            integration_types=integration_types,
-            context_types=context_types,
-        )
+        return structs.convert(self._reshape_command(payload, guild_id), commands.SlashCommand, self._app)
 
     @typing_extensions.override
     def deserialize_context_menu_command(
@@ -1773,47 +1705,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedNoneOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> commands.ContextMenuCommand:
-        if guild_id is undefined.UNDEFINED:
-            raw_guild_id = payload["guild_id"]
-            guild_id = snowflakes.Snowflake(raw_guild_id) if raw_guild_id is not None else None
-
-        name_localizations: typing.Mapping[locales.Locale | str, str]
-        if raw_name_localizations := payload.get("name_localizations"):
-            name_localizations = {locales.Locale(k): raw_name_localizations[k] for k in raw_name_localizations}
-        else:
-            name_localizations = {}
-
-        # Discord considers 0 the same thing as ADMINISTRATORS, but we make it nicer to work with
-        # by setting it correctly.
-        default_member_permissions = payload["default_member_permissions"]
-        if default_member_permissions == 0:
-            default_member_permissions = permission_models.Permissions.ADMINISTRATOR
-        else:
-            default_member_permissions = permission_models.Permissions(default_member_permissions or 0)
-
-        integration_types = [
-            application_models.ApplicationIntegrationType(int(integration_type))
-            for integration_type in payload.get("integration_types", ())
-        ]
-
-        context_types = [
-            application_models.ApplicationContextType(int(context)) for context in payload.get("contexts") or ()
-        ]
-
-        return commands.ContextMenuCommand(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            type=commands.CommandType(payload["type"]),
-            application_id=snowflakes.Snowflake(payload["application_id"]),
-            name=payload["name"],
-            default_member_permissions=default_member_permissions,
-            is_nsfw=payload.get("nsfw", False),
-            guild_id=guild_id,
-            version=snowflakes.Snowflake(payload["version"]),
-            name_localizations=name_localizations,
-            integration_types=integration_types,
-            context_types=context_types,
-        )
+        return structs.convert(self._reshape_command(payload, guild_id), commands.ContextMenuCommand, self._app)
 
     @typing_extensions.override
     def deserialize_command(
@@ -1835,21 +1727,8 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def deserialize_guild_command_permissions(
         self, payload: data_binding.JSONObject
     ) -> commands.GuildCommandPermissions:
-        permissions = [
-            commands.CommandPermission(
-                id=snowflakes.Snowflake(perm["id"]),
-                type=commands.CommandPermissionType(perm["type"]),
-                has_access=perm["permission"],
-            )
-            for perm in payload["permissions"]
-        ]
-        return commands.GuildCommandPermissions(
-            id=snowflakes.Snowflake(payload["id"]),
-            application_id=snowflakes.Snowflake(payload["application_id"]),
-            command_id=snowflakes.Snowflake(payload["id"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            permissions=permissions,
-        )
+        payload = {**payload, "command_id": payload["id"]}
+        return structs.convert(payload, commands.GuildCommandPermissions, self._app)
 
     @typing_extensions.override
     def serialize_command_permission(self, permission: commands.CommandPermission) -> data_binding.JSONObject:

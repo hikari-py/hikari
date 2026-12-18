@@ -25,10 +25,10 @@ import pytest
 
 from hikari import applications
 from hikari import commands
+from hikari import permissions
 from hikari import snowflakes
 from hikari import traits
 from hikari import undefined
-from tests.hikari import hikari_test_helpers
 
 
 @pytest.fixture
@@ -39,13 +39,13 @@ def mock_app():
 class TestPartialCommand:
     @pytest.fixture
     def mock_command(self, mock_app):
-        return hikari_test_helpers.mock_class_namespace(commands.PartialCommand)(
+        return commands.PartialCommand(
             app=mock_app,
             id=snowflakes.Snowflake(34123123),
             type=commands.CommandType.SLASH,
             application_id=snowflakes.Snowflake(65234123),
             name="Name",
-            default_member_permissions=None,
+            default_member_permissions=permissions.Permissions.NONE,
             is_nsfw=True,
             guild_id=snowflakes.Snowflake(31231235),
             version=snowflakes.Snowflake(43123123),
@@ -63,7 +63,7 @@ class TestPartialCommand:
 
     @pytest.mark.asyncio
     async def test_fetch_self_when_guild_id_is_none(self, mock_command, mock_app):
-        mock_command.guild_id = None
+        mock_command = mock_command.replace(guild_id=None)
 
         result = await mock_command.fetch_self()
 
@@ -96,7 +96,7 @@ class TestPartialCommand:
 
     @pytest.mark.asyncio
     async def test_edit_when_guild_id_is_none(self, mock_command, mock_app):
-        mock_command.guild_id = None
+        mock_command = mock_command.replace(guild_id=None)
 
         result = await mock_command.edit()
 
@@ -118,7 +118,7 @@ class TestPartialCommand:
 
     @pytest.mark.asyncio
     async def test_delete_when_guild_id_is_none(self, mock_command, mock_app):
-        mock_command.guild_id = None
+        mock_command = mock_command.replace(guild_id=None)
 
         await mock_command.delete()
 
