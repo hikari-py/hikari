@@ -51,7 +51,7 @@ async def generate_error_response(response: aiohttp.ClientResponse) -> errors.HT
     except msgspec.DecodeError:
         json_body = None
 
-    # URL resources can be served by any host, so the body may not follow Discord's error format.
+    # This will handle errors not coming from Discord too, so we need to add a case for them
     if isinstance(json_body, dict):
         message = json_body.get("message")
         code = json_body.get("code")
