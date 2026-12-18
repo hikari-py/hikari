@@ -63,7 +63,7 @@ class TestStickerPack:
         )
 
     def test_make_banner_url_when_no_banner_asset(self, model):
-        model.banner_asset_id = None
+        model = model.replace(banner_asset_id=None)
 
         assert model.make_banner_url(file_format="URL", size=512) is None
 
@@ -74,7 +74,7 @@ class TestPartialSticker:
         return stickers.PartialSticker(id=123, name="testing", format_type="some")
 
     def test_make_url_uses_CDN_when_LOTTIE(self, model):
-        model.format_type = stickers.StickerFormatType.LOTTIE
+        model = model.replace(format_type=stickers.StickerFormatType.LOTTIE)
 
         with mock.patch.object(
             routes, "CDN_STICKER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -86,7 +86,7 @@ class TestPartialSticker:
         )
 
     def test_make_url_uses_MEDIA_PROXY_when_not_LOTTIE(self, model):
-        model.format_type = stickers.StickerFormatType.GIF
+        model = model.replace(format_type=stickers.StickerFormatType.GIF)
 
         with mock.patch.object(
             routes, "CDN_STICKER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -98,13 +98,13 @@ class TestPartialSticker:
         )
 
     def test_make_url_raises_TypeError_when_GIF_sticker_requested_as_APNG(self, model):
-        model.format_type = stickers.StickerFormatType.GIF
+        model = model.replace(format_type=stickers.StickerFormatType.GIF)
 
         with pytest.raises(TypeError):
             model.make_url(file_format="APNG")
 
     def test_make_url_raises_TypeError_when_APNG_sticker_requested_as_AWEBP_AAVIF_or_GIF(self, model):
-        model.format_type = stickers.StickerFormatType.APNG
+        model = model.replace(format_type=stickers.StickerFormatType.APNG)
 
         with pytest.raises(TypeError):
             model.make_url(file_format="AWEBP")
@@ -116,7 +116,7 @@ class TestPartialSticker:
             model.make_url(file_format="GIF")
 
     def test_make_url_raises_TypeError_when_PNG_sticker_requested_as_animated_format(self, model):
-        model.format_type = stickers.StickerFormatType.PNG
+        model = model.replace(format_type=stickers.StickerFormatType.PNG)
 
         with pytest.raises(TypeError):
             model.make_url(file_format="APNG")
@@ -131,19 +131,19 @@ class TestPartialSticker:
             model.make_url(file_format="GIF")
 
     def test_make_url_raises_TypeError_when_LOTTIE_sticker_requested_as_non_LOTTIE_format(self, model):
-        model.format_type = stickers.StickerFormatType.LOTTIE
+        model = model.replace(format_type=stickers.StickerFormatType.LOTTIE)
 
         with pytest.raises(TypeError):
             model.make_url(file_format="PNG")
 
     def test_make_url_raises_TypeError_when_non_LOTTIE_sticker_requested_as_LOTTIE(self, model):
-        model.format_type = stickers.StickerFormatType.PNG
+        model = model.replace(format_type=stickers.StickerFormatType.PNG)
 
         with pytest.raises(TypeError):
             model.make_url(file_format="LOTTIE")
 
     def test_make_url_applies_correct_settings_for_APNG(self, model):
-        model.format_type = stickers.StickerFormatType.APNG
+        model = model.replace(format_type=stickers.StickerFormatType.APNG)
 
         with mock.patch.object(
             routes, "CDN_STICKER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -155,7 +155,7 @@ class TestPartialSticker:
         )
 
     def test_make_url_applies_correct_settings_for_AWEBP(self, model):
-        model.format_type = stickers.StickerFormatType.GIF
+        model = model.replace(format_type=stickers.StickerFormatType.GIF)
 
         with mock.patch.object(
             routes, "CDN_STICKER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -167,7 +167,7 @@ class TestPartialSticker:
         )
 
     def test_make_url_applies_correct_settings_for_AAVIF(self, model):
-        model.format_type = stickers.StickerFormatType.GIF
+        model = model.replace(format_type=stickers.StickerFormatType.GIF)
 
         with mock.patch.object(
             routes, "CDN_STICKER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -179,7 +179,7 @@ class TestPartialSticker:
         )
 
     def test_make_url_applies_correct_settings_for_WEBP_lossless(self, model):
-        model.format_type = stickers.StickerFormatType.PNG
+        model = model.replace(format_type=stickers.StickerFormatType.PNG)
 
         with mock.patch.object(
             routes, "CDN_STICKER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -191,7 +191,7 @@ class TestPartialSticker:
         )
 
     def test_make_url_applies_correct_settings_for_WEBP_lossy(self, model):
-        model.format_type = stickers.StickerFormatType.PNG
+        model = model.replace(format_type=stickers.StickerFormatType.PNG)
 
         with mock.patch.object(
             routes, "CDN_STICKER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -203,7 +203,7 @@ class TestPartialSticker:
         )
 
     def test_make_url_applies_no_extra_settings_for_non_special_formats(self, model):
-        model.format_type = stickers.StickerFormatType.PNG
+        model = model.replace(format_type=stickers.StickerFormatType.PNG)
 
         with mock.patch.object(
             routes, "CDN_STICKER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))

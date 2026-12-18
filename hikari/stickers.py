@@ -33,18 +33,18 @@ __all__: typing.Sequence[str] = (
 
 import typing
 
-import attrs
+import msgspec
 
 from hikari import snowflakes
 from hikari import undefined
 from hikari import urls
-from hikari.internal import attrs_extensions
+from hikari import users
 from hikari.internal import enums
 from hikari.internal import routes
+from hikari.internal import structs
 
 if typing.TYPE_CHECKING:
     from hikari import files
-    from hikari import users
 
 
 @typing.final
@@ -78,29 +78,30 @@ class StickerFormatType(int, enums.Enum):
     """A GIF sticker."""
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class StickerPack(snowflakes.Unique):
+class StickerPack(snowflakes.Unique, structs.Model, kw_only=True):
     """Represents a sticker pack on Discord."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    __repr_fields__ = ("id",)
+
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    name: str = attrs.field(eq=False, hash=False, repr=False)
+    name: str
     """The name of the pack."""
 
-    description: str = attrs.field(eq=False, hash=False, repr=False)
+    description: str
     """The description of the pack."""
 
-    cover_sticker_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    cover_sticker_id: snowflakes.Snowflake | None = None
     """The ID of a sticker in the pack which is shown as the pack's icon."""
 
-    stickers: typing.Sequence[StandardSticker] = attrs.field(eq=False, hash=False, repr=False)
+    stickers: typing.Sequence[StandardSticker]
     """The stickers that belong to this pack."""
 
-    sku_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=False)
+    sku_id: snowflakes.Snowflake
     """The ID of the packs SKU."""
 
-    banner_asset_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    banner_asset_id: snowflakes.Snowflake | None = None
     """ID of the sticker pack's banner image, if set."""
 
     def make_banner_url(
@@ -149,18 +150,18 @@ class StickerPack(snowflakes.Unique):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PartialSticker(snowflakes.Unique):
+class PartialSticker(snowflakes.Unique, structs.Model, kw_only=True):
     """Represents the partial stickers found attached to messages on Discord."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("id", "format_type")
+
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    name: str = attrs.field(eq=False, hash=False, repr=False)
+    name: str
     """The name of the sticker."""
 
-    format_type: StickerFormatType | int = attrs.field(eq=False, hash=False, repr=True)
+    format_type: StickerFormatType
     """The format of this sticker's asset."""
 
     def make_url(  # noqa: PLR0912 - Too many branches
@@ -250,48 +251,48 @@ class PartialSticker(snowflakes.Unique):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class StandardSticker(PartialSticker):
+class StandardSticker(PartialSticker, kw_only=True):
     """Represents a standard Discord sticker that belongs to a pack."""
 
-    type: StickerType = attrs.field(eq=False, hash=False, repr=False, init=False, default=StickerType.STANDARD)
+    __repr_fields__ = ("id", "format_type", "pack_id", "tags")
+
+    type: typing.ClassVar[StickerType] = StickerType.STANDARD
     """The sticker type."""
 
-    description: str | None = attrs.field(eq=False, hash=False, repr=False)
+    description: str | None
     """The description of this sticker."""
 
-    pack_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    pack_id: snowflakes.Snowflake
     """ID of the package this sticker belongs to."""
 
-    sort_value: int = attrs.field(eq=False, hash=False, repr=False)
+    sort_value: int
     """The sort value for the sticker in its pack."""
 
-    tags: typing.Sequence[str] = attrs.field(eq=False, hash=False, repr=True)
+    tags: typing.Sequence[str]
     """A sequence of this sticker's tags."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GuildSticker(PartialSticker):
+class GuildSticker(PartialSticker, kw_only=True):
     """Represents a Discord sticker that belongs to a guild."""
 
-    type: StickerType = attrs.field(eq=False, hash=False, repr=False, init=False, default=StickerType.GUILD)
+    __repr_fields__ = ("id", "format_type", "guild_id", "is_available", "tag")
+
+    type: typing.ClassVar[StickerType] = StickerType.GUILD
     """The sticker type."""
 
-    description: str | None = attrs.field(eq=False, hash=False, repr=False)
+    description: str | None
     """The description of this sticker."""
 
-    guild_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False)
+    guild_id: snowflakes.Snowflake
     """The guild this sticker belongs to."""
 
-    is_available: bool = attrs.field(eq=False, hash=False)
+    is_available: bool = msgspec.field(name="available")
     """Whether the sticker can be used."""
 
-    tag: str = attrs.field(eq=False, hash=False)
+    tag: str = msgspec.field(name="tags")
     """This sticker's tag."""
 
-    user: users.User | None = attrs.field(eq=False, hash=False, repr=False)
+    user: users.UserImpl | None = None
     """The user that uploaded this sticker.
 
     This will only be available if you have the [`hikari.permissions.Permissions.MANAGE_GUILD_EXPRESSIONS`][]

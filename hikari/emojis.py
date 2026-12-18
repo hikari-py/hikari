@@ -28,18 +28,16 @@ import abc
 import re
 import typing
 
-import attrs
+import msgspec
 
 from hikari import files
 from hikari import snowflakes
+from hikari import traits
 from hikari import urls
-from hikari.internal import attrs_extensions
+from hikari import users
 from hikari.internal import routes
+from hikari.internal import structs
 from hikari.internal import typing_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import traits
-    from hikari import users
 
 _TWEMOJI_PNG_BASE_URL: typing.Final[str] = "https://raw.githubusercontent.com/discord/twemoji/master/assets/72x72/"
 _CUSTOM_EMOJI_REGEX: typing.Final[typing.Pattern[str]] = re.compile(r"<(?P<flags>[^:]*):(?P<name>[^:]*):(?P<id>\d+)>")
@@ -58,7 +56,7 @@ class Emoji(files.WebResource, abc.ABC):
 
     @property
     @abc.abstractmethod
-    def name(self) -> str:
+    def name(self) -> str | None:
         """Return the generic name/representation for this emoji."""
 
     @property
@@ -227,9 +225,7 @@ class UnicodeEmoji(str, Emoji):
         return cls(string)
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class CustomEmoji(snowflakes.Unique, Emoji):  # noqa: PLW1641 - No __hash__
+class CustomEmoji(snowflakes.Unique, structs.Model, Emoji, kw_only=True):
     """Represents a custom emoji.
 
     This is a custom emoji that is from a guild you might not be part of.
@@ -253,13 +249,18 @@ class CustomEmoji(snowflakes.Unique, Emoji):  # noqa: PLW1641 - No __hash__
         <https://github.com/discord/discord-api-docs/issues/1614#issuecomment-628548913>
     """
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    __repr_fields__ = ("id", "name", "is_animated")
+
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
-    """The name of the emoji."""
+    name: str | None
+    """The name of the emoji.
 
-    is_animated: bool = attrs.field(eq=False, hash=False, repr=True)
+    This is [`None`][] for deleted emojis in reactions.
+    """
+
+    is_animated: bool = msgspec.field(default=False, name="animated")
     """Whether the emoji is animated."""
 
     @typing_extensions.override
@@ -272,6 +273,10 @@ class CustomEmoji(snowflakes.Unique, Emoji):  # noqa: PLW1641 - No __hash__
             return self.id == other.id
 
         return False
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash(self.id)
 
     @property
     @typing_extensions.override
@@ -329,8 +334,7 @@ class CustomEmoji(snowflakes.Unique, Emoji):  # noqa: PLW1641 - No __hash__
         raise ValueError(msg)
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class KnownCustomEmoji(CustomEmoji):
+class KnownCustomEmoji(CustomEmoji, structs.AppAware, kw_only=True):
     """Represents a known emoji.
 
     The Emoji could be either known because the bot is part of the emoji's guild or
@@ -340,24 +344,27 @@ class KnownCustomEmoji(CustomEmoji):
     As a result, it contains a lot more information with it.
     """
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    guild_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    name: str
+    """The name of the emoji."""
+
+    guild_id: snowflakes.Snowflake | None = None
     """The ID of the guild this emoji belongs to, if applicable.
 
     This will be [`None`][] if the emoji is an application emoji.
     """
 
-    role_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(eq=False, hash=False, repr=False)
+    role_ids: typing.Sequence[snowflakes.Snowflake] = msgspec.field(
+        default_factory=list[snowflakes.Snowflake], name="roles"
+    )
     """The IDs of the roles that are whitelisted to use this emoji.
 
     If this is empty then any user can use this emoji regardless of their roles.
     """
 
-    user: users.User | None = attrs.field(eq=False, hash=False, repr=False)
+    user: users.UserImpl | None = None
     """The user that created the emoji.
 
     !!! note
@@ -365,14 +372,21 @@ class KnownCustomEmoji(CustomEmoji):
         permission in the server the emoji is from.
     """
 
-    is_colons_required: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_colons_required: bool = msgspec.field(name="require_colons")
     """Whether this emoji must be wrapped in colons."""
 
-    is_managed: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_managed: bool = msgspec.field(name="managed")
     """Whether the emoji is managed by an integration."""
 
-    is_available: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_available: bool = msgspec.field(name="available")
     """Whether this emoji can currently be used.
 
     May be [`False`][] due to a loss of Sever Boosts on the emoji's guild.
     """
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        # Discord leaves the guild ID out of emoji payloads; application emojis have none.
+        if self.guild_id is None and (context := structs.current_context()) is not None:
+            msgspec.structs.force_setattr(self, "guild_id", context.guild_id)

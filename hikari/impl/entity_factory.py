@@ -104,6 +104,10 @@ def _deserialize_seconds_timedelta(seconds: str | int) -> datetime.timedelta:
     return datetime.timedelta(seconds=int(seconds))
 
 
+def _split_sticker_tags(payload: data_binding.JSONObject) -> data_binding.JSONObject:
+    return {**payload, "tags": [tag.strip() for tag in payload["tags"].split(",")]}
+
+
 def _deserialize_color_gradient(payload: data_binding.JSONObject) -> color_models.ColorGradient:
     return color_models.ColorGradient.of(
         payload["primary_color"], payload.get("secondary_color"), payload.get("tertiary_color")
@@ -1598,9 +1602,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_custom_emoji(self, payload: data_binding.JSONObject) -> emoji_models.CustomEmoji:
-        return emoji_models.CustomEmoji(
-            id=snowflakes.Snowflake(payload["id"]), name=payload["name"], is_animated=payload.get("animated", False)
-        )
+        return structs.convert(payload, emoji_models.CustomEmoji, self._app)
 
     @typing_extensions.override
     def deserialize_known_custom_emoji(
@@ -1609,24 +1611,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> emoji_models.KnownCustomEmoji:
-        role_ids = [snowflakes.Snowflake(role_id) for role_id in payload["roles"]] if "roles" in payload else []
-
-        user: user_models.User | None = None
-        if (raw_user := payload.get("user")) is not None:
-            user = self.deserialize_user(raw_user)
-
-        return emoji_models.KnownCustomEmoji(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload["name"],
-            is_animated=payload.get("animated", False),
-            guild_id=guild_id or None,
-            role_ids=role_ids,
-            user=user,
-            is_colons_required=payload["require_colons"],
-            is_managed=payload["managed"],
-            is_available=payload["available"],
-        )
+        return structs.convert(payload, emoji_models.KnownCustomEmoji, self._app, guild_id=guild_id or None)
 
     @typing_extensions.override
     def deserialize_emoji(
@@ -2863,60 +2848,20 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_sticker_pack(self, payload: data_binding.JSONObject) -> sticker_models.StickerPack:
-        pack_stickers: list[sticker_models.StandardSticker] = [
-            self.deserialize_standard_sticker(p) for p in payload["stickers"]
-        ]
-
-        cover_sticker_id: snowflakes.Snowflake | None = None
-        if raw_cover_sticker_id := payload.get("cover_sticker_id"):
-            cover_sticker_id = snowflakes.Snowflake(raw_cover_sticker_id)
-
-        banner_asset_id: snowflakes.Snowflake | None = None
-        if raw_banner_asset_id := payload.get("banner_asset_id"):
-            banner_asset_id = snowflakes.Snowflake(raw_banner_asset_id)
-
-        return sticker_models.StickerPack(
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload["name"],
-            description=payload["description"],
-            cover_sticker_id=cover_sticker_id,
-            stickers=pack_stickers,
-            sku_id=snowflakes.Snowflake(payload["sku_id"]),
-            banner_asset_id=banner_asset_id,
-        )
+        payload = {**payload, "stickers": [_split_sticker_tags(sticker) for sticker in payload["stickers"]]}
+        return structs.convert(payload, sticker_models.StickerPack, self._app)
 
     @typing_extensions.override
     def deserialize_partial_sticker(self, payload: data_binding.JSONObject) -> sticker_models.PartialSticker:
-        return sticker_models.PartialSticker(
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload["name"],
-            format_type=sticker_models.StickerFormatType(payload["format_type"]),
-        )
+        return structs.convert(payload, sticker_models.PartialSticker, self._app)
 
     @typing_extensions.override
     def deserialize_standard_sticker(self, payload: data_binding.JSONObject) -> sticker_models.StandardSticker:
-        return sticker_models.StandardSticker(
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload["name"],
-            description=payload["description"],
-            format_type=sticker_models.StickerFormatType(payload["format_type"]),
-            pack_id=snowflakes.Snowflake(payload["pack_id"]),
-            sort_value=payload["sort_value"],
-            tags=[tag.strip() for tag in payload["tags"].split(",")],
-        )
+        return structs.convert(_split_sticker_tags(payload), sticker_models.StandardSticker, self._app)
 
     @typing_extensions.override
     def deserialize_guild_sticker(self, payload: data_binding.JSONObject) -> sticker_models.GuildSticker:
-        return sticker_models.GuildSticker(
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload["name"],
-            description=payload["description"],
-            format_type=sticker_models.StickerFormatType(payload["format_type"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            is_available=payload["available"],
-            tag=payload["tags"],
-            user=self.deserialize_user(payload["user"]) if "user" in payload else None,
-        )
+        return structs.convert(payload, sticker_models.GuildSticker, self._app)
 
     ####################
     # COMPONENT MODELS #

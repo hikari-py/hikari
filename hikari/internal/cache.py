@@ -540,7 +540,8 @@ class KnownCustomEmojiData(BaseData[emojis.KnownCustomEmoji]):
             is_managed=self.is_managed,
             is_available=self.is_available,
             app=app,
-            user=self.user.copy() if self.user else None,
+            # The user cache shares this cell, and only ever holds full users for emojis.
+            user=typing.cast("users_.UserImpl", self.user.copy()) if self.user else None,
         )
 
 
@@ -553,7 +554,7 @@ class GuildStickerData(BaseData[stickers_.GuildSticker]):
     name: str = attrs.field()
     description: str | None = attrs.field()
     tag: str = attrs.field()
-    format_type: stickers_.StickerFormatType | int = attrs.field()
+    format_type: stickers_.StickerFormatType = attrs.field()
     is_available: bool = attrs.field()
     guild_id: snowflakes.Snowflake = attrs.field()
     user: RefCell[users_.User] | None = attrs.field()
@@ -587,7 +588,8 @@ class GuildStickerData(BaseData[stickers_.GuildSticker]):
             tag=self.tag,
             is_available=self.is_available,
             format_type=self.format_type,
-            user=self.user.copy() if self.user else None,
+            # The user cache shares this cell, and only ever holds full users for stickers.
+            user=typing.cast("users_.UserImpl", self.user.copy()) if self.user else None,
         )
 
 

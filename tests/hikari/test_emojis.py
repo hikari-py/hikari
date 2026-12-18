@@ -120,7 +120,7 @@ class TestCustomEmoji:
         assert emoji.filename == "3213452.png"
 
     def test_filename_property_when_animated(self, emoji):
-        emoji.is_animated = True
+        emoji = emoji.replace(is_animated=True)
         assert emoji.filename == "3213452.gif"
 
     def test_url_name_property(self, emoji):
@@ -130,7 +130,7 @@ class TestCustomEmoji:
         assert emoji.mention == "<:ok:3213452>"
 
     def test_mention_property_when_animated(self, emoji):
-        emoji.is_animated = True
+        emoji = emoji.replace(is_animated=True)
 
         assert emoji.mention == "<a:ok:3213452>"
 
