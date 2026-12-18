@@ -5,5 +5,15 @@
     "lockFileMaintenance": {
         "enabled": true
     },
-    "prHourlyLimit": 5
+    "prHourlyLimit": 5,
+    "customManagers": [
+        {
+            "customType": "regex",
+            "managerFilePatterns": ["/^pyproject\\.toml$/"],
+            "matchStrings": ["required-version = \"(?<currentValue>[^\"]+)\""],
+            "depNameTemplate": "uv",
+            "datasourceTemplate": "pypi",
+            "versioningTemplate": "pep440"
+        }
+    ]
 }
