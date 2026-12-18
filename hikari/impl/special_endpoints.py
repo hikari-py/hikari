@@ -69,9 +69,9 @@ __all__: typing.Sequence[str] = (
 
 import abc
 import asyncio
+import copy
+import dataclasses
 import typing
-
-import attrs
 
 from hikari import auto_mod
 from hikari import channels
@@ -88,7 +88,6 @@ from hikari import snowflakes
 from hikari import undefined
 from hikari.api import special_endpoints
 from hikari.interactions import base_interactions
-from hikari.internal import attrs_extensions
 from hikari.internal import data_binding
 from hikari.internal import mentions
 from hikari.internal import routes
@@ -228,17 +227,34 @@ class TypingIndicator(special_endpoints.TypingIndicator):
             pass
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class ChannelRepositioner(special_endpoints.ChannelRepositioner):
     """Standard implementation of [`hikari.api.special_endpoints.ChannelRepositioner`][]."""
 
-    _guild: snowflakes.SnowflakeishOr[guilds.PartialGuild] = attrs.field(repr=True, alias="guild")
-    _request_call: _RequestCallSig = attrs.field(alias="request_call", metadata={attrs_extensions.SKIP_DEEP_COPY: True})
-    _positions: list[special_endpoints.RepositionedChannel] = attrs.field(
-        repr=True, alias="positions", factory=list, init=False
-    )
-    _reason: undefined.UndefinedOr[str] = attrs.field(alias="reason", repr=True, default=undefined.UNDEFINED)
+    _guild: snowflakes.SnowflakeishOr[guilds.PartialGuild]
+    _request_call: _RequestCallSig
+    _positions: list[special_endpoints.RepositionedChannel] = dataclasses.field(init=False)
+    _reason: undefined.UndefinedOr[str]
+
+    def __init__(
+        self,
+        guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
+        request_call: _RequestCallSig,
+        reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+    ) -> None:
+        self._guild = guild
+        self._request_call = request_call
+        self._positions = []
+        self._reason = reason
+
+    def __deepcopy__(self, memo: dict[int, typing.Any]) -> Self:
+        # The request callback is bound to the REST client, which must not be copied.
+        new = copy.copy(self)
+        memo[id(self)] = new
+        for field in dataclasses.fields(self):
+            if field.name != "_request_call":
+                setattr(new, field.name, copy.deepcopy(getattr(self, field.name), memo))
+        return new
 
     @property
     @typing_extensions.override
@@ -300,19 +316,26 @@ class ChannelRepositioner(special_endpoints.ChannelRepositioner):
         return self._request_call(route, json=body, reason=self._reason).__await__()
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class RepositionedChannel(special_endpoints.RepositionedChannel):
     """Standard implementation of [`hikari.api.special_endpoints.RepositionedChannel`][]."""
 
-    _channel: snowflakes.SnowflakeishOr[channels.GuildChannel] = attrs.field(repr=True, alias="channel")
-    _position: undefined.UndefinedOr[int] = attrs.field(repr=True, alias="position")
-    _lock_permissions: undefined.UndefinedOr[bool] = attrs.field(
-        repr=True, default=undefined.UNDEFINED, alias="lock_permissions"
-    )
-    _parent: undefined.UndefinedNoneOr[snowflakes.SnowflakeishOr[channels.GuildCategory]] = attrs.field(
-        repr=True, default=undefined.UNDEFINED, alias="parent"
-    )
+    _channel: snowflakes.SnowflakeishOr[channels.GuildChannel]
+    _position: undefined.UndefinedOr[int]
+    _lock_permissions: undefined.UndefinedOr[bool]
+    _parent: undefined.UndefinedNoneOr[snowflakes.SnowflakeishOr[channels.GuildCategory]]
+
+    def __init__(
+        self,
+        channel: snowflakes.SnowflakeishOr[channels.GuildChannel],
+        position: undefined.UndefinedOr[int],
+        lock_permissions: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        parent: undefined.UndefinedNoneOr[snowflakes.SnowflakeishOr[channels.GuildCategory]] = undefined.UNDEFINED,
+    ) -> None:
+        self._channel = channel
+        self._position = position
+        self._lock_permissions = lock_permissions
+        self._parent = parent
 
     @property
     @typing_extensions.override
@@ -864,13 +887,16 @@ def _maybe_cast(
     return None
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class AutocompleteChoiceBuilder(special_endpoints.AutocompleteChoiceBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.AutocompleteChoiceBuilder`][]."""
 
-    _name: str = attrs.field(alias="name")
-    _value: int | str | float = attrs.field(alias="value")
+    _name: str
+    _value: int | str | float
+
+    def __init__(self, name: str, value: str | float) -> None:
+        self._name = name
+        self._value = value
 
     @property
     @typing_extensions.override
@@ -897,27 +923,33 @@ class AutocompleteChoiceBuilder(special_endpoints.AutocompleteChoiceBuilder):
         return {"name": self._name, "value": self._value}
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class GuildOnboardingPromptOptionBuilder(special_endpoints.GuildOnboardingPromptOptionBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.GuildOnboardingPromptOptionBuilder`][]."""
 
-    _title: str = attrs.field(alias="title")
-    _role_ids: snowflakes.SnowflakeishSequence[guilds.Role] = attrs.field(alias="role_ids", kw_only=True, factory=tuple)
-    _channel_ids: snowflakes.SnowflakeishSequence[channels.GuildChannel] = attrs.field(
-        alias="channel_ids", kw_only=True, factory=tuple
-    )
-    _description: undefined.UndefinedOr[str] = attrs.field(
-        alias="description", kw_only=True, default=undefined.UNDEFINED
-    )
-    _emoji: undefined.UndefinedOr[snowflakes.Snowflakeish | emojis.Emoji | str] = attrs.field(
-        alias="emoji", default=undefined.UNDEFINED, kw_only=True
-    )
-    _emoji_id: undefined.UndefinedOr[str] = attrs.field(init=False, default=undefined.UNDEFINED)
-    _emoji_name: undefined.UndefinedOr[str] = attrs.field(init=False, default=undefined.UNDEFINED)
+    _title: str
+    _role_ids: snowflakes.SnowflakeishSequence[guilds.Role] = dataclasses.field(kw_only=True)
+    _channel_ids: snowflakes.SnowflakeishSequence[channels.GuildChannel] = dataclasses.field(kw_only=True)
+    _description: undefined.UndefinedOr[str] = dataclasses.field(kw_only=True)
+    _emoji: undefined.UndefinedOr[snowflakes.Snowflakeish | emojis.Emoji | str] = dataclasses.field(kw_only=True)
+    _emoji_id: undefined.UndefinedOr[str] = dataclasses.field(init=False)
+    _emoji_name: undefined.UndefinedOr[str] = dataclasses.field(init=False)
 
-    def __attrs_post_init__(self) -> None:
-        self._emoji_id, self._emoji_name = _build_emoji(self._emoji)
+    def __init__(
+        self,
+        title: str,
+        *,
+        role_ids: snowflakes.SnowflakeishSequence[guilds.Role] = (),
+        channel_ids: snowflakes.SnowflakeishSequence[channels.GuildChannel] = (),
+        description: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        emoji: undefined.UndefinedOr[snowflakes.Snowflakeish | emojis.Emoji | str] = undefined.UNDEFINED,
+    ) -> None:
+        self._title = title
+        self._role_ids = role_ids
+        self._channel_ids = channel_ids
+        self._description = description
+        self._emoji = emoji
+        self._emoji_id, self._emoji_name = _build_emoji(emoji)
 
     @property
     @typing_extensions.override
@@ -984,21 +1016,32 @@ class GuildOnboardingPromptOptionBuilder(special_endpoints.GuildOnboardingPrompt
         return body
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class GuildOnboardingPromptBuilder(special_endpoints.GuildOnboardingPromptBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.GuildOnboardingPromptBuilder`][]."""
 
-    _title: str = attrs.field(alias="title")
-    _single_select: bool = attrs.field(alias="single_select")
-    _required: bool = attrs.field(alias="required")
-    _in_onboarding: bool = attrs.field(alias="in_onboarding")
-    _options: list[special_endpoints.GuildOnboardingPromptOptionBuilder] = attrs.field(alias="options", factory=list)
-    _id: undefined.UndefinedOr[snowflakes.SnowflakeishOr[guilds.GuildOnboardingPrompt]] = attrs.field(
-        alias="id",
-        default=undefined.UNDEFINED,
-        init=False,  # We do not need to allow the user to specify an id here. Discord ignores the id anyway.
-    )
+    _title: str
+    _single_select: bool
+    _required: bool
+    _in_onboarding: bool
+    _options: list[special_endpoints.GuildOnboardingPromptOptionBuilder]
+    # We do not need to allow the user to specify an id here. Discord ignores the id anyway.
+    _id: undefined.UndefinedOr[snowflakes.SnowflakeishOr[guilds.GuildOnboardingPrompt]] = dataclasses.field(init=False)
+
+    def __init__(
+        self,
+        title: str,
+        single_select: bool,  # noqa: FBT001 - Boolean-typed positional argument
+        required: bool,  # noqa: FBT001 - Boolean-typed positional argument
+        in_onboarding: bool,  # noqa: FBT001 - Boolean-typed positional argument
+        options: list[special_endpoints.GuildOnboardingPromptOptionBuilder] | None = None,
+    ) -> None:
+        self._title = title
+        self._single_select = single_select
+        self._required = required
+        self._in_onboarding = in_onboarding
+        self._options = [] if options is None else options
+        self._id = undefined.UNDEFINED
 
     @property
     @typing_extensions.override
@@ -1094,12 +1137,14 @@ class GuildOnboardingPromptBuilder(special_endpoints.GuildOnboardingPromptBuilde
         return body
 
 
-@attrs_extensions.with_copy
-@attrs.define(weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class InteractionAutocompleteBuilder(special_endpoints.InteractionAutocompleteBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.InteractionAutocompleteBuilder`][]."""
 
-    _choices: typing.Sequence[special_endpoints.AutocompleteChoiceBuilder] = attrs.field(factory=tuple)
+    _choices: typing.Sequence[special_endpoints.AutocompleteChoiceBuilder]
+
+    def __init__(self, choices: typing.Sequence[special_endpoints.AutocompleteChoiceBuilder] = ()) -> None:
+        self._choices = choices
 
     @property
     @typing_extensions.override
@@ -1123,8 +1168,7 @@ class InteractionAutocompleteBuilder(special_endpoints.InteractionAutocompleteBu
         return {"type": self.type, "data": {"choices": [choice.build() for choice in self._choices]}}, ()
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class InteractionDeferredBuilder(special_endpoints.InteractionDeferredBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.InteractionDeferredBuilder`][].
 
@@ -1134,16 +1178,22 @@ class InteractionDeferredBuilder(special_endpoints.InteractionDeferredBuilder):
         The type of interaction response this is.
     """
 
-    # Required arguments.
-    _type: base_interactions.DeferredResponseTypesT = attrs.field(
-        alias="type",
-        converter=base_interactions.ResponseType,
-        validator=attrs.validators.in_(base_interactions.DEFERRED_RESPONSE_TYPES),
-    )
+    _type: base_interactions.DeferredResponseTypesT
+    _flags: undefined.UndefinedType | int | messages.MessageFlag = dataclasses.field(kw_only=True)
 
-    _flags: undefined.UndefinedType | int | messages.MessageFlag = attrs.field(
-        alias="flags", default=undefined.UNDEFINED, kw_only=True
-    )
+    def __init__(
+        self,
+        type: base_interactions.ResponseType | int,
+        *,
+        flags: undefined.UndefinedType | int | messages.MessageFlag = undefined.UNDEFINED,
+    ) -> None:
+        response_type = base_interactions.ResponseType(type)
+        if response_type not in base_interactions.DEFERRED_RESPONSE_TYPES:
+            msg = f"'_type' must be in {base_interactions.DEFERRED_RESPONSE_TYPES!r} (got {response_type!r})"
+            raise ValueError(msg)
+
+        self._type = typing.cast("base_interactions.DeferredResponseTypesT", response_type)
+        self._flags = flags
 
     @property
     @typing_extensions.override
@@ -1170,8 +1220,7 @@ class InteractionDeferredBuilder(special_endpoints.InteractionDeferredBuilder):
         return {"type": self._type}, ()
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.InteractionMessageBuilder`][].
 
@@ -1184,42 +1233,57 @@ class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
         as "content" on create message.
     """
 
-    # Required arguments.
-    _type: base_interactions.MessageResponseTypesT = attrs.field(
-        alias="type",
-        converter=base_interactions.ResponseType,
-        validator=attrs.validators.in_(base_interactions.MESSAGE_RESPONSE_TYPES),
+    _type: base_interactions.MessageResponseTypesT
+    _content: undefined.UndefinedNoneOr[str]
+    _flags: int | messages.MessageFlag | undefined.UndefinedType = dataclasses.field(kw_only=True)
+    _is_tts: undefined.UndefinedOr[bool] = dataclasses.field(kw_only=True)
+    _mentions_everyone: undefined.UndefinedOr[bool] = dataclasses.field(kw_only=True)
+    _role_mentions: undefined.UndefinedOr[snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool] = (
+        dataclasses.field(kw_only=True)
     )
+    _user_mentions: undefined.UndefinedOr[snowflakes.SnowflakeishSequence[users.PartialUser] | bool] = (
+        dataclasses.field(kw_only=True)
+    )
+    _poll: undefined.UndefinedOr[special_endpoints.PollBuilder] = dataclasses.field(kw_only=True)
+    _attachments: undefined.UndefinedNoneOr[list[files.Resourceish]] = dataclasses.field(kw_only=True)
+    _components: undefined.UndefinedNoneOr[list[special_endpoints.ComponentBuilder]] = dataclasses.field(kw_only=True)
+    _embeds: undefined.UndefinedNoneOr[list[embeds_.EmbedBuilder | embeds_.Embed]] = dataclasses.field(kw_only=True)
 
-    # Not-required arguments.
-    _content: undefined.UndefinedNoneOr[str] = attrs.field(alias="content", default=undefined.UNDEFINED)
+    def __init__(
+        self,
+        type: base_interactions.ResponseType | int,
+        content: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
+        *,
+        flags: int | messages.MessageFlag | undefined.UndefinedType = undefined.UNDEFINED,
+        is_tts: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        role_mentions: undefined.UndefinedOr[
+            snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
+        ] = undefined.UNDEFINED,
+        user_mentions: undefined.UndefinedOr[
+            snowflakes.SnowflakeishSequence[users.PartialUser] | bool
+        ] = undefined.UNDEFINED,
+        poll: undefined.UndefinedOr[special_endpoints.PollBuilder] = undefined.UNDEFINED,
+        attachments: undefined.UndefinedNoneOr[list[files.Resourceish]] = undefined.UNDEFINED,
+        components: undefined.UndefinedNoneOr[list[special_endpoints.ComponentBuilder]] = undefined.UNDEFINED,
+        embeds: undefined.UndefinedNoneOr[list[embeds_.EmbedBuilder | embeds_.Embed]] = undefined.UNDEFINED,
+    ) -> None:
+        response_type = base_interactions.ResponseType(type)
+        if response_type not in base_interactions.MESSAGE_RESPONSE_TYPES:
+            msg = f"'_type' must be in {base_interactions.MESSAGE_RESPONSE_TYPES!r} (got {response_type!r})"
+            raise ValueError(msg)
 
-    # Key-word only not-required arguments.
-    _flags: int | messages.MessageFlag | undefined.UndefinedType = attrs.field(
-        alias="flags", default=undefined.UNDEFINED, kw_only=True
-    )
-    _is_tts: undefined.UndefinedOr[bool] = attrs.field(alias="is_tts", default=undefined.UNDEFINED, kw_only=True)
-    _mentions_everyone: undefined.UndefinedOr[bool] = attrs.field(
-        alias="mentions_everyone", default=undefined.UNDEFINED, kw_only=True
-    )
-    _role_mentions: undefined.UndefinedOr[snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool] = attrs.field(
-        alias="role_mentions", default=undefined.UNDEFINED, kw_only=True
-    )
-    _user_mentions: undefined.UndefinedOr[snowflakes.SnowflakeishSequence[users.PartialUser] | bool] = attrs.field(
-        alias="user_mentions", default=undefined.UNDEFINED, kw_only=True
-    )
-    _poll: undefined.UndefinedOr[special_endpoints.PollBuilder] = attrs.field(
-        alias="poll", default=undefined.UNDEFINED, kw_only=True
-    )
-    _attachments: undefined.UndefinedNoneOr[list[files.Resourceish]] = attrs.field(
-        alias="attachments", default=undefined.UNDEFINED, kw_only=True
-    )
-    _components: undefined.UndefinedNoneOr[list[special_endpoints.ComponentBuilder]] = attrs.field(
-        alias="components", default=undefined.UNDEFINED, kw_only=True
-    )
-    _embeds: undefined.UndefinedNoneOr[list[embeds_.EmbedBuilder | embeds_.Embed]] = attrs.field(
-        alias="embeds", default=undefined.UNDEFINED, kw_only=True
-    )
+        self._type = typing.cast("base_interactions.MessageResponseTypesT", response_type)
+        self._content = content
+        self._flags = flags
+        self._is_tts = is_tts
+        self._mentions_everyone = mentions_everyone
+        self._role_mentions = role_mentions
+        self._user_mentions = user_mentions
+        self._poll = poll
+        self._attachments = attachments
+        self._components = components
+        self._embeds = embeds
 
     @property
     @typing_extensions.override
@@ -1442,13 +1506,20 @@ class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
         return {"type": self._type, "data": data}, final_attachments
 
 
-@attrs.define(kw_only=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class InteractionModalBuilder(special_endpoints.InteractionModalBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.InteractionModalBuilder`][]."""
 
-    _title: str = attrs.field(alias="title")
-    _custom_id: str = attrs.field(alias="custom_id")
-    _components: list[special_endpoints.ComponentBuilder] = attrs.field(alias="components", factory=list)
+    _title: str
+    _custom_id: str
+    _components: list[special_endpoints.ComponentBuilder]
+
+    def __init__(
+        self, title: str, custom_id: str, components: list[special_endpoints.ComponentBuilder] | None = None
+    ) -> None:
+        self._title = title
+        self._custom_id = custom_id
+        self._components = [] if components is None else components
 
     @property
     @typing_extensions.override
@@ -1497,33 +1568,46 @@ class InteractionModalBuilder(special_endpoints.InteractionModalBuilder):
         return {"type": self.type, "data": data}, ()
 
 
-@attrs.define(kw_only=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class CommandBuilder(special_endpoints.CommandBuilder, abc.ABC):
     """Standard implementation of [`hikari.api.special_endpoints.CommandBuilder`][]."""
 
-    _name: str = attrs.field(alias="name")
-
-    _id: undefined.UndefinedOr[snowflakes.Snowflake] = attrs.field(
-        alias="id", default=undefined.UNDEFINED, kw_only=True
+    _name: str
+    _id: undefined.UndefinedOr[snowflakes.Snowflake] = dataclasses.field(kw_only=True)
+    _default_member_permissions: undefined.UndefinedType | int | permissions_.Permissions = dataclasses.field(
+        kw_only=True
+    )
+    _is_nsfw: undefined.UndefinedOr[bool] = dataclasses.field(kw_only=True)
+    _name_localizations: typing.Mapping[locales.Locale | str, str] = dataclasses.field(kw_only=True)
+    _integration_types: undefined.UndefinedOr[typing.Sequence[applications.ApplicationIntegrationType]] = (
+        dataclasses.field(kw_only=True)
+    )
+    _context_types: undefined.UndefinedOr[typing.Sequence[applications.ApplicationContextType]] = dataclasses.field(
+        kw_only=True
     )
 
-    _default_member_permissions: undefined.UndefinedType | int | permissions_.Permissions = attrs.field(
-        alias="default_member_permissions", default=undefined.UNDEFINED, kw_only=True
-    )
-
-    _is_nsfw: undefined.UndefinedOr[bool] = attrs.field(alias="is_nsfw", default=undefined.UNDEFINED, kw_only=True)
-
-    _name_localizations: typing.Mapping[locales.Locale | str, str] = attrs.field(
-        alias="name_localizations", factory=dict, kw_only=True
-    )
-
-    _integration_types: undefined.UndefinedOr[typing.Sequence[applications.ApplicationIntegrationType]] = attrs.field(
-        alias="integration_types", default=undefined.UNDEFINED, kw_only=True
-    )
-
-    _context_types: undefined.UndefinedOr[typing.Sequence[applications.ApplicationContextType]] = attrs.field(
-        alias="context_types", default=undefined.UNDEFINED, kw_only=True
-    )
+    def __init__(
+        self,
+        name: str,
+        *,
+        id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
+        default_member_permissions: undefined.UndefinedType | int | permissions_.Permissions = undefined.UNDEFINED,
+        is_nsfw: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        name_localizations: typing.Mapping[locales.Locale | str, str] | None = None,
+        integration_types: undefined.UndefinedOr[
+            typing.Sequence[applications.ApplicationIntegrationType]
+        ] = undefined.UNDEFINED,
+        context_types: undefined.UndefinedOr[
+            typing.Sequence[applications.ApplicationContextType]
+        ] = undefined.UNDEFINED,
+    ) -> None:
+        self._name = name
+        self._id = id
+        self._default_member_permissions = default_member_permissions
+        self._is_nsfw = is_nsfw
+        self._name_localizations = {} if name_localizations is None else name_localizations
+        self._integration_types = integration_types
+        self._context_types = context_types
 
     @property
     @typing_extensions.override
@@ -1620,16 +1704,46 @@ class CommandBuilder(special_endpoints.CommandBuilder, abc.ABC):
         return data
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class SlashCommandBuilder(CommandBuilder, special_endpoints.SlashCommandBuilder):
     """Builder class for slash commands."""
 
-    _description: str = attrs.field(alias="description")
-    _options: list[commands.CommandOption] = attrs.field(alias="options", factory=list, kw_only=True)
-    _description_localizations: typing.Mapping[locales.Locale | str, str] = attrs.field(
-        alias="description_localizations", factory=dict, kw_only=True
-    )
+    _description: str
+    _options: list[commands.CommandOption] = dataclasses.field(kw_only=True)
+    _description_localizations: typing.Mapping[locales.Locale | str, str] = dataclasses.field(kw_only=True)
+
+    def __init__(
+        self,
+        name: str,
+        description: str,
+        *,
+        id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
+        default_member_permissions: undefined.UndefinedType | int | permissions_.Permissions = undefined.UNDEFINED,
+        is_nsfw: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        name_localizations: typing.Mapping[locales.Locale | str, str] | None = None,
+        integration_types: undefined.UndefinedOr[
+            typing.Sequence[applications.ApplicationIntegrationType]
+        ] = undefined.UNDEFINED,
+        context_types: undefined.UndefinedOr[
+            typing.Sequence[applications.ApplicationContextType]
+        ] = undefined.UNDEFINED,
+        options: list[commands.CommandOption] | None = None,
+        description_localizations: typing.Mapping[locales.Locale | str, str] | None = None,
+    ) -> None:
+        # Explicit base calls: zero-arg super() fails in slotted dataclasses before Python 3.14.
+        CommandBuilder.__init__(
+            self,
+            name,
+            id=id,
+            default_member_permissions=default_member_permissions,
+            is_nsfw=is_nsfw,
+            name_localizations=name_localizations,
+            integration_types=integration_types,
+            context_types=context_types,
+        )
+        self._description = description
+        self._options = [] if options is None else options
+        self._description_localizations = {} if description_localizations is None else description_localizations
 
     @property
     @typing_extensions.override
@@ -1670,7 +1784,7 @@ class SlashCommandBuilder(CommandBuilder, special_endpoints.SlashCommandBuilder)
 
     @typing_extensions.override
     def build(self, entity_factory: entity_factory_.EntityFactory, /) -> typing.MutableMapping[str, typing.Any]:
-        data = super().build(entity_factory)
+        data = CommandBuilder.build(self, entity_factory)
         # Under this context we know this'll always be a JSONObjectBuilder but
         # the return types need to be kept as MutableMapping to avoid exposing an
         # internal type on the public API.
@@ -1702,14 +1816,39 @@ class SlashCommandBuilder(CommandBuilder, special_endpoints.SlashCommandBuilder)
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class ContextMenuCommandBuilder(CommandBuilder, special_endpoints.ContextMenuCommandBuilder):
     """Builder class for context menu commands."""
 
-    _type: commands.CommandType = attrs.field(alias="type")
-    # name is redeclared here to ensure type is before it in the initializer's args.
-    _name: str = attrs.field(alias="name")
+    _type: commands.CommandType
+
+    def __init__(
+        self,
+        type: commands.CommandType,
+        name: str,
+        *,
+        id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
+        default_member_permissions: undefined.UndefinedType | int | permissions_.Permissions = undefined.UNDEFINED,
+        is_nsfw: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+        name_localizations: typing.Mapping[locales.Locale | str, str] | None = None,
+        integration_types: undefined.UndefinedOr[
+            typing.Sequence[applications.ApplicationIntegrationType]
+        ] = undefined.UNDEFINED,
+        context_types: undefined.UndefinedOr[
+            typing.Sequence[applications.ApplicationContextType]
+        ] = undefined.UNDEFINED,
+    ) -> None:
+        CommandBuilder.__init__(
+            self,
+            name,
+            id=id,
+            default_member_permissions=default_member_permissions,
+            is_nsfw=is_nsfw,
+            name_localizations=name_localizations,
+            integration_types=integration_types,
+            context_types=context_types,
+        )
+        self._type = type
 
     @property
     @typing_extensions.override
@@ -1762,20 +1901,28 @@ def _build_emoji(
     return undefined.UNDEFINED, undefined.UNDEFINED
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class _ButtonBuilder(special_endpoints.ButtonBuilder, abc.ABC):
-    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
-    _emoji: snowflakes.Snowflakeish | emojis.Emoji | str | undefined.UndefinedType = attrs.field(
-        alias="emoji", default=undefined.UNDEFINED
-    )
-    _emoji_id: undefined.UndefinedOr[str] = attrs.field(init=False, default=undefined.UNDEFINED)
-    _emoji_name: undefined.UndefinedOr[str] = attrs.field(init=False, default=undefined.UNDEFINED)
-    _label: undefined.UndefinedOr[str] = attrs.field(alias="label", default=undefined.UNDEFINED)
-    _is_disabled: bool = attrs.field(alias="is_disabled", default=False)
+    _id: undefined.UndefinedOr[int]
+    _emoji: snowflakes.Snowflakeish | emojis.Emoji | str | undefined.UndefinedType
+    _emoji_id: undefined.UndefinedOr[str] = dataclasses.field(init=False)
+    _emoji_name: undefined.UndefinedOr[str] = dataclasses.field(init=False)
+    _label: undefined.UndefinedOr[str]
+    _is_disabled: bool
 
-    def __attrs_post_init__(self) -> None:
-        self._emoji_id, self._emoji_name = _build_emoji(self._emoji)
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        emoji: snowflakes.Snowflakeish | emojis.Emoji | str | undefined.UndefinedType = undefined.UNDEFINED,
+        label: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        is_disabled: bool = False,
+    ) -> None:
+        self._id = id
+        self._emoji = emoji
+        self._emoji_id, self._emoji_name = _build_emoji(emoji)
+        self._label = label
+        self._is_disabled = is_disabled
 
     @property
     @typing_extensions.override
@@ -1839,12 +1986,26 @@ class _ButtonBuilder(special_endpoints.ButtonBuilder, abc.ABC):
         return data, []
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class LinkButtonBuilder(_ButtonBuilder, special_endpoints.LinkButtonBuilder):
     """Builder class for link buttons."""
 
-    _custom_id: undefined.UndefinedType = attrs.field(init=False, default=undefined.UNDEFINED)
-    _url: str = attrs.field(alias="url")
+    _custom_id: undefined.UndefinedType = dataclasses.field(init=False)
+    _url: str
+
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        emoji: snowflakes.Snowflakeish | emojis.Emoji | str | undefined.UndefinedType = undefined.UNDEFINED,
+        label: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        is_disabled: bool = False,
+        url: str,
+    ) -> None:
+        # Explicit base calls: zero-arg super() fails in slotted dataclasses before Python 3.14.
+        _ButtonBuilder.__init__(self, id=id, emoji=emoji, label=label, is_disabled=is_disabled)
+        self._custom_id = undefined.UNDEFINED
+        self._url = url
 
     @property
     @typing_extensions.override
@@ -1860,19 +2021,32 @@ class LinkButtonBuilder(_ButtonBuilder, special_endpoints.LinkButtonBuilder):
     def build(
         self,
     ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
-        data, attachments = super().build()
+        data, attachments = _ButtonBuilder.build(self)
 
         data["url"] = self._url
 
         return data, attachments
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class PremiumButtonBuilder(_ButtonBuilder, special_endpoints.PremiumButtonBuilder):
     """Builder class for premium buttons."""
 
-    _custom_id: undefined.UndefinedType = attrs.field(init=False, default=undefined.UNDEFINED)
-    _sku_id: int = attrs.field(alias="sku_id")
+    _custom_id: undefined.UndefinedType = dataclasses.field(init=False)
+    _sku_id: int
+
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        emoji: snowflakes.Snowflakeish | emojis.Emoji | str | undefined.UndefinedType = undefined.UNDEFINED,
+        label: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        is_disabled: bool = False,
+        sku_id: int,
+    ) -> None:
+        _ButtonBuilder.__init__(self, id=id, emoji=emoji, label=label, is_disabled=is_disabled)
+        self._custom_id = undefined.UNDEFINED
+        self._sku_id = sku_id
 
     @property
     @typing_extensions.override
@@ -1888,19 +2062,33 @@ class PremiumButtonBuilder(_ButtonBuilder, special_endpoints.PremiumButtonBuilde
     def build(
         self,
     ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
-        data, attachments = super().build()
+        data, attachments = _ButtonBuilder.build(self)
 
         data["sku_id"] = self._sku_id
 
         return data, attachments
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class InteractiveButtonBuilder(_ButtonBuilder, special_endpoints.InteractiveButtonBuilder):
     """Builder class for interactive buttons."""
 
-    _style: int | component_models.ButtonStyle = attrs.field(alias="style")
-    _custom_id: str = attrs.field(alias="custom_id")
+    _style: int | component_models.ButtonStyle
+    _custom_id: str
+
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        emoji: snowflakes.Snowflakeish | emojis.Emoji | str | undefined.UndefinedType = undefined.UNDEFINED,
+        label: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        is_disabled: bool = False,
+        style: int | component_models.ButtonStyle,
+        custom_id: str,
+    ) -> None:
+        _ButtonBuilder.__init__(self, id=id, emoji=emoji, label=label, is_disabled=is_disabled)
+        self._style = style
+        self._custom_id = custom_id
 
     @property
     @typing_extensions.override
@@ -1921,32 +2109,40 @@ class InteractiveButtonBuilder(_ButtonBuilder, special_endpoints.InteractiveButt
     def build(
         self,
     ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
-        data, attachments = super().build()
+        data, attachments = _ButtonBuilder.build(self)
 
         data["custom_id"] = self._custom_id
 
         return data, attachments
 
 
-@attrs_extensions.with_copy
-@attrs.define(weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class SelectOptionBuilder(special_endpoints.SelectOptionBuilder):
     """Builder class for select menu options."""
 
-    _label: str = attrs.field(alias="label")
-    _value: str = attrs.field(alias="value")
-    _description: undefined.UndefinedOr[str] = attrs.field(
-        alias="description", default=undefined.UNDEFINED, kw_only=True
-    )
-    _emoji: snowflakes.Snowflakeish | emojis.Emoji | str | undefined.UndefinedType = attrs.field(
-        alias="emoji", default=undefined.UNDEFINED, kw_only=True
-    )
-    _emoji_id: undefined.UndefinedOr[str] = attrs.field(init=False, default=undefined.UNDEFINED)
-    _emoji_name: undefined.UndefinedOr[str] = attrs.field(init=False, default=undefined.UNDEFINED)
-    _is_default: bool = attrs.field(alias="is_default", default=False, kw_only=True)
+    _label: str
+    _value: str
+    _description: undefined.UndefinedOr[str] = dataclasses.field(kw_only=True)
+    _emoji: snowflakes.Snowflakeish | emojis.Emoji | str | undefined.UndefinedType = dataclasses.field(kw_only=True)
+    _emoji_id: undefined.UndefinedOr[str] = dataclasses.field(init=False)
+    _emoji_name: undefined.UndefinedOr[str] = dataclasses.field(init=False)
+    _is_default: bool = dataclasses.field(kw_only=True)
 
-    def __attrs_post_init__(self) -> None:
-        self._emoji_id, self._emoji_name = _build_emoji(self._emoji)
+    def __init__(
+        self,
+        label: str,
+        value: str,
+        *,
+        description: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        emoji: snowflakes.Snowflakeish | emojis.Emoji | str | undefined.UndefinedType = undefined.UNDEFINED,
+        is_default: bool = False,
+    ) -> None:
+        self._label = label
+        self._value = value
+        self._description = description
+        self._emoji = emoji
+        self._emoji_id, self._emoji_name = _build_emoji(emoji)
+        self._is_default = is_default
 
     @property
     @typing_extensions.override
@@ -2017,18 +2213,36 @@ class SelectOptionBuilder(special_endpoints.SelectOptionBuilder):
         return data
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class SelectMenuBuilder(special_endpoints.SelectMenuBuilder):
     """Builder class for select menus."""
 
-    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
-    _type: component_models.ComponentType | int = attrs.field(alias="type")
-    _custom_id: str = attrs.field(alias="custom_id")
-    _placeholder: undefined.UndefinedOr[str] = attrs.field(alias="placeholder", default=undefined.UNDEFINED)
-    _min_values: int = attrs.field(alias="min_values", default=0)
-    _max_values: int = attrs.field(alias="max_values", default=1)
-    _is_disabled: bool = attrs.field(alias="is_disabled", default=False)
+    _id: undefined.UndefinedOr[int]
+    _type: component_models.ComponentType | int
+    _custom_id: str
+    _placeholder: undefined.UndefinedOr[str]
+    _min_values: int
+    _max_values: int
+    _is_disabled: bool
+
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        type: component_models.ComponentType | int,
+        custom_id: str,
+        placeholder: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        min_values: int = 0,
+        max_values: int = 1,
+        is_disabled: bool = False,
+    ) -> None:
+        self._id = id
+        self._type = type
+        self._custom_id = custom_id
+        self._placeholder = placeholder
+        self._min_values = min_values
+        self._max_values = max_values
+        self._is_disabled = is_disabled
 
     @property
     @typing_extensions.override
@@ -2106,18 +2320,13 @@ class SelectMenuBuilder(special_endpoints.SelectMenuBuilder):
         return data, []
 
 
-@attrs.define(init=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False)
 class TextSelectMenuBuilder(SelectMenuBuilder, special_endpoints.TextSelectMenuBuilder[_ParentT_co]):
     """Builder class for text select menus."""
 
-    _options: list[special_endpoints.SelectOptionBuilder] = attrs.field()
-    _parent: _ParentT_co | None = attrs.field()
-    _type: typing.Literal[component_models.ComponentType.TEXT_SELECT_MENU] = attrs.field()
-
-    if not typing.TYPE_CHECKING:
-        # This will not work with the generated for attrs copy methods.
-        __copy__ = None
-        __deepcopy__ = None
+    _options: list[special_endpoints.SelectOptionBuilder]
+    _parent: _ParentT_co | None
+    _type: typing.Literal[component_models.ComponentType.TEXT_SELECT_MENU]
 
     @typing.overload
     def __init__(
@@ -2158,7 +2367,9 @@ class TextSelectMenuBuilder(SelectMenuBuilder, special_endpoints.TextSelectMenuB
         max_values: int = 1,
         is_disabled: bool = False,
     ) -> None:
-        super().__init__(
+        # Explicit base calls: zero-arg super() fails in slotted dataclasses before Python 3.14.
+        SelectMenuBuilder.__init__(
+            self,
             type=component_models.ComponentType.TEXT_SELECT_MENU,
             id=id,
             custom_id=custom_id,
@@ -2207,21 +2418,41 @@ class TextSelectMenuBuilder(SelectMenuBuilder, special_endpoints.TextSelectMenuB
     def build(
         self,
     ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
-        payload, attachments = super().build()
+        payload, attachments = SelectMenuBuilder.build(self)
 
         payload["options"] = [option.build() for option in self._options]
         return payload, attachments
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class ChannelSelectMenuBuilder(SelectMenuBuilder, special_endpoints.ChannelSelectMenuBuilder):
     """Builder class for channel select menus."""
 
-    _channel_types: typing.Sequence[channels.ChannelType] = attrs.field(alias="channel_types", factory=list)
-    _type: typing.Literal[component_models.ComponentType.CHANNEL_SELECT_MENU] = attrs.field(
-        default=component_models.ComponentType.CHANNEL_SELECT_MENU, init=False
-    )
+    _channel_types: typing.Sequence[channels.ChannelType]
+    _type: typing.Literal[component_models.ComponentType.CHANNEL_SELECT_MENU] = dataclasses.field(init=False)
+
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        custom_id: str,
+        placeholder: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        min_values: int = 0,
+        max_values: int = 1,
+        is_disabled: bool = False,
+        channel_types: typing.Sequence[channels.ChannelType] | None = None,
+    ) -> None:
+        SelectMenuBuilder.__init__(
+            self,
+            id=id,
+            type=component_models.ComponentType.CHANNEL_SELECT_MENU,
+            custom_id=custom_id,
+            placeholder=placeholder,
+            min_values=min_values,
+            max_values=max_values,
+            is_disabled=is_disabled,
+        )
+        self._channel_types = [] if channel_types is None else channel_types
 
     @property
     @typing_extensions.override
@@ -2237,29 +2468,48 @@ class ChannelSelectMenuBuilder(SelectMenuBuilder, special_endpoints.ChannelSelec
     def build(
         self,
     ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
-        payload, attachments = super().build()
+        payload, attachments = SelectMenuBuilder.build(self)
 
         payload["channel_types"] = self._channel_types
         return payload, attachments
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class TextInputBuilder(special_endpoints.TextInputBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.TextInputBuilder`][]."""
 
-    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
-    _custom_id: str = attrs.field(alias="custom_id")
-    _label: str = attrs.field(alias="label")
+    _id: undefined.UndefinedOr[int]
+    _custom_id: str
+    _label: str
+    _style: component_models.TextInputStyle
+    _placeholder: undefined.UndefinedOr[str]
+    _value: undefined.UndefinedOr[str]
+    _required: bool
+    _min_length: int
+    _max_length: int
 
-    _style: component_models.TextInputStyle = attrs.field(alias="style", default=component_models.TextInputStyle.SHORT)
-    _placeholder: undefined.UndefinedOr[str] = attrs.field(
-        alias="placeholder", default=undefined.UNDEFINED, kw_only=True
-    )
-    _value: undefined.UndefinedOr[str] = attrs.field(alias="value", default=undefined.UNDEFINED, kw_only=True)
-    _required: bool = attrs.field(alias="required", default=True, kw_only=True)
-    _min_length: int = attrs.field(alias="min_length", default=0, kw_only=True)
-    _max_length: int = attrs.field(alias="max_length", default=4000, kw_only=True)
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        custom_id: str,
+        label: str,
+        style: component_models.TextInputStyle = component_models.TextInputStyle.SHORT,
+        placeholder: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        value: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        required: bool = True,
+        min_length: int = 0,
+        max_length: int = 4000,
+    ) -> None:
+        self._id = id
+        self._custom_id = custom_id
+        self._label = label
+        self._style = style
+        self._placeholder = placeholder
+        self._value = value
+        self._required = required
+        self._min_length = min_length
+        self._max_length = max_length
 
     @property
     @typing_extensions.override
@@ -2371,15 +2621,23 @@ class TextInputBuilder(special_endpoints.TextInputBuilder):
         return data, []
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class MessageActionRowBuilder(special_endpoints.MessageActionRowBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.MessageActionRowBuilder`][]."""
 
-    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
-    _components: list[special_endpoints.MessageActionRowBuilderComponentsT] = attrs.field(
-        alias="components", factory=list
-    )
-    _stored_type: int | None = attrs.field(default=None, init=False)
+    _id: undefined.UndefinedOr[int]
+    _components: list[special_endpoints.MessageActionRowBuilderComponentsT]
+    _stored_type: int | None = dataclasses.field(init=False)
+
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        components: list[special_endpoints.MessageActionRowBuilderComponentsT] | None = None,
+    ) -> None:
+        self._id = id
+        self._components = [] if components is None else components
+        self._stored_type = None
 
     @property
     @typing_extensions.override
@@ -2539,15 +2797,23 @@ class MessageActionRowBuilder(special_endpoints.MessageActionRowBuilder):
         return payload, attachments
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class ModalActionRowBuilder(special_endpoints.ModalActionRowBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.ModalActionRowBuilder`][]."""
 
-    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
-    _components: list[special_endpoints.ModalActionRowBuilderComponentsT] = attrs.field(
-        alias="components", factory=list
-    )
-    _stored_type: int | None = attrs.field(init=False, default=None)
+    _id: undefined.UndefinedOr[int]
+    _components: list[special_endpoints.ModalActionRowBuilderComponentsT]
+    _stored_type: int | None = dataclasses.field(init=False)
+
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        components: list[special_endpoints.ModalActionRowBuilderComponentsT] | None = None,
+    ) -> None:
+        self._id = id
+        self._components = [] if components is None else components
+        self._stored_type = None
 
     @property
     @typing_extensions.override
@@ -2628,13 +2894,24 @@ def _build_media_resource(resource: files.Resource[files.AsyncReader]) -> dict[s
     return {"url": resource.url}
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class SectionComponentBuilder(special_endpoints.SectionComponentBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.SectionComponentBuilder`][]."""
 
-    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
-    _components: list[special_endpoints.SectionBuilderComponentsT] = attrs.field(alias="components", factory=list)
-    _accessory: special_endpoints.SectionBuilderAccessoriesT = attrs.field(alias="accessory")
+    _id: undefined.UndefinedOr[int]
+    _components: list[special_endpoints.SectionBuilderComponentsT]
+    _accessory: special_endpoints.SectionBuilderAccessoriesT
+
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        components: list[special_endpoints.SectionBuilderComponentsT] | None = None,
+        accessory: special_endpoints.SectionBuilderAccessoriesT,
+    ) -> None:
+        self._id = id
+        self._components = [] if components is None else components
+        self._accessory = accessory
 
     @property
     @typing_extensions.override
@@ -2691,12 +2968,16 @@ class SectionComponentBuilder(special_endpoints.SectionComponentBuilder):
         return payload, attachments
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class TextDisplayComponentBuilder(special_endpoints.TextDisplayComponentBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.TextDisplayComponentBuilder`][]."""
 
-    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
-    _content: str = attrs.field(alias="content")
+    _id: undefined.UndefinedOr[int]
+    _content: str
+
+    def __init__(self, *, id: undefined.UndefinedOr[int] = undefined.UNDEFINED, content: str) -> None:
+        self._id = id
+        self._content = content
 
     @property
     @typing_extensions.override
@@ -2726,14 +3007,27 @@ class TextDisplayComponentBuilder(special_endpoints.TextDisplayComponentBuilder)
         return payload, ()
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class ThumbnailComponentBuilder(special_endpoints.ThumbnailComponentBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.ThumbnailComponentBuilder`][]."""
 
-    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
-    _media: files.Resourceish = attrs.field(alias="media")
-    _description: undefined.UndefinedOr[str] = attrs.field(alias="description", default=undefined.UNDEFINED)
-    _spoiler: bool = attrs.field(alias="spoiler", default=False)
+    _id: undefined.UndefinedOr[int]
+    _media: files.Resourceish
+    _description: undefined.UndefinedOr[str]
+    _spoiler: bool
+
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        media: files.Resourceish,
+        description: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        spoiler: bool = False,
+    ) -> None:
+        self._id = id
+        self._media = media
+        self._description = description
+        self._spoiler = spoiler
 
     @property
     @typing_extensions.override
@@ -2777,12 +3071,21 @@ class ThumbnailComponentBuilder(special_endpoints.ThumbnailComponentBuilder):
         return payload, (media_resource,)
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class MediaGalleryComponentBuilder(special_endpoints.MediaGalleryComponentBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.MediaGalleryComponentBuilder`][]."""
 
-    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
-    _items: list[special_endpoints.MediaGalleryItemBuilder] = attrs.field(alias="items", factory=list)
+    _id: undefined.UndefinedOr[int]
+    _items: list[special_endpoints.MediaGalleryItemBuilder]
+
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        items: list[special_endpoints.MediaGalleryItemBuilder] | None = None,
+    ) -> None:
+        self._id = id
+        self._items = [] if items is None else items
 
     @property
     @typing_extensions.override
@@ -2834,13 +3137,24 @@ class MediaGalleryComponentBuilder(special_endpoints.MediaGalleryComponentBuilde
         return payload, attachments
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class MediaGalleryItemBuilder(special_endpoints.MediaGalleryItemBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.MediaGalleryItemBuilder`][]."""
 
-    _media: files.Resourceish = attrs.field(alias="media")
-    _description: undefined.UndefinedOr[str] = attrs.field(alias="description", default=undefined.UNDEFINED)
-    _spoiler: bool = attrs.field(alias="spoiler", default=False)
+    _media: files.Resourceish
+    _description: undefined.UndefinedOr[str]
+    _spoiler: bool
+
+    def __init__(
+        self,
+        *,
+        media: files.Resourceish,
+        description: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        spoiler: bool = False,
+    ) -> None:
+        self._media = media
+        self._description = description
+        self._spoiler = spoiler
 
     @property
     @typing_extensions.override
@@ -2871,15 +3185,24 @@ class MediaGalleryItemBuilder(special_endpoints.MediaGalleryItemBuilder):
         return payload, (media_resource,)
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class SeparatorComponentBuilder(special_endpoints.SeparatorComponentBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.SeparatorComponentBuilder`][]."""
 
-    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
-    _spacing: undefined.UndefinedOr[component_models.SpacingType] = attrs.field(
-        alias="spacing", default=undefined.UNDEFINED
-    )
-    _divider: undefined.UndefinedOr[bool] = attrs.field(alias="divider", default=undefined.UNDEFINED)
+    _id: undefined.UndefinedOr[int]
+    _spacing: undefined.UndefinedOr[component_models.SpacingType]
+    _divider: undefined.UndefinedOr[bool]
+
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        spacing: undefined.UndefinedOr[component_models.SpacingType] = undefined.UNDEFINED,
+        divider: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+    ) -> None:
+        self._id = id
+        self._spacing = spacing
+        self._divider = divider
 
     @property
     @typing_extensions.override
@@ -2914,13 +3237,20 @@ class SeparatorComponentBuilder(special_endpoints.SeparatorComponentBuilder):
         return payload, ()
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class FileComponentBuilder(special_endpoints.FileComponentBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.FileComponentBuilder`][]."""
 
-    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
-    _file: files.Resourceish = attrs.field(alias="file")
-    _spoiler: bool = attrs.field(alias="spoiler", default=False)
+    _id: undefined.UndefinedOr[int]
+    _file: files.Resourceish
+    _spoiler: bool
+
+    def __init__(
+        self, *, id: undefined.UndefinedOr[int] = undefined.UNDEFINED, file: files.Resourceish, spoiler: bool = False
+    ) -> None:
+        self._id = id
+        self._file = file
+        self._spoiler = spoiler
 
     @property
     @typing_extensions.override
@@ -2957,15 +3287,27 @@ class FileComponentBuilder(special_endpoints.FileComponentBuilder):
         return payload, (file_resource,)
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class ContainerComponentBuilder(special_endpoints.ContainerComponentBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.ContainerComponentBuilder`][]."""
 
-    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
-    _accent_color: undefined.UndefinedOr[colors.Color] = attrs.field(alias="accent_color", default=undefined.UNDEFINED)
-    _spoiler: bool = attrs.field(alias="spoiler", default=False)
+    _id: undefined.UndefinedOr[int]
+    _accent_color: undefined.UndefinedOr[colors.Color]
+    _spoiler: bool
+    _components: list[special_endpoints.ContainerBuilderComponentsT]
 
-    _components: list[special_endpoints.ContainerBuilderComponentsT] = attrs.field(alias="components", factory=list)
+    def __init__(
+        self,
+        *,
+        id: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        accent_color: undefined.UndefinedOr[colors.Color] = undefined.UNDEFINED,
+        spoiler: bool = False,
+        components: list[special_endpoints.ContainerBuilderComponentsT] | None = None,
+    ) -> None:
+        self._id = id
+        self._accent_color = accent_color
+        self._spoiler = spoiler
+        self._components = [] if components is None else components
 
     @property
     @typing_extensions.override
@@ -3067,17 +3409,30 @@ class ContainerComponentBuilder(special_endpoints.ContainerComponentBuilder):
         return payload, attachments
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class PollBuilder(special_endpoints.PollBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.PollBuilder`][]."""
 
-    _question_text: str = attrs.field(alias="question_text")
-    _answers: list[special_endpoints.PollAnswerBuilder] = attrs.field(alias="answers", factory=list)
-    _duration: undefined.UndefinedOr[int] = attrs.field(alias="duration", default=undefined.UNDEFINED)
-    _allow_multiselect: bool = attrs.field(alias="allow_multiselect")
-    _layout_type: undefined.UndefinedOr[polls.PollLayoutType] = attrs.field(
-        alias="layout_type", default=undefined.UNDEFINED
-    )
+    _question_text: str
+    _answers: list[special_endpoints.PollAnswerBuilder]
+    _duration: undefined.UndefinedOr[int]
+    _allow_multiselect: bool
+    _layout_type: undefined.UndefinedOr[polls.PollLayoutType]
+
+    def __init__(
+        self,
+        *,
+        question_text: str,
+        answers: list[special_endpoints.PollAnswerBuilder] | None = None,
+        duration: undefined.UndefinedOr[int] = undefined.UNDEFINED,
+        allow_multiselect: bool,
+        layout_type: undefined.UndefinedOr[polls.PollLayoutType] = undefined.UNDEFINED,
+    ) -> None:
+        self._question_text = question_text
+        self._answers = [] if answers is None else answers
+        self._duration = duration
+        self._allow_multiselect = allow_multiselect
+        self._layout_type = layout_type
 
     @property
     @typing_extensions.override
@@ -3128,12 +3483,21 @@ class PollBuilder(special_endpoints.PollBuilder):
         return payload
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class PollAnswerBuilder(special_endpoints.PollAnswerBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.PollAnswerBuilder`][]."""
 
-    _text: undefined.UndefinedOr[str] = attrs.field(alias="text", default=undefined.UNDEFINED)
-    _emoji: undefined.UndefinedOr[emojis.Emoji] = attrs.field(alias="emoji", default=undefined.UNDEFINED)
+    _text: undefined.UndefinedOr[str]
+    _emoji: undefined.UndefinedOr[emojis.Emoji]
+
+    def __init__(
+        self,
+        *,
+        text: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        emoji: undefined.UndefinedOr[emojis.Emoji] = undefined.UNDEFINED,
+    ) -> None:
+        self._text = text
+        self._emoji = emoji
 
     @property
     @typing_extensions.override
@@ -3163,11 +3527,14 @@ class PollAnswerBuilder(special_endpoints.PollAnswerBuilder):
         return {"poll_media": payload}
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class AutoModBlockMessageActionBuilder(special_endpoints.AutoModBlockMessageActionBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.AutoModBlockMessageActionBuilder`][]."""
 
-    _custom_message: str | None = attrs.field(alias="custom_message", default=None)
+    _custom_message: str | None
+
+    def __init__(self, *, custom_message: str | None = None) -> None:
+        self._custom_message = custom_message
 
     @property
     @typing_extensions.override
@@ -3184,11 +3551,14 @@ class AutoModBlockMessageActionBuilder(special_endpoints.AutoModBlockMessageActi
         return {"type": self.type, "metadata": {"custom_message": self.custom_message}}
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class AutoModSendAlertMessageActionBuilder(special_endpoints.AutoModSendAlertMessageActionBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.AutoModSendAlertMessageActionBuilder`][]."""
 
-    _channel_id: snowflakes.Snowflake = attrs.field(alias="channel_id")
+    _channel_id: snowflakes.Snowflake
+
+    def __init__(self, *, channel_id: snowflakes.Snowflake) -> None:
+        self._channel_id = channel_id
 
     @property
     @typing_extensions.override
@@ -3205,11 +3575,14 @@ class AutoModSendAlertMessageActionBuilder(special_endpoints.AutoModSendAlertMes
         return {"type": self.type, "metadata": {"channel_id": self.channel_id}}
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class AutoModTimeoutActionBuilder(special_endpoints.AutoModTimeoutActionBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.AutoModTimeoutActionBuilder`][]."""
 
-    _duration_seconds: int = attrs.field(alias="duration_seconds")
+    _duration_seconds: int
+
+    def __init__(self, *, duration_seconds: int) -> None:
+        self._duration_seconds = duration_seconds
 
     @property
     @typing_extensions.override
@@ -3226,7 +3599,7 @@ class AutoModTimeoutActionBuilder(special_endpoints.AutoModTimeoutActionBuilder)
         return {"type": self.type, "metadata": {"duration_seconds": self.duration_seconds}}
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class AutoModBlockMemberInteractionActionBuilder(special_endpoints.AutoModBlockMemberInteractionActionBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.AutoModBlockMemberInteractionActionBuilder`][]."""
 
@@ -3240,15 +3613,24 @@ class AutoModBlockMemberInteractionActionBuilder(special_endpoints.AutoModBlockM
         return {"type": self.type, "metadata": {}}
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class AutoModKeywordTriggerBuilder(special_endpoints.AutoModKeywordTriggerBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.AutoModKeywordTriggerBuilder`][]."""
 
-    _keyword_filter: list[str] = attrs.field(alias="keyword_filter", factory=list)
+    _keyword_filter: list[str]
+    _regex_patterns: list[str]
+    _allow_list: list[str]
 
-    _regex_patterns: list[str] = attrs.field(alias="regex_patterns", factory=list)
-
-    _allow_list: list[str] = attrs.field(alias="allow_list", factory=list)
+    def __init__(
+        self,
+        *,
+        keyword_filter: list[str] | None = None,
+        regex_patterns: list[str] | None = None,
+        allow_list: list[str] | None = None,
+    ) -> None:
+        self._keyword_filter = [] if keyword_filter is None else keyword_filter
+        self._regex_patterns = [] if regex_patterns is None else regex_patterns
+        self._allow_list = [] if allow_list is None else allow_list
 
     @property
     @typing_extensions.override
@@ -3279,7 +3661,7 @@ class AutoModKeywordTriggerBuilder(special_endpoints.AutoModKeywordTriggerBuilde
         }
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class AutoModSpamTriggerBuilder(special_endpoints.AutoModSpamTriggerBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.AutoModSpamTriggerBuilder`][]."""
 
@@ -3293,13 +3675,18 @@ class AutoModSpamTriggerBuilder(special_endpoints.AutoModSpamTriggerBuilder):
         return {}
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class AutoModKeywordPresetTriggerBuilder(special_endpoints.AutoModKeywordPresetTriggerBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.AutoModKeywordPresetTriggerBuilder`][]."""
 
-    _presets: list[auto_mod.AutoModKeywordPresetType] = attrs.field(alias="presets", factory=list)
+    _presets: list[auto_mod.AutoModKeywordPresetType]
+    _allow_list: list[str]
 
-    _allow_list: list[str] = attrs.field(alias="allow_list", factory=list)
+    def __init__(
+        self, *, presets: list[auto_mod.AutoModKeywordPresetType] | None = None, allow_list: list[str] | None = None
+    ) -> None:
+        self._presets = [] if presets is None else presets
+        self._allow_list = [] if allow_list is None else allow_list
 
     @property
     @typing_extensions.override
@@ -3321,13 +3708,16 @@ class AutoModKeywordPresetTriggerBuilder(special_endpoints.AutoModKeywordPresetT
         return {"presets": self.presets, "allow_list": self.allow_list}
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class AutoModMentionSpamTriggerBuilder(special_endpoints.AutoModMentionSpamTriggerBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.AutoModSpamTriggerBuilder`][]."""
 
-    _mention_total_limit: int = attrs.field(alias="mention_total_limit")
+    _mention_total_limit: int
+    _mention_raid_protection_enabled: bool
 
-    _mention_raid_protection_enabled: bool = attrs.field(alias="mention_raid_protection_enabled")
+    def __init__(self, *, mention_total_limit: int, mention_raid_protection_enabled: bool) -> None:
+        self._mention_total_limit = mention_total_limit
+        self._mention_raid_protection_enabled = mention_raid_protection_enabled
 
     @property
     @typing_extensions.override
@@ -3352,15 +3742,24 @@ class AutoModMentionSpamTriggerBuilder(special_endpoints.AutoModMentionSpamTrigg
         }
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
+@dataclasses.dataclass(slots=True, init=False, kw_only=True)
 class AutoModMemberProfileTriggerBuilder(special_endpoints.AutoModMemberProfileTriggerBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.AutoModMemberProfileTriggerBuilder`][]."""
 
-    _keyword_filter: list[str] = attrs.field(alias="keyword_filter", factory=list)
+    _keyword_filter: list[str]
+    _regex_patterns: list[str]
+    _allow_list: list[str]
 
-    _regex_patterns: list[str] = attrs.field(alias="regex_patterns", factory=list)
-
-    _allow_list: list[str] = attrs.field(alias="allow_list", factory=list)
+    def __init__(
+        self,
+        *,
+        keyword_filter: list[str] | None = None,
+        regex_patterns: list[str] | None = None,
+        allow_list: list[str] | None = None,
+    ) -> None:
+        self._keyword_filter = [] if keyword_filter is None else keyword_filter
+        self._regex_patterns = [] if regex_patterns is None else regex_patterns
+        self._allow_list = [] if allow_list is None else allow_list
 
     @property
     @typing_extensions.override
