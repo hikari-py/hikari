@@ -140,7 +140,7 @@ class TestEmbed:
         assert embed.color == colors.Color(0x00FF00)
         warn_deprecated.assert_called_once_with(
             "Embed(colour=...)",
-            removal_version="2.8.0",
+            removal_version="2.9.0",
             additional_info="Use 'color' instead, or build the embed with 'EmbedBuilder'.",
             quote=False,
         )
@@ -155,7 +155,7 @@ class TestEmbed:
 
         warn_deprecated.assert_called_once_with(
             "Embed.add_field",
-            removal_version="2.8.0",
+            removal_version="2.9.0",
             additional_info=(
                 "Use 'EmbedBuilder.add_field' instead. Embed is read-only now, so this returns a new "
                 "EmbedBuilder with the change applied and leaves this embed unchanged."

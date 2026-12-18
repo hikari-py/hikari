@@ -96,7 +96,7 @@ else:
     # Received embeds only carry URLs, so they decode to `files.URL`; hand-built ones can hold any resource.
     _Resource = files.URL
 
-_DEPRECATION_REMOVAL_VERSION: typing.Final[str] = "2.8.0"
+_DEPRECATION_REMOVAL_VERSION: typing.Final[str] = "2.9.0"
 
 
 class EmbedResource(structs.Model, files.Resource[files.AsyncReader], kw_only=True):
