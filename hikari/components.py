@@ -59,21 +59,19 @@ __all__: typing.Sequence[str] = (
 
 import typing
 
-import attrs
+import msgspec
 
 from hikari import channels
+from hikari import colors
 from hikari import emojis
 from hikari import files
 from hikari import undefined
 from hikari.internal import enums
+from hikari.internal import structs
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
     import concurrent.futures
-
-    from hikari import channels
-    from hikari import colors
-    from hikari import emojis
 
 
 @typing.final
@@ -290,25 +288,23 @@ class ContentScanFlag(enums.Flag):
     """This media was flagged as self-harm."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class PartialComponent:
+class PartialComponent(structs.Model, kw_only=True):
     """Base class for all component entities."""
 
-    type: ComponentType | int = attrs.field()
+    type: ComponentType
     """The type of component this is."""
 
-    id: int = attrs.field()
+    id: int
     """The ID of the interaction."""
 
 
 AllowedComponentsT = typing.TypeVar("AllowedComponentsT", bound="PartialComponent")
 
 
-@attrs.define(weakref_slot=False)
-class ActionRowComponent(PartialComponent, typing.Generic[AllowedComponentsT]):
+class ActionRowComponent(PartialComponent, typing.Generic[AllowedComponentsT], kw_only=True):
     """Represents a row of components."""
 
-    components: typing.Sequence[AllowedComponentsT] = attrs.field()
+    components: typing.Sequence[AllowedComponentsT]
     """Sequence of the components contained within this row."""
 
     @typing.overload
@@ -327,20 +323,19 @@ class ActionRowComponent(PartialComponent, typing.Generic[AllowedComponentsT]):
         return len(self.components)
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ButtonComponent(PartialComponent):
+class ButtonComponent(PartialComponent, kw_only=True):
     """Represents a button component."""
 
-    style: ButtonStyle | int = attrs.field(eq=False)
+    style: ButtonStyle
     """The button's style."""
 
-    label: str | None = attrs.field(eq=False)
+    label: str | None = None
     """Text label which appears on the button."""
 
-    emoji: emojis.Emoji | None = attrs.field(eq=False)
+    emoji: emojis.Emoji | None = None
     """Custom or unicode emoji which appears on the button."""
 
-    custom_id: str | None = attrs.field(hash=True)
+    custom_id: str | None = None
     """Developer defined identifier for this button (will be <= 100 characters).
 
     !!! note
@@ -352,96 +347,145 @@ class ButtonComponent(PartialComponent):
         * [`hikari.components.ButtonStyle.DANGER`][]
     """
 
-    url: str | None = attrs.field(eq=False)
+    url: str | None = None
     """Url for [`hikari.components.ButtonStyle.LINK`][] style buttons."""
 
-    is_disabled: bool = attrs.field(eq=False)
+    is_disabled: bool = msgspec.field(default=False, name="disabled")
     """Whether the button is disabled."""
 
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.type == other.type and self.id == other.id and self.custom_id == other.custom_id
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class SelectMenuOption:
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.type, self.id, self.custom_id))
+
+
+class SelectMenuOption(structs.Model, kw_only=True):
     """Represents an option for a [`hikari.components.SelectMenuComponent`][]."""
 
-    label: str = attrs.field()
+    label: str
     """User-facing name of the option, max 100 characters."""
 
-    value: str = attrs.field()
+    value: str
     """Dev-defined value of the option, max 100 characters."""
 
-    description: str | None = attrs.field()
+    description: str | None = None
     """Optional description of the option, max 100 characters."""
 
-    emoji: emojis.Emoji | None = attrs.field(eq=False)
+    emoji: emojis.Emoji | None = None
     """Custom or unicode emoji which appears on the button."""
 
-    is_default: bool = attrs.field()
+    is_default: bool = msgspec.field(default=False, name="default")
     """Whether this option will be selected by default."""
 
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return (
+            self.label == other.label
+            and self.value == other.value
+            and self.description == other.description
+            and self.is_default == other.is_default
+        )
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class SelectMenuComponent(PartialComponent):
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.label, self.value, self.description, self.is_default))
+
+
+class SelectMenuComponent(PartialComponent, kw_only=True):
     """Represents a select menu component."""
 
-    custom_id: str = attrs.field(hash=True)
+    custom_id: str
     """Developer defined identifier for this menu (will be <= 100 characters)."""
 
-    placeholder: str | None = attrs.field(eq=False)
+    placeholder: str | None = None
     """Custom placeholder text shown if nothing is selected, max 100 characters."""
 
-    min_values: int = attrs.field(eq=False)
+    min_values: int = 1
     """The minimum amount of options which must be chosen for this menu.
 
     This will be greater than or equal to 0 and will be less than or equal to
     [`hikari.components.SelectMenuComponent.max_values`][].
     """
 
-    max_values: int = attrs.field(eq=False)
+    max_values: int = 1
     """The minimum amount of options which can be chosen for this menu.
 
     This will be less than or equal to 25 and will be greater than or equal to
     [`hikari.components.SelectMenuComponent.min_values`][].
     """
 
-    is_disabled: bool = attrs.field(eq=False)
+    is_disabled: bool = msgspec.field(default=False, name="disabled")
     """Whether the select menu is disabled."""
 
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.type == other.type and self.id == other.id and self.custom_id == other.custom_id
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class TextSelectMenuComponent(SelectMenuComponent):
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.type, self.id, self.custom_id))
+
+
+class TextSelectMenuComponent(SelectMenuComponent, kw_only=True):
     """Represents a text select menu component."""
 
-    options: typing.Sequence[SelectMenuOption] = attrs.field(eq=False)
+    options: typing.Sequence[SelectMenuOption] = msgspec.field(default=[])
     """Sequence of up to 25 of the options set for this menu."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class ChannelSelectMenuComponent(SelectMenuComponent):
+class ChannelSelectMenuComponent(SelectMenuComponent, kw_only=True):
     """Represents a channel select menu component."""
 
-    channel_types: typing.Sequence[int | channels.ChannelType] = attrs.field(eq=False)
+    channel_types: typing.Sequence[channels.ChannelType] = msgspec.field(default=[])
     """The valid channel types for this menu."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class TextInputComponent(PartialComponent):
+class TextInputComponent(PartialComponent, kw_only=True):
     """Represents a text input component."""
 
-    custom_id: str = attrs.field(repr=True)
+    custom_id: str
     """Developer set custom ID used for identifying interactions with this modal."""
 
-    value: str = attrs.field(repr=True)
+    value: str
     """Value provided for this text input."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class MediaResource(files.Resource[files.AsyncReader]):
+class MediaResource(structs.Model, files.Resource[files.AsyncReader], kw_only=True):
     """Represents a media resource."""
 
-    resource: files.Resource[files.AsyncReader] = attrs.field(repr=True)
+    __repr_fields__ = ("resource", "width", "height", "content_type", "loading_state")
+
+    resource: files.Resource[files.AsyncReader]
     """The resource this object wraps around."""
 
-    proxy_resource: files.Resource[files.AsyncReader] | None = attrs.field(default=None, repr=False)
+    proxy_resource: files.Resource[files.AsyncReader] | None = None
     """The proxied version of the resource, or [`None`][] if not present.
 
     !!! note
@@ -450,28 +494,28 @@ class MediaResource(files.Resource[files.AsyncReader]):
         populated on any received embed attached to a message event.
     """
 
-    width: undefined.UndefinedNoneOr[int] = attrs.field(repr=True)
+    width: undefined.UndefinedNoneOr[int]
     """The width of media item."""
 
-    height: undefined.UndefinedNoneOr[int] = attrs.field(repr=True)
+    height: undefined.UndefinedNoneOr[int]
     """The height of the media item."""
 
-    content_type: undefined.UndefinedNoneOr[str] = attrs.field(repr=True)
+    content_type: undefined.UndefinedNoneOr[str]
     """The content type of the media item."""
 
-    loading_state: undefined.UndefinedNoneOr[MediaLoadingType] = attrs.field(repr=True)
+    loading_state: undefined.UndefinedNoneOr[MediaLoadingType]
     """The loading state of the media item."""
 
-    placeholder: undefined.UndefinedNoneOr[str] = attrs.field(default=undefined.UNDEFINED, repr=False)
+    placeholder: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED
     """A thumbhash placeholder of the media item, if it is an image or video."""
 
-    placeholder_version: undefined.UndefinedNoneOr[int] = attrs.field(default=undefined.UNDEFINED, repr=False)
+    placeholder_version: undefined.UndefinedNoneOr[int] = undefined.UNDEFINED
     """The version of the placeholder."""
 
-    flags: undefined.UndefinedOr[MediaResourceFlag] = attrs.field(default=undefined.UNDEFINED, repr=False)
+    flags: undefined.UndefinedOr[MediaResourceFlag] = undefined.UNDEFINED
     """The flags of the media item."""
 
-    content_scan_flags: undefined.UndefinedOr[ContentScanFlag] = attrs.field(default=undefined.UNDEFINED, repr=False)
+    content_scan_flags: undefined.UndefinedOr[ContentScanFlag] = undefined.UNDEFINED
     """The results of Discord's content scanning of the media item.
 
     Scanning can finish after the message was sent, so this may be
@@ -520,100 +564,92 @@ class MediaResource(files.Resource[files.AsyncReader]):
         return self.resource.stream(executor=executor, head_only=head_only)
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class SectionComponent(PartialComponent):
+class SectionComponent(PartialComponent, kw_only=True):
     """Represents a section component."""
 
-    components: typing.Sequence[SectionComponentTypesT] = attrs.field()
+    components: typing.Sequence[SectionComponentTypesT]
     """The sections components."""
 
-    accessory: SectionAccessoryTypesT = attrs.field()
+    accessory: SectionAccessoryTypesT
     """The sections accessory."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class ThumbnailComponent(PartialComponent):
+class ThumbnailComponent(PartialComponent, kw_only=True):
     """Represents a thumbnail component."""
 
-    media: MediaResource = attrs.field()
+    media: MediaResource
     """The media for the thumbnail."""
 
-    description: str | None = attrs.field()
+    description: str | None = None
     """The description of the thumbnail."""
 
-    is_spoiler: bool = attrs.field()
+    is_spoiler: bool = msgspec.field(default=False, name="spoiler")
     """Whether the thumbnail is marked as a spoiler."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class TextDisplayComponent(PartialComponent):
+class TextDisplayComponent(PartialComponent, kw_only=True):
     """Represents a text display component."""
 
-    content: str = attrs.field()
+    content: str
     """The content of the text display."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class MediaGalleryComponent(PartialComponent):
+class MediaGalleryComponent(PartialComponent, kw_only=True):
     """Represents a media gallery component."""
 
-    items: typing.Sequence[MediaGalleryItem] = attrs.field()
+    items: typing.Sequence[MediaGalleryItem]
     """The media gallery's items."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class MediaGalleryItem:
+class MediaGalleryItem(structs.Model, kw_only=True):
     """Represents a media gallery item."""
 
-    media: MediaResource = attrs.field()
+    media: MediaResource
     """The media for the gallery item."""
 
-    description: str | None = attrs.field()
+    description: str | None = None
     """The description of the gallery item."""
 
-    is_spoiler: bool = attrs.field()
+    is_spoiler: bool = msgspec.field(default=False, name="spoiler")
     """Whether the gallery item is marked as a spoiler."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class SeparatorComponent(PartialComponent):
+class SeparatorComponent(PartialComponent, kw_only=True):
     """Represents the separator component."""
 
-    spacing: SpacingType = attrs.field()
+    spacing: SpacingType
     """The spacing for the separator."""
 
-    divider: bool = attrs.field()
+    divider: bool = False
     """If there is a divider for the separator."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class FileComponent(PartialComponent):
+class FileComponent(PartialComponent, kw_only=True):
     """Represents a file component."""
 
-    file: MediaResource = attrs.field()
+    file: MediaResource
     """The media for the file."""
 
-    is_spoiler: bool = attrs.field()
+    is_spoiler: bool = msgspec.field(default=False, name="spoiler")
     """If the file has a spoiler."""
 
-    name: str | None = attrs.field()
+    name: str | None = None
     """The name of the file, if provided by Discord."""
 
-    size: int | None = attrs.field()
+    size: int | None = None
     """The size of the file in bytes, if provided by Discord."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class ContainerComponent(PartialComponent):
+class ContainerComponent(PartialComponent, kw_only=True):
     """Represents a container component."""
 
-    accent_color: colors.Color | None = attrs.field()
+    accent_color: colors.Color | None
     """The accent colour for the container."""
 
-    is_spoiler: bool = attrs.field()
+    is_spoiler: bool = msgspec.field(default=False, name="spoiler")
     """Whether the container is marked as a spoiler."""
 
-    components: typing.Sequence[ContainerTypesT] = attrs.field()
+    components: typing.Sequence[ContainerTypesT]
     """The components within the container."""
 
 

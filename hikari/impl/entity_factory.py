@@ -79,6 +79,9 @@ if typing.TYPE_CHECKING:
         "ThreadOnlyChannelT", channel_models.GuildForumChannel, channel_models.GuildMediaChannel
     )
     ThreadChannelT = typing.TypeVar("ThreadChannelT", bound=channel_models.GuildThreadChannel)
+    EmojiModelT = typing.TypeVar(
+        "EmojiModelT", presence_models.RichActivity, component_models.ButtonComponent, component_models.SelectMenuOption
+    )
 
 
 _LOGGER: typing.Final[logging.Logger] = logging.getLogger("hikari.entity_factory")
@@ -1397,6 +1400,14 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
         return self.deserialize_unicode_emoji(payload)
 
+    def _convert_with_emoji(self, payload: data_binding.JSONObject, tp: type[EmojiModelT]) -> EmojiModelT:
+        # Emojis are untagged unicode/custom emojis, so they are set after decoding.
+        model = structs.convert({**payload, "emoji": None}, tp, self._app)
+        if raw_emoji := payload.get("emoji"):
+            model = model.replace(emoji=self.deserialize_emoji(raw_emoji))
+
+        return model
+
     ##################
     # GATEWAY MODELS #
     ##################
@@ -2237,85 +2248,26 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         return top_level_components
 
     def _deserialize_button(self, payload: data_binding.JSONObject) -> component_models.ButtonComponent:
-        emoji_payload = payload.get("emoji")
-        return component_models.ButtonComponent(
-            type=component_models.ComponentType(payload["type"]),
-            id=payload["id"],
-            style=component_models.ButtonStyle(payload["style"]),
-            label=payload.get("label"),
-            emoji=self.deserialize_emoji(emoji_payload) if emoji_payload else None,
-            custom_id=payload.get("custom_id"),
-            url=payload.get("url"),
-            is_disabled=payload.get("disabled", False),
-        )
+        return self._convert_with_emoji(payload, component_models.ButtonComponent)
 
     def _deserialize_select_menu(self, payload: data_binding.JSONObject) -> component_models.SelectMenuComponent:
-        return component_models.SelectMenuComponent(
-            type=component_models.ComponentType(payload["type"]),
-            id=payload["id"],
-            custom_id=payload["custom_id"],
-            placeholder=payload.get("placeholder"),
-            min_values=payload.get("min_values", 1),
-            max_values=payload.get("max_values", 1),
-            is_disabled=payload.get("disabled", False),
-        )
+        return structs.convert(payload, component_models.SelectMenuComponent, self._app)
 
     def _deserialize_text_select_menu(
         self, payload: data_binding.JSONObject
     ) -> component_models.TextSelectMenuComponent:
-        options: list[component_models.SelectMenuOption] = []
-        if "options" in payload:
-            for option_payload in payload["options"]:
-                emoji = None
-                if emoji_payload := option_payload.get("emoji"):
-                    emoji = self.deserialize_emoji(emoji_payload)
-
-                options.append(
-                    component_models.SelectMenuOption(
-                        label=option_payload["label"],
-                        value=option_payload["value"],
-                        description=option_payload.get("description"),
-                        emoji=emoji,
-                        is_default=option_payload.get("default", False),
-                    )
-                )
-
-        return component_models.TextSelectMenuComponent(
-            type=component_models.ComponentType(payload["type"]),
-            id=payload["id"],
-            custom_id=payload["custom_id"],
-            options=options,
-            placeholder=payload.get("placeholder"),
-            min_values=payload.get("min_values", 1),
-            max_values=payload.get("max_values", 1),
-            is_disabled=payload.get("disabled", False),
-        )
+        options = [
+            self._convert_with_emoji(option, component_models.SelectMenuOption) for option in payload.get("options", ())
+        ]
+        return structs.convert({**payload, "options": options}, component_models.TextSelectMenuComponent, self._app)
 
     def _deserialize_channel_select_menu(
         self, payload: data_binding.JSONObject
     ) -> component_models.ChannelSelectMenuComponent:
-        channel_types: list[int | channel_models.ChannelType] = []
-        if "channel_types" in payload:
-            channel_types.extend(channel_models.ChannelType(t) for t in payload["channel_types"])
-
-        return component_models.ChannelSelectMenuComponent(
-            type=component_models.ComponentType(payload["type"]),
-            id=payload["id"],
-            custom_id=payload["custom_id"],
-            channel_types=channel_types,
-            placeholder=payload.get("placeholder"),
-            min_values=payload.get("min_values", 1),
-            max_values=payload.get("max_values", 1),
-            is_disabled=payload.get("disabled", False),
-        )
+        return structs.convert(payload, component_models.ChannelSelectMenuComponent, self._app)
 
     def _deserialize_text_input(self, payload: data_binding.JSONObject) -> component_models.TextInputComponent:
-        return component_models.TextInputComponent(
-            type=component_models.ComponentType(payload["type"]),
-            id=payload["id"],
-            custom_id=payload["custom_id"],
-            value=payload["value"],
-        )
+        return structs.convert(payload, component_models.TextInputComponent, self._app)
 
     def _deserialize_media(self, payload: data_binding.JSONObject) -> component_models.MediaResource:
         height: undefined.UndefinedNoneOr[int] = undefined.UNDEFINED
@@ -2400,54 +2352,30 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         )
 
     def _deserialize_thumbnail_component(self, payload: data_binding.JSONObject) -> component_models.ThumbnailComponent:
-        return component_models.ThumbnailComponent(
-            type=component_models.ComponentType.THUMBNAIL,
-            id=payload["id"],
-            media=self._deserialize_media(payload["media"]),
-            description=payload.get("description", None),
-            is_spoiler=payload.get("spoiler", False),
-        )
+        payload = {**payload, "media": self._deserialize_media(payload["media"])}
+        return structs.convert(payload, component_models.ThumbnailComponent, self._app)
 
     def _deserialize_text_display_component(
         self, payload: data_binding.JSONObject
     ) -> component_models.TextDisplayComponent:
-        return component_models.TextDisplayComponent(
-            type=component_models.ComponentType.TEXT_DISPLAY, id=payload["id"], content=payload["content"]
-        )
+        return structs.convert(payload, component_models.TextDisplayComponent, self._app)
 
     def _deserialize_media_gallery_component(
         self, payload: data_binding.JSONObject
     ) -> component_models.MediaGalleryComponent:
-        return component_models.MediaGalleryComponent(
-            type=component_models.ComponentType.MEDIA_GALLERY,
-            id=payload["id"],
-            items=[self._deserialize_media_gallery_item(item) for item in payload["items"]],
-        )
+        items = [self._deserialize_media_gallery_item(item) for item in payload["items"]]
+        return structs.convert({**payload, "items": items}, component_models.MediaGalleryComponent, self._app)
 
     def _deserialize_media_gallery_item(self, payload: data_binding.JSONObject) -> component_models.MediaGalleryItem:
-        return component_models.MediaGalleryItem(
-            media=self._deserialize_media(payload["media"]),
-            description=payload.get("description"),
-            is_spoiler=payload.get("spoiler", False),
-        )
+        payload = {**payload, "media": self._deserialize_media(payload["media"])}
+        return structs.convert(payload, component_models.MediaGalleryItem, self._app)
 
     def _deserialize_separator_component(self, payload: data_binding.JSONObject) -> component_models.SeparatorComponent:
-        return component_models.SeparatorComponent(
-            type=component_models.ComponentType.SEPARATOR,
-            id=payload["id"],
-            spacing=component_models.SpacingType(payload["spacing"]),
-            divider=payload.get("divider", False),
-        )
+        return structs.convert(payload, component_models.SeparatorComponent, self._app)
 
     def _deserialize_file_component(self, payload: data_binding.JSONObject) -> component_models.FileComponent:
-        return component_models.FileComponent(
-            type=component_models.ComponentType.FILE,
-            id=payload["id"],
-            file=self._deserialize_media(payload["file"]),
-            is_spoiler=payload.get("spoiler", False),
-            name=payload.get("name"),
-            size=payload.get("size"),
-        )
+        payload = {**payload, "file": self._deserialize_media(payload["file"])}
+        return structs.convert(payload, component_models.FileComponent, self._app)
 
     def _deserialize_container_component(self, payload: data_binding.JSONObject) -> component_models.ContainerComponent:
         components: list[component_models.ContainerTypesT] = []
@@ -2988,8 +2916,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     def _deserialize_rich_activity(self, payload: data_binding.JSONObject) -> presence_models.RichActivity:
         # Discord sends millisecond timestamps, the party size as a pair and the application ID outside the assets.
-        # Emojis are untagged unicode/custom emojis, so they are set after decoding.
-        activity = {**payload, "created_at": time.unix_epoch_to_datetime(payload["created_at"]), "emoji": None}
+        activity = {**payload, "created_at": time.unix_epoch_to_datetime(payload["created_at"])}
 
         if "timestamps" in payload:
             activity["timestamps"] = {
@@ -3005,11 +2932,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if "assets" in payload:
             activity["assets"] = {**payload["assets"], "application_id": payload.get("application_id")}
 
-        rich_activity = structs.convert(activity, presence_models.RichActivity, self._app)
-        if (raw_emoji := payload.get("emoji")) is not None:
-            rich_activity = rich_activity.replace(emoji=self.deserialize_emoji(raw_emoji))
-
-        return rich_activity
+        return self._convert_with_emoji(activity, presence_models.RichActivity)
 
     @typing_extensions.override
     def deserialize_member_presence(
