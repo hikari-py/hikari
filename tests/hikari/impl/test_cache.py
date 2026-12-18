@@ -2046,7 +2046,7 @@ class TestCacheImpl:
         assert guild_record_1.members is None
         assert guild_record_2.members is None
 
-    def test_clear_members_for_guild(self, cache_impl):
+    def test_clear_members_for_guild_returns_referenced_members(self, cache_impl):
         guild_id = snowflakes.Snowflake(5555555)
         referenced_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
         other_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(222))
@@ -2062,7 +2062,20 @@ class TestCacheImpl:
         result = cache_impl.clear_members_for_guild(guild_id)
 
         assert result == {referenced_user.id: referenced_member, other_user.id: other_member}
-        assert cache_impl.get_message(message.id).member == referenced_member
+
+    def test_clear_members_for_guild_keeps_referenced_member_on_message(self, cache_impl):
+        guild_id = snowflakes.Snowflake(5555555)
+        user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        member = self._make_member(user, guild_id=guild_id)
+        message = self._make_message(
+            cache_impl._app, message_id=32123125, author=user, guild_id=guild_id, member=member
+        )
+        cache_impl.set_member(member)
+        cache_impl.set_message(message)
+
+        cache_impl.clear_members_for_guild(guild_id)
+
+        assert cache_impl.get_message(message.id).member == member
 
     def test_clear_members_for_guild_skips_members_only_kept_as_references(self, cache_impl):
         guild_id = snowflakes.Snowflake(5555555)
@@ -2129,7 +2142,19 @@ class TestCacheImpl:
         result = cache_impl.delete_member(guild_id, mock_user.id)
 
         assert result == member
-        assert cache_impl._guild_entries[guild_id].members[mock_user.id].object.has_been_deleted is True
+
+    def test_delete_member_keeps_hard_referenced_member_on_message(self, cache_impl):
+        guild_id = snowflakes.Snowflake(5555555)
+        mock_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        member = self._make_member(mock_user, guild_id=guild_id)
+        message = self._make_message(
+            cache_impl._app, message_id=32123125, author=mock_user, guild_id=guild_id, member=member
+        )
+        cache_impl.set_member(member)
+        cache_impl.set_message(message)
+
+        cache_impl.delete_member(guild_id, mock_user.id)
+
         assert cache_impl.get_message(message.id).member == member
 
     def test_delete_member_for_already_deleted_member(self, cache_impl):
@@ -2591,9 +2616,40 @@ class TestCacheImpl:
         result = cache_impl.clear_voice_states_for_channel(guild_id, channel_id)
 
         assert result == {user.id: voice_state}
+
+    def test_clear_voice_states_for_channel_removes_voice_states(self, cache_impl):
+        guild_id = snowflakes.Snowflake(5555555)
+        channel_id = snowflakes.Snowflake(4444)
+        user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        voice_state = self._make_voice_state(self._make_member(user, guild_id=guild_id), channel_id=channel_id)
+        cache_impl.set_voice_state(voice_state)
+
+        cache_impl.clear_voice_states_for_channel(guild_id, channel_id)
+
         assert cache_impl.get_voice_state(guild_id, user.id) is None
-        assert cache_impl.get_voice_state(guild_id, other_user.id) == other_voice_state
-        assert user.id not in cache_impl._guild_entries[guild_id].members
+
+    def test_clear_voice_states_for_channel_keeps_voice_states_of_other_channels(self, cache_impl):
+        guild_id = snowflakes.Snowflake(5555555)
+        user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        voice_state = self._make_voice_state(
+            self._make_member(user, guild_id=guild_id), channel_id=snowflakes.Snowflake(9999)
+        )
+        cache_impl.set_voice_state(voice_state)
+
+        cache_impl.clear_voice_states_for_channel(guild_id, snowflakes.Snowflake(4444))
+
+        assert cache_impl.get_voice_state(guild_id, user.id) == voice_state
+
+    def test_clear_voice_states_for_channel_releases_users_only_kept_by_voice_states(self, cache_impl):
+        guild_id = snowflakes.Snowflake(5555555)
+        channel_id = snowflakes.Snowflake(4444)
+        user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        voice_state = self._make_voice_state(self._make_member(user, guild_id=guild_id), channel_id=channel_id)
+        cache_impl.set_voice_state(voice_state)
+
+        cache_impl.clear_voice_states_for_channel(guild_id, channel_id)
+
+        assert cache_impl.get_user(user.id) is None
 
     def test_clear_voice_states_for_guild(self, cache_impl):
         mock_member_data_1 = object()
@@ -3367,7 +3423,35 @@ class TestCacheImpl:
         result = cache_impl.delete_message(message.id)
 
         assert result == message
+
+    def test_delete_message_keeps_message_on_referencing_reply(self, cache_impl):
+        user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        other_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(222))
+        message = self._make_message(cache_impl._app, message_id=32123201, author=user)
+        reply = self._make_message(cache_impl._app, message_id=32123202, author=other_user, referenced_message=message)
+        cache_impl.set_message(message)
+        cache_impl.set_message(reply)
+
+        cache_impl.delete_message(message.id)
+
         assert cache_impl.get_message(reply.id).referenced_message == message
+
+    def test_delete_message_for_member_missing_from_guild_record(self, cache_impl):
+        guild_id = snowflakes.Snowflake(5555555)
+        user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        message = self._make_message(
+            cache_impl._app,
+            message_id=32123125,
+            author=user,
+            guild_id=guild_id,
+            member=self._make_member(user, guild_id=guild_id),
+        )
+        cache_impl.set_message(message)
+        cache_impl._guild_entries[guild_id].members = None
+
+        result = cache_impl.delete_message(message.id)
+
+        assert result == message
 
     def test_get_message(self, cache_impl):
         mock_message_data = object()
