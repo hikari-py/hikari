@@ -216,7 +216,7 @@ class TestPartialWebhook:
         assert str(webhook) == "not a webhook"
 
     def test_str_when_name_is_None(self, webhook):
-        webhook.name = None
+        webhook = webhook.replace(name=None)
         assert str(webhook) == "Unnamed webhook ID 987654321"
 
     def test_mention_property(self, webhook):
@@ -231,7 +231,7 @@ class TestPartialWebhook:
         assert result.url == "https://cdn.discordapp.com/avatars/987654321/hook.jpeg?size=2048"
 
     def test_make_avatar_url_when_no_avatar(self, webhook):
-        webhook.avatar_hash = None
+        webhook = webhook.replace(avatar_hash=None)
 
         assert webhook.make_avatar_url() is None
 
@@ -257,7 +257,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_delete(self, webhook):
-        webhook.token = None
+        webhook = webhook.replace(token=None)
 
         await webhook.delete()
 
@@ -265,7 +265,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_delete_uses_token_property(self, webhook):
-        webhook.token = "123321"
+        webhook = webhook.replace(token="123321")
 
         await webhook.delete()
 
@@ -273,7 +273,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_delete_use_token_is_true(self, webhook):
-        webhook.token = "322312"
+        webhook = webhook.replace(token="322312")
 
         await webhook.delete(use_token=True)
 
@@ -281,7 +281,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_delete_use_token_is_true_without_token(self, webhook):
-        webhook.token = None
+        webhook = webhook.replace(token=None)
 
         with pytest.raises(ValueError, match="This webhook's token is unknown, so cannot be used"):
             await webhook.delete(use_token=True)
@@ -290,7 +290,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_delete_use_token_is_false(self, webhook):
-        webhook.token = "322312"
+        webhook = webhook.replace(token="322312")
 
         await webhook.delete(use_token=False)
 
@@ -298,7 +298,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_edit(self, webhook):
-        webhook.token = None
+        webhook = webhook.replace(token=None)
         webhook.app.rest.edit_webhook.return_value = mock.Mock(webhooks.IncomingWebhook)
         mock_avatar = object()
 
@@ -311,7 +311,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_edit_uses_token_property(self, webhook):
-        webhook.token = "aye"
+        webhook = webhook.replace(token="aye")
         webhook.app.rest.edit_webhook.return_value = mock.Mock(webhooks.IncomingWebhook)
         mock_avatar = object()
 
@@ -324,7 +324,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_edit_when_use_token_is_true(self, webhook):
-        webhook.token = "owoowow"
+        webhook = webhook.replace(token="owoowow")
         webhook.app.rest.edit_webhook.return_value = mock.Mock(webhooks.IncomingWebhook)
         mock_avatar = object()
 
@@ -337,7 +337,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_edit_when_use_token_is_true_and_no_token(self, webhook):
-        webhook.token = None
+        webhook = webhook.replace(token=None)
 
         with pytest.raises(ValueError, match="This webhook's token is unknown, so cannot be used"):
             await webhook.edit(use_token=True)
@@ -346,7 +346,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_edit_when_use_token_is_false(self, webhook):
-        webhook.token = "owoowow"
+        webhook = webhook.replace(token="owoowow")
         webhook.app.rest.edit_webhook.return_value = mock.Mock(webhooks.IncomingWebhook)
         mock_avatar = object()
 
@@ -367,7 +367,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_fetch_self(self, webhook):
-        webhook.token = None
+        webhook = webhook.replace(token=None)
         webhook.app.rest.fetch_webhook.return_value = mock.Mock(webhooks.IncomingWebhook)
 
         result = await webhook.fetch_self()
@@ -377,7 +377,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_fetch_self_uses_token_property(self, webhook):
-        webhook.token = "no gnomo"
+        webhook = webhook.replace(token="no gnomo")
         webhook.app.rest.fetch_webhook.return_value = mock.Mock(webhooks.IncomingWebhook)
 
         result = await webhook.fetch_self()
@@ -387,7 +387,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_fetch_self_when_use_token_is_true(self, webhook):
-        webhook.token = "no momo"
+        webhook = webhook.replace(token="no momo")
         webhook.app.rest.fetch_webhook.return_value = mock.Mock(webhooks.IncomingWebhook)
 
         result = await webhook.fetch_self(use_token=True)
@@ -397,7 +397,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_fetch_self_when_use_token_is_true_without_token_property(self, webhook):
-        webhook.token = None
+        webhook = webhook.replace(token=None)
 
         with pytest.raises(ValueError, match="This webhook's token is unknown, so cannot be used"):
             await webhook.fetch_self(use_token=True)
@@ -406,7 +406,7 @@ class TestIncomingWebhook:
 
     @pytest.mark.asyncio
     async def test_fetch_self_when_use_token_is_false(self, webhook):
-        webhook.token = "no momo"
+        webhook = webhook.replace(token="no momo")
         webhook.app.rest.fetch_webhook.return_value = mock.Mock(webhooks.IncomingWebhook)
 
         result = await webhook.fetch_self(use_token=False)

@@ -34,25 +34,25 @@ __all__: typing.Sequence[str] = (
 import abc
 import typing
 
-import attrs
+import msgspec
 
 from hikari import channels as channels_
+from hikari import guilds as guilds_
 from hikari import snowflakes
+from hikari import traits
 from hikari import undefined
 from hikari import urls
-from hikari.internal import attrs_extensions
+from hikari import users as users_
 from hikari.internal import enums
 from hikari.internal import routes
+from hikari.internal import structs
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
     from hikari import embeds as embeds_
     from hikari import files
     from hikari import files as files_
-    from hikari import guilds as guilds_
     from hikari import messages as messages_
-    from hikari import traits
-    from hikari import users as users_
     from hikari.api import special_endpoints
 
 
@@ -467,29 +467,27 @@ class ExecutableWebhook(abc.ABC):
         await self.app.rest.delete_webhook_message(self.webhook_id, token=self.token, message=message)
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PartialWebhook(snowflakes.Unique):
+class PartialWebhook(snowflakes.Unique, structs.AppAware, kw_only=True):
     """Base class for all webhook implementations."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("id", "type", "name")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    type: WebhookType | int = attrs.field(eq=False, hash=False, repr=True)
+    type: WebhookType
     """The type of the webhook."""
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
+    name: str
     """The name of the webhook."""
 
-    avatar_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    avatar_hash: str | None = msgspec.field(name="avatar")
     """The avatar hash of the webhook."""
 
-    application_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    application_id: snowflakes.Snowflake | None = None
     """The ID of the application that created this webhook."""
 
     @typing_extensions.override
@@ -571,8 +569,7 @@ class PartialWebhook(snowflakes.Unique):
         )
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class IncomingWebhook(PartialWebhook, ExecutableWebhook):
+class IncomingWebhook(PartialWebhook, ExecutableWebhook, kw_only=True):
     """Represents an incoming webhook object on Discord.
 
     This is an endpoint that can have messages sent to it using standard
@@ -580,13 +577,15 @@ class IncomingWebhook(PartialWebhook, ExecutableWebhook):
     send informational messages to specific channels.
     """
 
-    channel_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = ("id", "type", "name", "channel_id", "guild_id", "author")
+
+    channel_id: snowflakes.Snowflake
     """The channel ID this webhook is for."""
 
-    guild_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    guild_id: snowflakes.Snowflake
     """The guild ID of the webhook."""
 
-    author: users_.User | None = attrs.field(eq=False, hash=False, repr=True)
+    author: users_.UserImpl | None = msgspec.field(default=None, name="user")
     """The user that created the webhook.
 
     !!! note
@@ -594,7 +593,7 @@ class IncomingWebhook(PartialWebhook, ExecutableWebhook):
         rather than bot authorization or when received within audit logs.
     """
 
-    token: str | None = attrs.field(eq=False, hash=False, repr=False)
+    token: str | None = None
     """The token for the webhook.
 
     !!! note
@@ -789,31 +788,32 @@ class IncomingWebhook(PartialWebhook, ExecutableWebhook):
         return webhook
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ChannelFollowerWebhook(PartialWebhook):
+class ChannelFollowerWebhook(PartialWebhook, kw_only=True):
     """Represents a channel follower webhook object on Discord."""
 
-    channel_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = ("id", "type", "name", "channel_id", "guild_id", "author", "source_channel", "source_guild")
+
+    channel_id: snowflakes.Snowflake
     """The channel ID this webhook is for."""
 
-    guild_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    guild_id: snowflakes.Snowflake
     """The guild ID of the webhook."""
 
-    author: users_.User | None = attrs.field(eq=False, hash=False, repr=True)
+    author: users_.UserImpl | None = msgspec.field(default=None, name="user")
     """The user that created the webhook.
 
     !!! note
         This will be [`None`][] when received within an audit log.
     """
 
-    source_channel: channels_.PartialChannel | None = attrs.field(eq=False, hash=False, repr=True)
+    source_channel: channels_.PartialChannel | None = None
     """The partial object of the channel this webhook is following.
 
     This will be [`None`][] when the user that followed the channel is no
     longer in the source guild or has lost access to the source channel.
     """
 
-    source_guild: guilds_.PartialGuild | None = attrs.field(eq=False, hash=False, repr=True)
+    source_guild: guilds_.PartialGuild | None = None
     """The partial object of the guild this webhook is following.
 
     This will be [`None`][] when the user that followed the channel is no
@@ -939,12 +939,23 @@ class ChannelFollowerWebhook(PartialWebhook):
         return webhook
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ApplicationWebhook(PartialWebhook):
+class ApplicationWebhook(PartialWebhook, kw_only=True):
     """Represents an application webhook object on Discord.
 
     This is from the interactions flow.
     """
 
-    application_id: snowflakes.Snowflake = attrs.field()
+    __repr_fields__ = ("id", "type", "name", "application_id")
+
+    application_id: snowflakes.Snowflake  # pyright: ignore[reportGeneralTypeIssues]
     # <<inherited docstring from PartialWebhook>>.
+
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.id == other.id and self.application_id == other.application_id
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.id, self.application_id))

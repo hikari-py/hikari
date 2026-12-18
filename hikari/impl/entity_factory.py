@@ -3479,71 +3479,24 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_incoming_webhook(self, payload: data_binding.JSONObject) -> webhook_models.IncomingWebhook:
-        application_id: snowflakes.Snowflake | None = None
-        if (raw_application_id := payload.get("application_id")) is not None:
-            application_id = snowflakes.Snowflake(raw_application_id)
-
-        return webhook_models.IncomingWebhook(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            type=webhook_models.WebhookType(payload["type"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            channel_id=snowflakes.Snowflake(payload["channel_id"]),
-            author=self.deserialize_user(payload["user"]) if "user" in payload else None,
-            name=payload["name"],
-            avatar_hash=payload["avatar"],
-            token=payload.get("token"),
-            application_id=application_id,
-        )
+        return structs.convert(payload, webhook_models.IncomingWebhook, self._app)
 
     @typing_extensions.override
     def deserialize_channel_follower_webhook(
         self, payload: data_binding.JSONObject
     ) -> webhook_models.ChannelFollowerWebhook:
-        application_id: snowflakes.Snowflake | None = None
-        if raw_application_id := payload.get("application_id"):
-            application_id = snowflakes.Snowflake(raw_application_id)
-
-        source_channel: channel_models.PartialChannel | None = None
         if raw_source_channel := payload.get("source_channel"):
-            # In this case the channel type isn't provided as we can safely
-            # assume it's a news channel.
-            raw_source_channel.setdefault("type", channel_models.ChannelType.GUILD_NEWS)
-            source_channel = self.deserialize_partial_channel(raw_source_channel)
+            # The channel type isn't provided as we can safely assume it's a news channel.
+            payload = {
+                **payload,
+                "source_channel": {"type": channel_models.ChannelType.GUILD_NEWS, **raw_source_channel},
+            }
 
-        source_guild: guild_models.PartialGuild | None = None
-        if source_guild_payload := payload.get("source_guild"):
-            source_guild = guild_models.PartialGuild(
-                app=self._app,
-                id=snowflakes.Snowflake(source_guild_payload["id"]),
-                name=source_guild_payload["name"],
-                icon_hash=source_guild_payload.get("icon"),
-            )
-
-        return webhook_models.ChannelFollowerWebhook(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            type=webhook_models.WebhookType(payload["type"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            channel_id=snowflakes.Snowflake(payload["channel_id"]),
-            author=self.deserialize_user(payload["user"]) if "user" in payload else None,
-            name=payload["name"],
-            avatar_hash=payload["avatar"],
-            application_id=application_id,
-            source_channel=source_channel,
-            source_guild=source_guild,
-        )
+        return structs.convert(payload, webhook_models.ChannelFollowerWebhook, self._app)
 
     @typing_extensions.override
     def deserialize_application_webhook(self, payload: data_binding.JSONObject) -> webhook_models.ApplicationWebhook:
-        return webhook_models.ApplicationWebhook(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            type=webhook_models.WebhookType(payload["type"]),
-            name=payload["name"],
-            avatar_hash=payload["avatar"],
-            application_id=snowflakes.Snowflake(payload["application_id"]),
-        )
+        return structs.convert(payload, webhook_models.ApplicationWebhook, self._app)
 
     @typing_extensions.override
     def deserialize_webhook(self, payload: data_binding.JSONObject) -> webhook_models.PartialWebhook:
