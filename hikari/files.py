@@ -623,18 +623,13 @@ class _WebReaderAsyncReaderContextManagerImpl(AsyncReaderContextManager[WebReade
     async def __aenter__(self) -> WebReader:
         method = "HEAD" if self._head_only else "GET"
 
-        entered_ctx: typing.AsyncContextManager[aiohttp.ClientResponse] | None = None
+        ctx: typing.AsyncContextManager[aiohttp.ClientResponse] | None = None
         client_session = aiohttp.ClientSession()
 
         try:
-            ctx = client_session.request(method, self._web_resource.url, raise_for_status=False)
-            try:
-                resp: aiohttp.ClientResponse = await ctx.__aenter__()
-            except (TimeoutError, aiohttp.ClientConnectionError) as ex:
-                msg = f"Failed to open the web resource ({type(ex).__name__})."
-                raise errors.HTTPError(msg) from ex
-
-            entered_ctx = ctx
+            temp_ctx = client_session.request(method, self._web_resource.url, raise_for_status=False)
+            resp: aiohttp.ClientResponse = await temp_ctx.__aenter__()
+            ctx = temp_ctx
 
             if not (200 <= resp.status < 400):
                 raise await net.generate_error_response(resp)  # noqa: TRY301 - We need the traceback to be set
@@ -657,14 +652,21 @@ class _WebReaderAsyncReaderContextManagerImpl(AsyncReaderContextManager[WebReade
             )
 
         except GeneratorExit:
-            # Closing a coroutine cannot suspend for asynchronous cleanup.
+            # Awaiting while the coroutine is being closed makes close() raise RuntimeError
             raise
+
         except BaseException as ex:
             try:
-                if entered_ctx is not None:
-                    await entered_ctx.__aexit__(type(ex), ex, ex.__traceback__)
+                if ctx is not None:
+                    await ctx.__aexit__(type(ex), ex, ex.__traceback__)
+
             finally:
                 await client_session.close()
+
+            if isinstance(ex, (TimeoutError, aiohttp.ClientConnectionError)):
+                msg = f"Failed to open the web resource: {str(ex) or type(ex).__name__}"
+                raise errors.HTTPError(msg) from ex
+
             raise
 
     @typing_extensions.override
