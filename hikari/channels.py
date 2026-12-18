@@ -545,8 +545,8 @@ class TextableChannel(PartialChannel, kw_only=True):
         attachments: undefined.UndefinedOr[typing.Sequence[files.Resourceish]] = undefined.UNDEFINED,
         component: undefined.UndefinedOr[special_endpoints.ComponentBuilder] = undefined.UNDEFINED,
         components: undefined.UndefinedOr[typing.Sequence[special_endpoints.ComponentBuilder]] = undefined.UNDEFINED,
-        embed: undefined.UndefinedOr[embeds_.Embed] = undefined.UNDEFINED,
-        embeds: undefined.UndefinedOr[typing.Sequence[embeds_.Embed]] = undefined.UNDEFINED,
+        embed: undefined.UndefinedOr[embeds_.EmbedBuilder | embeds_.Embed] = undefined.UNDEFINED,
+        embeds: undefined.UndefinedOr[typing.Sequence[embeds_.EmbedBuilder | embeds_.Embed]] = undefined.UNDEFINED,
         sticker: undefined.UndefinedOr[snowflakes.SnowflakeishOr[stickers_.PartialSticker]] = undefined.UNDEFINED,
         stickers: undefined.UndefinedOr[
             snowflakes.SnowflakeishSequence[stickers_.PartialSticker]
@@ -575,7 +575,7 @@ class TextableChannel(PartialChannel, kw_only=True):
             in the content. Any other value here will be cast to a
             [`str`][].
 
-            If this is a [`hikari.embeds.Embed`][] and no `embed` nor `embeds` kwarg
+            If this is a [`hikari.embeds.EmbedBuilder`][] or [`hikari.embeds.Embed`][] and no `embed` nor `embeds` kwarg
             is provided, then this will instead update the embed. This allows
             for simpler syntax when sending an embed alone.
 

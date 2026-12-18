@@ -460,8 +460,8 @@ class MessageResponseMixin(PartialInteraction, typing.Generic[_CommandResponseTy
         components: undefined.UndefinedNoneOr[
             typing.Sequence[special_endpoints.ComponentBuilder]
         ] = undefined.UNDEFINED,
-        embed: undefined.UndefinedNoneOr[embeds_.Embed] = undefined.UNDEFINED,
-        embeds: undefined.UndefinedNoneOr[typing.Sequence[embeds_.Embed]] = undefined.UNDEFINED,
+        embed: undefined.UndefinedNoneOr[embeds_.EmbedBuilder | embeds_.Embed] = undefined.UNDEFINED,
+        embeds: undefined.UndefinedNoneOr[typing.Sequence[embeds_.EmbedBuilder | embeds_.Embed]] = undefined.UNDEFINED,
         poll: undefined.UndefinedOr[special_endpoints.PollBuilder] = undefined.UNDEFINED,
         mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         user_mentions: undefined.UndefinedOr[
@@ -489,7 +489,7 @@ class MessageResponseMixin(PartialInteraction, typing.Generic[_CommandResponseTy
             in the content. Any other value here will be cast to a
             [`str`][].
 
-            If this is a [`hikari.embeds.Embed`][] and no `embed` nor `embeds` kwarg
+            If this is a [`hikari.embeds.EmbedBuilder`][] or [`hikari.embeds.Embed`][] and no `embed` nor `embeds` kwarg
             is provided, then this will instead update the embed. This allows
             for simpler syntax when sending an embed alone.
         attachment
@@ -593,8 +593,8 @@ class MessageResponseMixin(PartialInteraction, typing.Generic[_CommandResponseTy
         components: undefined.UndefinedNoneOr[
             typing.Sequence[special_endpoints.ComponentBuilder]
         ] = undefined.UNDEFINED,
-        embed: undefined.UndefinedNoneOr[embeds_.Embed] = undefined.UNDEFINED,
-        embeds: undefined.UndefinedNoneOr[typing.Sequence[embeds_.Embed]] = undefined.UNDEFINED,
+        embed: undefined.UndefinedNoneOr[embeds_.EmbedBuilder | embeds_.Embed] = undefined.UNDEFINED,
+        embeds: undefined.UndefinedNoneOr[typing.Sequence[embeds_.EmbedBuilder | embeds_.Embed]] = undefined.UNDEFINED,
         mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         user_mentions: undefined.UndefinedOr[
             snowflakes.SnowflakeishSequence[users.PartialUser] | bool
@@ -628,7 +628,7 @@ class MessageResponseMixin(PartialInteraction, typing.Generic[_CommandResponseTy
             in the content. Any other value here will be cast to a
             [`str`][].
 
-            If this is a [`hikari.embeds.Embed`][] and neither the
+            If this is a [`hikari.embeds.EmbedBuilder`][] or [`hikari.embeds.Embed`][] and neither the
             `embed` or `embeds` kwargs are provided or if this is a
             [`hikari.files.Resourceish`][] and neither the `attachment` or
             `attachments` kwargs are provided, the values will be overwritten.

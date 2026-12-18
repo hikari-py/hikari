@@ -3231,11 +3231,11 @@ class TestEntityFactoryImpl:
         video_icon = embed_models.EmbedResource(resource=files.Bytes(b"whatevr", "sushi².mp4"))
 
         payload, resources = entity_factory_impl.serialize_embed(
-            embed_models.Embed.from_received_embed(
+            embed_models.Embed(
                 title="Title",
                 description="Nyaa",
                 url="https://some-url",
-                timestamp=datetime.datetime(2020, 5, 29, 20, 37, 22, 865139),
+                timestamp=datetime.datetime(2020, 5, 29, 20, 37, 22, 865139, tzinfo=datetime.UTC),
                 color=color_models.Color(321321),
                 footer=embed_models.EmbedFooter(text="TEXT", icon=footer_icon),
                 image=image,
@@ -3259,7 +3259,7 @@ class TestEntityFactoryImpl:
             "title": "Title",
             "description": "Nyaa",
             "url": "https://some-url",
-            "timestamp": "2020-05-29T20:37:22.865139",
+            "timestamp": "2020-05-29T20:37:22.865139+00:00",
             "color": 321321,
             "footer": {"text": "TEXT", "icon_url": footer_icon.url},
             "image": {"url": image.url},
@@ -3284,11 +3284,11 @@ class TestEntityFactoryImpl:
         author_icon = embed_models.EmbedResource(resource=files.URL("http://foobar.com"))
 
         payload, resources = entity_factory_impl.serialize_embed(
-            embed_models.Embed.from_received_embed(
+            embed_models.Embed(
                 title="Title",
                 description="Nyaa",
                 url="https://some-url",
-                timestamp=datetime.datetime(2020, 5, 29, 20, 37, 22, 865139),
+                timestamp=datetime.datetime(2020, 5, 29, 20, 37, 22, 865139, tzinfo=datetime.UTC),
                 color=color_models.Color(321321),
                 footer=embed_models.EmbedFooter(text="TEXT", icon=footer_icon),
                 image=image,
@@ -3314,7 +3314,7 @@ class TestEntityFactoryImpl:
             "title": "Title",
             "description": "Nyaa",
             "url": "https://some-url",
-            "timestamp": "2020-05-29T20:37:22.865139",
+            "timestamp": "2020-05-29T20:37:22.865139+00:00",
             "color": 321321,
             "footer": {"text": "TEXT", "icon_url": footer_icon.url},
             "image": {"url": image.url},
@@ -3325,17 +3325,16 @@ class TestEntityFactoryImpl:
 
     def test_serialize_embed_with_null_sub_fields(self, entity_factory_impl):
         payload, resources = entity_factory_impl.serialize_embed(
-            embed_models.Embed.from_received_embed(
+            embed_models.Embed(
                 title="Title",
                 description="Nyaa",
                 url="https://some-url",
-                timestamp=datetime.datetime(2020, 5, 29, 20, 37, 22, 865139),
+                timestamp=datetime.datetime(2020, 5, 29, 20, 37, 22, 865139, tzinfo=datetime.UTC),
                 color=color_models.Color(321321),
                 footer=embed_models.EmbedFooter(),
                 author=embed_models.EmbedAuthor(),
                 video=None,
                 provider=None,
-                fields=None,
                 image=None,
                 thumbnail=None,
                 flags=embed_models.EmbedFlag.NONE,
@@ -3345,21 +3344,52 @@ class TestEntityFactoryImpl:
             "title": "Title",
             "description": "Nyaa",
             "url": "https://some-url",
-            "timestamp": "2020-05-29T20:37:22.865139",
+            "timestamp": "2020-05-29T20:37:22.865139+00:00",
             "color": 321321,
             "author": {},
             "footer": {},
         }
         assert resources == []
 
-    def test_serialize_embed_with_null_attributes(self, entity_factory_impl):
-        assert entity_factory_impl.serialize_embed(embed_models.Embed()) == ({}, [])
+    @pytest.mark.parametrize("embed_type", [embed_models.Embed, embed_models.EmbedBuilder])
+    def test_serialize_embed_with_null_attributes(self, entity_factory_impl, embed_type):
+        assert entity_factory_impl.serialize_embed(embed_type()) == ({}, [])
+
+    def test_serialize_embed_with_received_embed(self, entity_factory_impl, embed_payload):
+        embed = entity_factory_impl.deserialize_embed(embed_payload)
+
+        payload, resources = entity_factory_impl.serialize_embed(embed)
+
+        assert payload == {
+            "title": "embed title",
+            "description": "embed description",
+            "url": "https://somewhere.com",
+            "timestamp": "2020-03-22T16:40:39.218000+00:00",
+            "color": 14014915,
+            "footer": {"text": "footer text", "icon_url": "https://somewhere.com/footer.png"},
+            "image": {"url": "https://somewhere.com/image.png"},
+            "thumbnail": {"url": "https://somewhere.com/thumbnail.png"},
+            "author": {
+                "name": "some name",
+                "url": "https://somewhere.com/author-url",
+                "icon_url": "https://somewhere.com/author.png",
+            },
+            "fields": [{"name": "title", "value": "some value", "inline": True}],
+        }
+        assert resources == []
+
+    def test_serialize_embed_from_embed_round_trip(self, entity_factory_impl, embed_payload):
+        embed = entity_factory_impl.deserialize_embed(embed_payload)
+
+        assert entity_factory_impl.serialize_embed(
+            embed_models.EmbedBuilder.from_embed(embed)
+        ) == entity_factory_impl.serialize_embed(embed)
 
     @pytest.mark.parametrize(
         "field_kwargs", [{"name": None, "value": "correct value"}, {"name": "correct value", "value": None}]
     )
     def test_serialize_embed_validators(self, entity_factory_impl, field_kwargs):
-        embed_obj = embed_models.Embed()
+        embed_obj = embed_models.EmbedBuilder()
         embed_obj._fields = [embed_models.EmbedField(**field_kwargs)]
         with pytest.raises(TypeError):
             entity_factory_impl.serialize_embed(embed_obj)

@@ -126,6 +126,23 @@ def _deserialize_max_age(seconds: int) -> datetime.timedelta | None:
     return datetime.timedelta(seconds=seconds) if seconds > 0 else None
 
 
+_EMBED_PARTS: typing.Final = frozenset(("image", "thumbnail", "video", "provider", "author", "footer"))
+
+
+def _reshape_embed_payload(payload: data_binding.JSONObject) -> data_binding.JSONObject:
+    # Empty parts and media without a URL mean "not set", and Discord flattens the author and footer icons.
+    payload = {key: value for key, value in payload.items() if value or key not in _EMBED_PARTS}
+    for key in ("image", "thumbnail", "video"):
+        if key in payload and "url" not in payload[key]:
+            del payload[key]
+
+    for key in ("author", "footer"):
+        if (part := payload.get(key)) and "icon_url" in part:
+            payload[key] = {**part, "icon": {"url": part["icon_url"], "proxy_url": part.get("proxy_icon_url")}}
+
+    return payload
+
+
 @attrs_extensions.with_copy
 @attrs.define(kw_only=True, repr=False, weakref_slot=False)
 class _IntegrationFields:
@@ -1383,110 +1400,12 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_embed(self, payload: data_binding.JSONObject) -> embed_models.Embed:
-        # Keep these separate to aid debugging later.
-        title = payload.get("title")
-        description = payload.get("description")
-        url = payload.get("url")
-        color = color_models.Color(payload["color"]) if "color" in payload else None
-        timestamp = time.iso8601_datetime_string_to_datetime(payload["timestamp"]) if "timestamp" in payload else None
-        fields: list[embed_models.EmbedField] | None = None
-
-        image: embed_models.EmbedImage | None = None
-        if (image_payload := payload.get("image")) and "url" in image_payload:
-            proxy = files.ensure_resource(image_payload["proxy_url"]) if "proxy_url" in image_payload else None
-            image = embed_models.EmbedImage(
-                resource=files.ensure_resource(image_payload["url"]),
-                proxy_resource=proxy,
-                height=image_payload.get("height"),
-                width=image_payload.get("width"),
-                placeholder=image_payload.get("placeholder"),
-                placeholder_version=image_payload.get("placeholder_version"),
-                flags=embed_models.EmbedMediaFlag(image_payload.get("flags", 0)),
-            )
-
-        thumbnail: embed_models.EmbedImage | None = None
-        if (thumbnail_payload := payload.get("thumbnail")) and "url" in thumbnail_payload:
-            proxy = files.ensure_resource(thumbnail_payload["proxy_url"]) if "proxy_url" in thumbnail_payload else None
-            thumbnail = embed_models.EmbedImage(
-                resource=files.ensure_resource(thumbnail_payload["url"]),
-                proxy_resource=proxy,
-                height=thumbnail_payload.get("height"),
-                width=thumbnail_payload.get("width"),
-                placeholder=thumbnail_payload.get("placeholder"),
-                placeholder_version=thumbnail_payload.get("placeholder_version"),
-                flags=embed_models.EmbedMediaFlag(thumbnail_payload.get("flags", 0)),
-            )
-
-        video: embed_models.EmbedVideo | None = None
-        if (video_payload := payload.get("video")) and "url" in video_payload:
-            raw_proxy_url = video_payload.get("proxy_url")
-            video = embed_models.EmbedVideo(
-                resource=files.ensure_resource(video_payload["url"]),
-                proxy_resource=files.ensure_resource(raw_proxy_url) if raw_proxy_url else None,
-                height=video_payload.get("height"),
-                width=video_payload.get("width"),
-                placeholder=video_payload.get("placeholder"),
-                placeholder_version=video_payload.get("placeholder_version"),
-                flags=embed_models.EmbedMediaFlag(video_payload.get("flags", 0)),
-            )
-
-        provider: embed_models.EmbedProvider | None = None
-        if provider_payload := payload.get("provider"):
-            provider = embed_models.EmbedProvider(name=provider_payload.get("name"), url=provider_payload.get("url"))
-
-        icon: embed_models.EmbedResourceWithProxy | None
-        author: embed_models.EmbedAuthor | None = None
-        if author_payload := payload.get("author"):
-            icon = None
-            if "icon_url" in author_payload:
-                raw_proxy_url = author_payload.get("proxy_icon_url")
-                icon = embed_models.EmbedResourceWithProxy(
-                    resource=files.ensure_resource(author_payload["icon_url"]),
-                    proxy_resource=files.ensure_resource(raw_proxy_url) if raw_proxy_url else None,
-                )
-
-            author = embed_models.EmbedAuthor(name=author_payload.get("name"), url=author_payload.get("url"), icon=icon)
-
-        footer: embed_models.EmbedFooter | None = None
-        if footer_payload := payload.get("footer"):
-            icon = None
-            if "icon_url" in footer_payload:
-                raw_proxy_url = footer_payload.get("proxy_icon_url")
-                icon = embed_models.EmbedResourceWithProxy(
-                    resource=files.ensure_resource(footer_payload["icon_url"]),
-                    proxy_resource=files.ensure_resource(raw_proxy_url) if raw_proxy_url else None,
-                )
-
-            footer = embed_models.EmbedFooter(text=footer_payload.get("text"), icon=icon)
-
-        if fields_array := payload.get("fields"):
-            fields = []
-            for field_payload in fields_array:
-                field = embed_models.EmbedField(
-                    name=field_payload["name"], value=field_payload["value"], inline=field_payload.get("inline", False)
-                )
-                fields.append(field)
-
-        return embed_models.Embed.from_received_embed(
-            title=title,
-            description=description,
-            url=url,
-            color=color,
-            timestamp=timestamp,
-            image=image,
-            thumbnail=thumbnail,
-            video=video,
-            provider=provider,
-            author=author,
-            footer=footer,
-            fields=fields,
-            flags=embed_models.EmbedFlag(payload.get("flags", 0)),
-        )
+        return structs.convert(_reshape_embed_payload(payload), embed_models.Embed, self._app)
 
     # We rather keep everything we can here inline.
     @typing_extensions.override
     def serialize_embed(  # noqa: C901, PLR0912, PLR0915
-        self, embed: embed_models.Embed
+        self, embed: embed_models.EmbedBuilder | embed_models.Embed
     ) -> tuple[data_binding.JSONObject, list[files.Resource[files.AsyncReader]]]:
         payload: dict[str, typing.Any] = {}
         uploads: list[files.Resource[files.AsyncReader]] = []

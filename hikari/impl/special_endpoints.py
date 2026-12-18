@@ -1217,7 +1217,7 @@ class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
     _components: undefined.UndefinedNoneOr[list[special_endpoints.ComponentBuilder]] = attrs.field(
         alias="components", default=undefined.UNDEFINED, kw_only=True
     )
-    _embeds: undefined.UndefinedNoneOr[list[embeds_.Embed]] = attrs.field(
+    _embeds: undefined.UndefinedNoneOr[list[embeds_.EmbedBuilder | embeds_.Embed]] = attrs.field(
         alias="embeds", default=undefined.UNDEFINED, kw_only=True
     )
 
@@ -1238,7 +1238,7 @@ class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
 
     @property
     @typing_extensions.override
-    def embeds(self) -> undefined.UndefinedNoneOr[typing.Sequence[embeds_.Embed]]:
+    def embeds(self) -> undefined.UndefinedNoneOr[typing.Sequence[embeds_.EmbedBuilder | embeds_.Embed]]:
         return self._embeds.copy() if self._embeds else self._embeds
 
     @property
@@ -1303,7 +1303,7 @@ class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
         return self
 
     @typing_extensions.override
-    def add_embed(self, embed: embeds_.Embed, /) -> Self:
+    def add_embed(self, embed: embeds_.EmbedBuilder | embeds_.Embed, /) -> Self:
         if not self._embeds:
             self._embeds = []
 

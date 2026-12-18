@@ -1409,8 +1409,9 @@ class TestRESTClientImpl:
             undefined.UNDEFINED, undefined.UNDEFINED, undefined.UNDEFINED, undefined.UNDEFINED
         )
 
-    def test__build_message_payload_embed_content_syntactic_sugar(self, rest_client):
-        embed = mock.Mock(embeds.Embed)
+    @pytest.mark.parametrize("embed_type", [embeds.Embed, embeds.EmbedBuilder])
+    def test__build_message_payload_embed_content_syntactic_sugar(self, rest_client, embed_type):
+        embed = mock.Mock(embed_type)
 
         stack = contextlib.ExitStack()
         generate_allowed_mentions = stack.enter_context(

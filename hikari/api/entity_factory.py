@@ -937,14 +937,14 @@ class EntityFactory(abc.ABC):
 
     @abc.abstractmethod
     def serialize_embed(
-        self, embed: embed_models.Embed
+        self, embed: embed_models.EmbedBuilder | embed_models.Embed
     ) -> tuple[data_binding.JSONObject, list[files.Resource[files.AsyncReader]]]:
         """Serialize an embed object to a json serializable dict.
 
         Parameters
         ----------
         embed
-            The embed object to serialize.
+            The embed builder, or received embed, to serialize.
 
         Returns
         -------

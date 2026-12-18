@@ -25,6 +25,7 @@ from __future__ import annotations
 __all__: typing.Sequence[str] = (
     "Embed",
     "EmbedAuthor",
+    "EmbedBuilder",
     "EmbedField",
     "EmbedFlag",
     "EmbedFooter",
@@ -36,23 +37,24 @@ __all__: typing.Sequence[str] = (
     "EmbedVideo",
 )
 
+import datetime
 import textwrap
 import typing
 import warnings
 
-import attrs
+import msgspec
 
 from hikari import colors
 from hikari import errors
 from hikari import files
 from hikari import undefined
-from hikari.internal import attrs_extensions
+from hikari.internal import deprecation
 from hikari.internal import enums
+from hikari.internal import structs
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
     import concurrent.futures
-    import datetime
     from typing import Self
 
 
@@ -87,15 +89,25 @@ class EmbedMediaFlag(enums.Flag):
     """This image is animated."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class EmbedResource(files.Resource[files.AsyncReader]):
+if typing.TYPE_CHECKING:
+    _Resource: typing.TypeAlias = files.Resource[files.AsyncReader]
+else:
+    # `structs.dec_hook` builds a field's type from the raw value, which the abstract `files.Resource` can't do.
+    # Received embeds only carry URLs, so they decode to `files.URL`; hand-built ones can hold any resource.
+    _Resource = files.URL
+
+_DEPRECATION_REMOVAL_VERSION: typing.Final[str] = "2.8.0"
+
+
+class EmbedResource(structs.Model, files.Resource[files.AsyncReader], kw_only=True):
     """A base type for any resource provided in an embed.
 
     Resources can be downloaded and uploaded.
     """
 
-    resource: files.Resource[files.AsyncReader] = attrs.field(repr=True)
+    __repr_fields__ = ("resource",)
+
+    resource: _Resource = msgspec.field(name="url")
     """The resource this object wraps around."""
 
     @property
@@ -131,11 +143,10 @@ class EmbedResource(files.Resource[files.AsyncReader]):
         return self.resource.stream(executor=executor, head_only=head_only)
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class EmbedResourceWithProxy(EmbedResource):
+class EmbedResourceWithProxy(EmbedResource, kw_only=True):
     """Resource with a corresponding proxied element."""
 
-    proxy_resource: files.Resource[files.AsyncReader] | None = attrs.field(default=None, repr=False)
+    proxy_resource: _Resource | None = msgspec.field(default=None, name="proxy_url")
     """The proxied version of the resource, or [`None`][] if not present.
 
     !!! note
@@ -157,25 +168,22 @@ class EmbedResourceWithProxy(EmbedResource):
         return self.proxy_resource.filename if self.proxy_resource else None
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class EmbedFooter:
+class EmbedFooter(structs.Model, kw_only=True):
     """Represents an embed footer."""
 
     # Discord says this is never None. We know that is invalid because Discord.py
     # sets it to None. Seems like undocumented behaviour again.
-    text: str | None = attrs.field(default=None, repr=True)
+    text: str | None = None
     """The footer text, or [`None`][] if not present."""
 
-    icon: EmbedResourceWithProxy | None = attrs.field(default=None, repr=True)
+    icon: EmbedResourceWithProxy | None = None
     """The URL of the footer icon, or [`None`][] if not present."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class EmbedImage(EmbedResourceWithProxy):
+class EmbedImage(EmbedResourceWithProxy, kw_only=True):
     """Represents an embed image."""
 
-    height: int | None = attrs.field(default=None, repr=False)
+    height: int | None = None
     """The height of the image, if present and known, otherwise [`None`][].
 
     !!! note
@@ -184,7 +192,7 @@ class EmbedImage(EmbedResourceWithProxy):
         any received embed attached to a message event.
     """
 
-    width: int | None = attrs.field(default=None, repr=False)
+    width: int | None = None
     """The width of the image, if present and known, otherwise [`None`][].
 
     !!! note
@@ -193,7 +201,7 @@ class EmbedImage(EmbedResourceWithProxy):
         any received embed attached to a message event.
     """
 
-    placeholder: str | None = attrs.field(default=None, repr=False)
+    placeholder: str | None = None
     """A thumbhash placeholder of the media, if present and known, otherwise [`None`][].
 
     !!! note
@@ -201,7 +209,7 @@ class EmbedImage(EmbedResourceWithProxy):
         will be ignored during serialization.
     """
 
-    placeholder_version: int | None = attrs.field(default=None, repr=False)
+    placeholder_version: int | None = None
     """The version of the placeholder, if present and known, otherwise [`None`][].
 
     !!! note
@@ -209,7 +217,7 @@ class EmbedImage(EmbedResourceWithProxy):
         will be ignored during serialization.
     """
 
-    flags: EmbedMediaFlag = attrs.field(default=EmbedMediaFlag.NONE, repr=False)
+    flags: EmbedMediaFlag = EmbedMediaFlag.NONE
     """The flags of the media.
 
     !!! note
@@ -218,8 +226,7 @@ class EmbedImage(EmbedResourceWithProxy):
     """
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class EmbedVideo(EmbedResourceWithProxy):
+class EmbedVideo(EmbedResourceWithProxy, kw_only=True):
     """Represents an embed video.
 
     !!! note
@@ -231,13 +238,13 @@ class EmbedVideo(EmbedResourceWithProxy):
         class yourself.**
     """
 
-    height: int | None = attrs.field(default=None, repr=False)
+    height: int | None = None
     """The height of the video."""
 
-    width: int | None = attrs.field(default=None, repr=False)
+    width: int | None = None
     """The width of the video."""
 
-    placeholder: str | None = attrs.field(default=None, repr=False)
+    placeholder: str | None = None
     """A thumbhash placeholder of the media, if present and known, otherwise [`None`][].
 
     !!! note
@@ -245,7 +252,7 @@ class EmbedVideo(EmbedResourceWithProxy):
         will be ignored during serialization.
     """
 
-    placeholder_version: int | None = attrs.field(default=None, repr=False)
+    placeholder_version: int | None = None
     """The version of the placeholder, if present and known, otherwise [`None`][].
 
     !!! note
@@ -253,7 +260,7 @@ class EmbedVideo(EmbedResourceWithProxy):
         will be ignored during serialization.
     """
 
-    flags: EmbedMediaFlag = attrs.field(default=EmbedMediaFlag.NONE, repr=False)
+    flags: EmbedMediaFlag = EmbedMediaFlag.NONE
     """The flags of the media.
 
     !!! note
@@ -262,9 +269,7 @@ class EmbedVideo(EmbedResourceWithProxy):
     """
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class EmbedProvider:
+class EmbedProvider(structs.Model, kw_only=True):
     """Represents an embed provider.
 
     !!! note
@@ -277,57 +282,331 @@ class EmbedProvider:
         class yourself.**
     """
 
-    name: str | None = attrs.field(default=None, repr=True)
+    name: str | None = None
     """The name of the provider."""
 
-    url: str | None = attrs.field(default=None, repr=True)
+    url: str | None = None
     """The URL of the provider."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class EmbedAuthor:
+class EmbedAuthor(structs.Model, kw_only=True):
     """Represents an author of an embed."""
 
-    name: str | None = attrs.field(default=None, repr=True)
+    __repr_fields__ = ("name", "url")
+
+    name: str | None = None
     """The name of the author, or [`None`][] if not specified."""
 
-    url: str | None = attrs.field(default=None, repr=True)
+    url: str | None = None
     """The URL that the author's name should act as a hyperlink to.
 
     This may be [`None`][] if no hyperlink on the author's name is specified.
     """
 
-    icon: EmbedResourceWithProxy | None = attrs.field(default=None, repr=False)
+    icon: EmbedResourceWithProxy | None = None
     """The author's icon, or [`None`][] if not present."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class EmbedField:
+class EmbedField(structs.Model, kw_only=True):
     """Represents a field in a embed."""
 
-    name: str = attrs.field(repr=True)
+    name: str
     """The name of the field."""
 
-    value: str = attrs.field(repr=True)
+    value: str
     """The value of the field."""
 
-    _inline: bool = attrs.field(alias="inline", default=False, repr=True)
+    inline: bool = False
+    """Whether the field should display inline. Same as [`hikari.embeds.EmbedField.is_inline`][]."""
 
-    # Use a property since we then keep the consistency of not using `is_`
-    # in the constructor for `_inline`.
     @property
     def is_inline(self) -> bool:
         """Whether the field should display inline.
 
         Defaults to [`False`][].
         """
-        return self._inline
+        return self.inline
 
-    @is_inline.setter
-    def is_inline(self, value: bool) -> None:
-        self._inline = value
+
+def _warn_naive_datetime() -> None:
+    message = textwrap.dedent(
+        """
+        You forgot to set a timezone on the timestamp you just set in an embed!
+
+        Hikari converts all datetime objects to UTC (GMT+0) internally, since
+        Discord expects all timestamps to be provided using UTC. This means
+        that failing to set a timezone may result in bugs where the time appears
+        to be incorrectly offset by several hours.
+
+        To avoid this, you should tell the datetime to use the system timezone
+        explicitly, or specify a timezone when creating your datetime object.
+        Hikari will detect this and perform the correct conversion for you.
+
+          timestamp = datetime.datetime.now().astimezone()
+          # or
+          timestamp = datetime.datetime.now(tz=datetime.UTC)
+
+        NOTE: datetime.utcnow WILL NOT WORK CORRECTLY WITH THIS IMPLEMENTATION.
+
+        Relying on timezone-naive datetimes may be deprecated and result in
+        an error in future releases.
+
+        The offending line of code causing this warning was:"""
+    )
+
+    warnings.warn(message, category=errors.HikariWarning, stacklevel=3)
+
+
+def _total_length(embed: Embed | EmbedBuilder) -> int:
+    total = len(embed.title or "") + len(embed.description or "")
+
+    for field in embed.fields:
+        total += len(field.name) + len(field.value)
+
+    if embed.footer and embed.footer.text:
+        total += len(embed.footer.text)
+
+    if embed.author and embed.author.name:
+        total += len(embed.author.name)
+
+    return total
+
+
+if typing.TYPE_CHECKING:
+    _EmbedMeta = structs.ABCStructMeta
+else:
+
+    class _EmbedMeta(structs.ABCStructMeta):
+        # Struct types can't define __init__, so the deprecated `colour=` alias is handled here.
+        def __call__(
+            cls,  # noqa: N805 - metaclass method
+            *args: object,
+            colour: colors.Colorish | None = None,
+            **kwargs: object,
+        ) -> object:
+            if colour is not None:
+                deprecation.warn_deprecated(
+                    "Embed(colour=...)",
+                    removal_version=_DEPRECATION_REMOVAL_VERSION,
+                    additional_info="Use 'color' instead, or build the embed with 'EmbedBuilder'.",
+                    quote=False,
+                )
+                if kwargs.get("color") is not None:
+                    msg = "Please provide one of color or colour to Embed(). Do not pass both."
+                    raise TypeError(msg)
+
+                kwargs["color"] = colour
+
+            return super().__call__(*args, **kwargs)
+
+
+class Embed(structs.Model, metaclass=_EmbedMeta, kw_only=True):
+    """Represents an embed received from Discord.
+
+    Embeds are read-only. Use [`hikari.embeds.EmbedBuilder`][] to build one to send, or
+    [`hikari.embeds.EmbedBuilder.from_embed`][] to edit a copy of a received one. A received
+    embed can also be sent as is.
+
+    !!! deprecated 2.7.1
+        The builder methods on this class (`set_author`, `add_field`, etc.) are deprecated:
+        use [`hikari.embeds.EmbedBuilder`][] instead. Since embeds can no longer be changed,
+        they return a new [`hikari.embeds.EmbedBuilder`][] with the change applied and leave
+        this embed unchanged. Chained calls keep working, but calling them without using the
+        returned value no longer changes anything.
+    """
+
+    __repr_fields__ = ("title", "color", "timestamp")
+
+    title: str | None = None
+    """The title of the embed, or [`None`][] if not set."""
+
+    description: str | None = None
+    """The description of the embed, or [`None`][] if not set."""
+
+    url: str | None = None
+    """The URL of the embed title, or [`None`][] if not set."""
+
+    color: colors.Color | None = None
+    """The colour of the embed, or [`None`][] if not set."""
+
+    timestamp: datetime.datetime | None = None
+    """The timestamp of the embed, or [`None`][] if not set.
+
+    !!! warning
+        Passing a timezone-naive datetime when constructing this by hand raises a warning
+        and interprets it as using the system's current timezone. See
+        [`hikari.embeds.EmbedBuilder.timestamp`][] for details.
+    """
+
+    image: EmbedImage | None = None
+    """The image of the embed, or [`None`][] if not set."""
+
+    thumbnail: EmbedImage | None = None
+    """The thumbnail of the embed, or [`None`][] if not set."""
+
+    video: EmbedVideo | None = None
+    """The video of the embed, or [`None`][] if not set.
+
+    !!! note
+        This object cannot be set by bots or webhooks while sending an embed
+        and will be ignored during serialization.
+    """
+
+    author: EmbedAuthor | None = None
+    """The author of the embed, or [`None`][] if not set."""
+
+    provider: EmbedProvider | None = None
+    """The provider of the embed, or [`None`][] if not set.
+
+    !!! note
+        This object cannot be set by bots or webhooks while sending an embed
+        and will be ignored during serialization.
+    """
+
+    footer: EmbedFooter | None = None
+    """The footer of the embed, or [`None`][] if not set."""
+
+    fields: typing.Sequence[EmbedField] = msgspec.field(default=[])
+    """The fields of the embed."""
+
+    flags: EmbedFlag = EmbedFlag.NONE
+    """The flags of the embed.
+
+    !!! note
+        Flags cannot be set by bots or webhooks while sending an embed.
+        Content scanning can finish after the message was sent, so the
+        `CONTAINS_*` flags may only show up in a later message update.
+    """
+
+    def __post_init__(self) -> None:
+        # Decoded values are already typed; coerce the raw ones allowed when constructing this by hand.
+        if structs.current_context() is not None:
+            return
+
+        if self.color is not None:
+            msgspec.structs.force_setattr(self, "color", colors.Color.of(self.color))
+
+        if self.timestamp is not None and self.timestamp.tzinfo is None:
+            _warn_naive_datetime()
+            msgspec.structs.force_setattr(self, "timestamp", self.timestamp.astimezone())
+
+    @property
+    def colour(self) -> colors.Color | None:
+        """Alias of [`hikari.embeds.Embed.color`][]."""
+        return self.color
+
+    def total_length(self) -> int:
+        """Get the total character count of the embed.
+
+        Returns
+        -------
+        int
+            The total character count of this embed, including title, description,
+            fields, footer, and author combined.
+        """
+        return _total_length(self)
+
+    def _deprecated_builder(self, method: str) -> EmbedBuilder:
+        deprecation.warn_deprecated(
+            f"Embed.{method}",
+            removal_version=_DEPRECATION_REMOVAL_VERSION,
+            additional_info=(
+                f"Use 'EmbedBuilder.{method}' instead. Embed is read-only now, so this returns a new "
+                "EmbedBuilder with the change applied and leaves this embed unchanged."
+            ),
+            stack_level=4,
+        )
+        return EmbedBuilder.from_embed(self)
+
+    @deprecation.deprecated("Use 'EmbedBuilder.set_author' instead.")
+    def set_author(
+        self, *, name: str | None = None, url: str | None = None, icon: files.Resourceish | None = None
+    ) -> EmbedBuilder:
+        """Return a builder copy of this embed with the author set.
+
+        !!! deprecated 2.7.1
+            Use [`hikari.embeds.EmbedBuilder.set_author`][] instead.
+            This no longer changes this embed.
+        """
+        return self._deprecated_builder("set_author").set_author(name=name, url=url, icon=icon)
+
+    @deprecation.deprecated("Use 'EmbedBuilder.set_footer' instead.")
+    def set_footer(self, text: str | None, *, icon: files.Resourceish | None = None) -> EmbedBuilder:
+        """Return a builder copy of this embed with the footer set.
+
+        !!! deprecated 2.7.1
+            Use [`hikari.embeds.EmbedBuilder.set_footer`][] instead.
+            This no longer changes this embed.
+        """
+        return self._deprecated_builder("set_footer").set_footer(text, icon=icon)
+
+    @deprecation.deprecated("Use 'EmbedBuilder.set_image' instead.")
+    def set_image(self, image: files.Resourceish | None = None, /) -> EmbedBuilder:
+        """Return a builder copy of this embed with the image set.
+
+        !!! deprecated 2.7.1
+            Use [`hikari.embeds.EmbedBuilder.set_image`][] instead.
+            This no longer changes this embed.
+        """
+        return self._deprecated_builder("set_image").set_image(image)
+
+    @deprecation.deprecated("Use 'EmbedBuilder.set_thumbnail' instead.")
+    def set_thumbnail(self, image: files.Resourceish | None = None, /) -> EmbedBuilder:
+        """Return a builder copy of this embed with the thumbnail set.
+
+        !!! deprecated 2.7.1
+            Use [`hikari.embeds.EmbedBuilder.set_thumbnail`][] instead.
+            This no longer changes this embed.
+        """
+        return self._deprecated_builder("set_thumbnail").set_thumbnail(image)
+
+    @deprecation.deprecated("Use 'EmbedBuilder.add_field' instead.")
+    def add_field(self, name: str | None = None, value: str | None = None, *, inline: bool = False) -> EmbedBuilder:
+        """Return a builder copy of this embed with a field added.
+
+        !!! deprecated 2.7.1
+            Use [`hikari.embeds.EmbedBuilder.add_field`][] instead.
+            This no longer changes this embed.
+        """
+        return self._deprecated_builder("add_field").add_field(name, value, inline=inline)
+
+    @deprecation.deprecated("Use 'EmbedBuilder.edit_field' instead.")
+    def edit_field(
+        self,
+        index: int,
+        name: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        value: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        /,
+        *,
+        inline: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+    ) -> EmbedBuilder:
+        """Return a builder copy of this embed with a field edited.
+
+        !!! deprecated 2.7.1
+            Use [`hikari.embeds.EmbedBuilder.edit_field`][] instead.
+            This no longer changes this embed.
+        """
+        return self._deprecated_builder("edit_field").edit_field(index, name, value, inline=inline)
+
+    @deprecation.deprecated("Use 'EmbedBuilder.remove_field' instead.")
+    def remove_field(self, index: int, /) -> EmbedBuilder:
+        """Return a builder copy of this embed with a field removed.
+
+        !!! deprecated 2.7.1
+            Use [`hikari.embeds.EmbedBuilder.remove_field`][] instead.
+            This no longer changes this embed.
+        """
+        return self._deprecated_builder("remove_field").remove_field(index)
+
+    @deprecation.deprecated("Use 'EmbedBuilder.clear_fields' instead.")
+    def clear_fields(self) -> EmbedBuilder:
+        """Return a builder copy of this embed without fields.
+
+        !!! deprecated 2.7.1
+            Use [`hikari.embeds.EmbedBuilder.clear_fields`][] instead.
+            This no longer changes this embed.
+        """
+        return self._deprecated_builder("clear_fields").clear_fields()
 
 
 def _ensure_embed_resource(resource: files.Resourceish) -> files.Resource[files.AsyncReader]:
@@ -337,8 +616,8 @@ def _ensure_embed_resource(resource: files.Resourceish) -> files.Resource[files.
     return files.ensure_resource(resource)
 
 
-class Embed:  # noqa: PLW1641 - No __hash__
-    """Represents an embed."""
+class EmbedBuilder:  # noqa: PLW1641 - No __hash__
+    """A mutable builder for an embed to send."""
 
     __slots__: typing.Sequence[str] = (
         "_author",
@@ -357,45 +636,35 @@ class Embed:  # noqa: PLW1641 - No __hash__
     )
 
     @classmethod
-    def from_received_embed(
-        cls,
-        *,
-        title: str | None,
-        description: str | None,
-        url: str | None,
-        color: colors.Color | None,
-        timestamp: datetime.datetime | None,
-        image: EmbedImage | None,
-        thumbnail: EmbedImage | None,
-        video: EmbedVideo | None,
-        author: EmbedAuthor | None,
-        provider: EmbedProvider | None,
-        footer: EmbedFooter | None,
-        fields: typing.MutableSequence[EmbedField] | None,
-        flags: EmbedFlag,
-    ) -> Embed:
-        """Generate an embed from the given attributes.
+    def from_embed(cls, embed: Embed, /) -> Self:
+        """Build an editable copy of an embed, for example one received from Discord.
 
-        !!! warning
-            **This function is for internal use only!**
+        Parameters
+        ----------
+        embed
+            The embed to copy.
+
+        Returns
+        -------
+        EmbedBuilder
+            The new builder.
         """
-        # Create an empty instance without the overhead of invoking the regular
-        # constructor.
-        embed: Embed = super().__new__(cls)
-        embed._title = title
-        embed._description = description
-        embed._url = url
-        embed._color = color
-        embed._timestamp = timestamp
-        embed._image = image
-        embed._thumbnail = thumbnail
-        embed._video = video
-        embed._author = author
-        embed._provider = provider
-        embed._footer = footer
-        embed._fields = fields
-        embed._flags = flags
-        return embed
+        builder = cls(
+            title=embed.title,
+            description=embed.description,
+            url=embed.url,
+            color=embed.color,
+            timestamp=embed.timestamp,
+        )
+        builder._image = embed.image
+        builder._thumbnail = embed.thumbnail
+        builder._video = embed.video
+        builder._author = embed.author
+        builder._provider = embed.provider
+        builder._footer = embed.footer
+        builder._fields = list(embed.fields) or None
+        builder._flags = embed.flags
+        return builder
 
     def __init__(
         self,
@@ -408,7 +677,7 @@ class Embed:  # noqa: PLW1641 - No __hash__
         timestamp: datetime.datetime | None = None,
     ) -> None:
         if color is not None and colour is not None:
-            msg = "Please provide one of color or colour to Embed(). Do not pass both."
+            msg = "Please provide one of color or colour to EmbedBuilder(). Do not pass both."
             raise TypeError(msg)
 
         if colour is not None:
@@ -417,7 +686,7 @@ class Embed:  # noqa: PLW1641 - No __hash__
         self._color = colors.Color.of(color) if color is not None else None
 
         if timestamp is not None and timestamp.tzinfo is None:
-            self.__warn_naive_datetime()
+            _warn_naive_datetime()
             timestamp = timestamp.astimezone()
 
         self._timestamp = timestamp
@@ -588,39 +857,10 @@ class Embed:  # noqa: PLW1641 - No __hash__
     @timestamp.setter
     def timestamp(self, value: datetime.datetime | None) -> None:
         if value is not None and value.tzinfo is None:
-            self.__warn_naive_datetime()
+            _warn_naive_datetime()
             value = value.astimezone()
 
         self._timestamp = value
-
-    @staticmethod
-    def __warn_naive_datetime() -> None:
-        message = textwrap.dedent(
-            """
-            You forgot to set a timezone on the timestamp you just set in an embed!
-
-            Hikari converts all datetime objects to UTC (GMT+0) internally, since
-            Discord expects all timestamps to be provided using UTC. This means
-            that failing to set a timezone may result in bugs where the time appears
-            to be incorrectly offset by several hours.
-
-            To avoid this, you should tell the datetime to use the system timezone
-            explicitly, or specify a timezone when creating your datetime object.
-            Hikari will detect this and perform the correct conversion for you.
-
-              timestamp = datetime.datetime.now().astimezone()
-              # or
-              timestamp = datetime.datetime.now(tz=datetime.UTC)
-
-            NOTE: datetime.utcnow WILL NOT WORK CORRECTLY WITH THIS IMPLEMENTATION.
-
-            Relying on timezone-naive datetimes may be deprecated and result in
-            an error in future releases.
-
-            The offending line of code causing this warning was:"""
-        )
-
-        warnings.warn(message, category=errors.HikariWarning, stacklevel=3)
 
     @property
     def footer(self) -> EmbedFooter | None:
@@ -637,7 +877,7 @@ class Embed:  # noqa: PLW1641 - No __hash__
         Will be [`None`][] if not set.
 
         !!! note
-            Use [`hikari.embeds.Embed.set_image`][] to update this value.
+            Use [`hikari.embeds.EmbedBuilder.set_image`][] to update this value.
         """
         return self._image
 
@@ -648,7 +888,7 @@ class Embed:  # noqa: PLW1641 - No __hash__
         Will be [`None`][] if not set.
 
         !!! note
-            Use [`hikari.embeds.Embed.set_thumbnail`][] to update this value.
+            Use [`hikari.embeds.EmbedBuilder.set_thumbnail`][] to update this value.
         """
         return self._thumbnail
 
@@ -698,7 +938,7 @@ class Embed:  # noqa: PLW1641 - No __hash__
         Will be [`None`][] if not set.
 
         !!! note
-            Use [`hikari.embeds.Embed.set_author`][] to update this value.
+            Use [`hikari.embeds.EmbedBuilder.set_author`][] to update this value.
         """
         return self._author
 
@@ -707,8 +947,9 @@ class Embed:  # noqa: PLW1641 - No __hash__
         """Return the sequence of fields in the embed.
 
         !!! note
-            Use [`hikari.embeds.Embed.add_field`][] to add a new field, [`hikari.embeds.Embed.edit_field`][]
-            to edit an existing field, or [`hikari.embeds.Embed.remove_field`][] to remove a field.
+            Use [`hikari.embeds.EmbedBuilder.add_field`][] to add a new field,
+            [`hikari.embeds.EmbedBuilder.edit_field`][] to edit an existing field, or
+            [`hikari.embeds.EmbedBuilder.remove_field`][] to remove a field.
         """
         return self._fields or []
 
@@ -748,8 +989,8 @@ class Embed:  # noqa: PLW1641 - No __hash__
 
         Returns
         -------
-        Embed
-            This embed. Allows for call chaining.
+        EmbedBuilder
+            This builder. Allows for call chaining.
         """
         if name is None and url is None and icon is None:
             self._author = None
@@ -791,8 +1032,8 @@ class Embed:  # noqa: PLW1641 - No __hash__
 
         Returns
         -------
-        Embed
-            This embed. Allows for call chaining.
+        EmbedBuilder
+            This builder. Allows for call chaining.
         """
         if text is None:
             if icon is not None:
@@ -838,8 +1079,8 @@ class Embed:  # noqa: PLW1641 - No __hash__
 
         Returns
         -------
-        Embed
-            This embed. Allows for call chaining.
+        EmbedBuilder
+            This builder. Allows for call chaining.
         """
         if image is not None:
             self._image = EmbedImage(resource=_ensure_embed_resource(image))
@@ -877,8 +1118,8 @@ class Embed:  # noqa: PLW1641 - No __hash__
 
         Returns
         -------
-        Embed
-            This embed. Allows for call chaining.
+        EmbedBuilder
+            This builder. Allows for call chaining.
         """
         if image is not None:
             self._thumbnail = EmbedImage(resource=_ensure_embed_resource(image))
@@ -903,8 +1144,8 @@ class Embed:  # noqa: PLW1641 - No __hash__
 
         Returns
         -------
-        Embed
-            This embed. Allows for call chaining.
+        EmbedBuilder
+            This builder. Allows for call chaining.
         """
         if self._fields is None:
             self._fields = []
@@ -943,8 +1184,8 @@ class Embed:  # noqa: PLW1641 - No __hash__
 
         Returns
         -------
-        Embed
-            This embed. Allows for call chaining.
+        EmbedBuilder
+            This builder. Allows for call chaining.
 
         Raises
         ------
@@ -956,12 +1197,11 @@ class Embed:  # noqa: PLW1641 - No __hash__
             raise IndexError(index)
 
         field = self._fields[index]
-        if name is not undefined.UNDEFINED:
-            field.name = name
-        if value is not undefined.UNDEFINED:
-            field.value = value
-        if inline is not undefined.UNDEFINED:
-            field.is_inline = inline
+        self._fields[index] = EmbedField(
+            name=field.name if name is undefined.UNDEFINED else name,
+            value=field.value if value is undefined.UNDEFINED else value,
+            inline=field.inline if inline is undefined.UNDEFINED else inline,
+        )
         return self
 
     def remove_field(self, index: int, /) -> Self:
@@ -974,8 +1214,8 @@ class Embed:  # noqa: PLW1641 - No __hash__
 
         Returns
         -------
-        Embed
-            This embed. Allows for call chaining.
+        EmbedBuilder
+            This builder. Allows for call chaining.
 
         Raises
         ------
@@ -994,15 +1234,15 @@ class Embed:  # noqa: PLW1641 - No __hash__
 
         Returns
         -------
-        Embed
-            This embed. Allows for call chaining.
+        EmbedBuilder
+            This builder. Allows for call chaining.
         """
         self._fields = None
         return self
 
     @typing_extensions.override
     def __repr__(self) -> str:
-        return f"Embed(title={self.title}, color={self.color}, timestamp={self.timestamp})"
+        return f"EmbedBuilder(title={self.title}, color={self.color}, timestamp={self.timestamp})"
 
     @typing_extensions.override
     def __eq__(self, other: object) -> bool:
@@ -1023,16 +1263,4 @@ class Embed:  # noqa: PLW1641 - No __hash__
             The total character count of this embed, including title, description,
             fields, footer, and author combined.
         """
-        total = len(self._title or "") + len(self._description or "")
-
-        if self._fields:
-            for field in self._fields:
-                total += len(field.name) + len(field.value)
-
-        if self._footer and self._footer.text:
-            total += len(self._footer.text)
-
-        if self._author and self._author.name:
-            total += len(self._author.name)
-
-        return total
+        return _total_length(self)

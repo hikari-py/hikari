@@ -714,24 +714,6 @@ class MemberPresenceData(BaseData[presences.MemberPresence]):
         )
 
 
-def _copy_embed(embed: embeds_.Embed) -> embeds_.Embed:
-    return embeds_.Embed.from_received_embed(
-        title=embed.title,
-        description=embed.description,
-        url=embed.url,
-        color=embed.color,
-        timestamp=embed.timestamp,
-        image=copy.copy(embed.image) if embed.image else None,
-        thumbnail=copy.copy(embed.thumbnail) if embed.thumbnail else None,
-        video=copy.copy(embed.video) if embed.video else None,
-        author=copy.copy(embed.author) if embed.author else None,
-        provider=copy.copy(embed.provider) if embed.provider else None,
-        footer=copy.copy(embed.footer) if embed.footer else None,
-        fields=[copy.copy(field) for field in embed.fields],
-        flags=embed.flags,
-    )
-
-
 @attrs_extensions.with_copy
 @attrs.define(kw_only=True, repr=False, weakref_slot=False)
 class MessageData(BaseData[messages.Message]):
@@ -826,7 +808,7 @@ class MessageData(BaseData[messages.Message]):
             role_mention_ids=role_mention_ids,
             mentions_everyone=message.mentions_everyone,
             attachments=tuple(map(copy.copy, message.attachments)),
-            embeds=tuple(map(_copy_embed, message.embeds)),
+            embeds=tuple(message.embeds),
             poll=message.poll,
             reactions=tuple(map(copy.copy, message.reactions)),
             is_pinned=message.is_pinned,
@@ -877,7 +859,7 @@ class MessageData(BaseData[messages.Message]):
             role_mention_ids=copy.copy(self.role_mention_ids),
             mentions_everyone=self.mentions_everyone,
             attachments=tuple(map(copy.copy, self.attachments)),
-            embeds=tuple(map(_copy_embed, self.embeds)),
+            embeds=tuple(self.embeds),
             poll=self.poll,
             reactions=tuple(map(copy.copy, self.reactions)),
             is_pinned=self.is_pinned,
@@ -919,7 +901,7 @@ class MessageData(BaseData[messages.Message]):
             self.attachments = tuple(map(copy.copy, message.attachments))
 
         if message.embeds is not undefined.UNDEFINED:
-            self.embeds = tuple(map(_copy_embed, message.embeds))
+            self.embeds = tuple(message.embeds)
 
         if message.components is not undefined.UNDEFINED:
             self.components = tuple(message.components)

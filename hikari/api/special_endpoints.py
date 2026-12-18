@@ -752,7 +752,7 @@ class InteractionMessageBuilder(InteractionResponseBuilder, abc.ABC):
 
     @property
     @abc.abstractmethod
-    def embeds(self) -> undefined.UndefinedNoneOr[typing.Sequence[embeds_.Embed]]:
+    def embeds(self) -> undefined.UndefinedNoneOr[typing.Sequence[embeds_.EmbedBuilder | embeds_.Embed]]:
         """Sequence of up to 10 of the embeds included in this response."""
 
     # Settable fields
@@ -863,13 +863,13 @@ class InteractionMessageBuilder(InteractionResponseBuilder, abc.ABC):
         """
 
     @abc.abstractmethod
-    def add_embed(self, embed: embeds_.Embed, /) -> Self:
+    def add_embed(self, embed: embeds_.EmbedBuilder | embeds_.Embed, /) -> Self:
         """Add an embed to this response.
 
         Parameters
         ----------
         embed
-            Object of the embed to add to this response.
+            The embed builder, or received embed, to add to this response.
 
         Returns
         -------

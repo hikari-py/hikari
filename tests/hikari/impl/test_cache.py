@@ -2794,8 +2794,7 @@ class TestCacheImpl:
         mock_role_mention_ids = (snowflakes.Snowflake(21323123),)
         mock_channel_mentions = {snowflakes.Snowflake(4444): mock_channel}
         mock_attachment = mock.MagicMock(messages.Attachment)
-        mock_embed_field = mock.MagicMock(embeds.EmbedField)
-        mock_embed = mock.MagicMock(embeds.Embed, fields=(mock_embed_field,))
+        mock_embed = mock.MagicMock(embeds.Embed)
         mock_poll = mock.MagicMock(polls.Poll)
         mock_sticker = mock.MagicMock(stickers.PartialSticker)
         mock_reaction = mock.MagicMock(messages.Reaction)
@@ -2869,23 +2868,7 @@ class TestCacheImpl:
         assert result.mentions_everyone is False
         assert result.attachments == (mock_attachment,)
 
-        for field in (
-            "title",
-            "description",
-            "url",
-            "color",
-            "timestamp",
-            "image",
-            "thumbnail",
-            "video",
-            "author",
-            "provider",
-            "footer",
-        ):
-            assert getattr(mock_embed, field) == getattr(result.embeds[0], field)
-
-        assert result.embeds[0].fields == [mock_embed_field]
-        assert len(result.embeds) == 1
+        assert result.embeds == (mock_embed,)
 
         assert result.reactions == (mock_reaction,)
         assert result.is_pinned is False

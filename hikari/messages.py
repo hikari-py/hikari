@@ -996,8 +996,8 @@ class PartialMessage(snowflakes.Unique):
         components: undefined.UndefinedNoneOr[
             typing.Sequence[special_endpoints.ComponentBuilder]
         ] = undefined.UNDEFINED,
-        embed: undefined.UndefinedNoneOr[embeds_.Embed] = undefined.UNDEFINED,
-        embeds: undefined.UndefinedNoneOr[typing.Sequence[embeds_.Embed]] = undefined.UNDEFINED,
+        embed: undefined.UndefinedNoneOr[embeds_.EmbedBuilder | embeds_.Embed] = undefined.UNDEFINED,
+        embeds: undefined.UndefinedNoneOr[typing.Sequence[embeds_.EmbedBuilder | embeds_.Embed]] = undefined.UNDEFINED,
         mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         mentions_reply: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         user_mentions: undefined.UndefinedOr[
@@ -1039,7 +1039,7 @@ class PartialMessage(snowflakes.Unique):
 
             Any other value will be cast to a [`str`][] before sending.
 
-            If this is a [`hikari.embeds.Embed`][] and neither the `embed` or
+            If this is a [`hikari.embeds.EmbedBuilder`][] or [`hikari.embeds.Embed`][] and neither the `embed` or
             `embeds` kwargs are provided or if this is a
             [`hikari.files.Resourceish`][] and neither the
             `attachment` or `attachments` kwargs are provided, the values will
@@ -1168,8 +1168,8 @@ class PartialMessage(snowflakes.Unique):
         attachments: undefined.UndefinedOr[typing.Sequence[files.Resourceish]] = undefined.UNDEFINED,
         component: undefined.UndefinedOr[special_endpoints.ComponentBuilder] = undefined.UNDEFINED,
         components: undefined.UndefinedOr[typing.Sequence[special_endpoints.ComponentBuilder]] = undefined.UNDEFINED,
-        embed: undefined.UndefinedOr[embeds_.Embed] = undefined.UNDEFINED,
-        embeds: undefined.UndefinedOr[typing.Sequence[embeds_.Embed]] = undefined.UNDEFINED,
+        embed: undefined.UndefinedOr[embeds_.EmbedBuilder | embeds_.Embed] = undefined.UNDEFINED,
+        embeds: undefined.UndefinedOr[typing.Sequence[embeds_.EmbedBuilder | embeds_.Embed]] = undefined.UNDEFINED,
         poll: undefined.UndefinedOr[special_endpoints.PollBuilder] = undefined.UNDEFINED,
         sticker: undefined.UndefinedOr[snowflakes.SnowflakeishOr[stickers_.PartialSticker]] = undefined.UNDEFINED,
         stickers: undefined.UndefinedOr[
@@ -1199,7 +1199,7 @@ class PartialMessage(snowflakes.Unique):
             in the content. Any other value here will be cast to a
             [`str`][].
 
-            If this is a [`hikari.embeds.Embed`][] and no `embed` nor `embeds` kwarg
+            If this is a [`hikari.embeds.EmbedBuilder`][] or [`hikari.embeds.Embed`][] and no `embed` nor `embeds` kwarg
             is provided, then this will instead update the embed. This allows
             for simpler syntax when sending an embed alone.
 
