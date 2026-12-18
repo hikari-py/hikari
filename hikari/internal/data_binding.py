@@ -34,6 +34,7 @@ __all__: typing.Sequence[str] = (
     "URLEncodedFormBuilder",
     "default_json_dumps",
     "default_json_loads",
+    "load_json_object",
 )
 
 import datetime
@@ -111,6 +112,13 @@ default_json_dumps: JSONEncoder = msgspec.json.Encoder(enc_hook=encode_hook).enc
 
 default_json_loads: JSONDecoder = msgspec.json.Decoder().decode
 """Default JSON decoder to use."""
+
+
+def load_json_object(payload: JSONObject | msgspec.Raw) -> JSONObject:
+    """Decode a raw JSON object payload, or return it as is if it's already decoded."""
+    if isinstance(payload, msgspec.Raw):
+        return typing.cast("JSONObject", default_json_loads(payload))
+    return payload
 
 
 @typing.final

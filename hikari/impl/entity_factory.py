@@ -72,6 +72,8 @@ from hikari.internal import time
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
+    import msgspec
+
     ValueT = typing.TypeVar("ValueT")
     EntityT = typing.TypeVar("EntityT")
     UndefinedSnowflakeMapping = undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, EntityT]]
@@ -1754,13 +1756,13 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     @typing_extensions.override
     def deserialize_member(
         self,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         user: undefined.UndefinedOr[user_models.User] = undefined.UNDEFINED,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> guild_models.Member:
         if user is not undefined.UNDEFINED:
-            payload = {**payload, "user": user}
+            payload = {**data_binding.load_json_object(payload), "user": user}
 
         return structs.convert(
             payload, guild_models.Member, self._app, guild_id=None if guild_id is undefined.UNDEFINED else guild_id

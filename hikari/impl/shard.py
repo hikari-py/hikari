@@ -35,6 +35,7 @@ import urllib.parse
 import zlib
 
 import aiohttp
+import msgspec
 
 from hikari import _about as about
 from hikari import capabilities as capabilities_
@@ -133,6 +134,18 @@ _RECONNECTABLE_CLOSE_CODES: frozenset[errors.ShardCloseCode] = frozenset(
 _CUSTOM_STATUS_NAME = "Custom Status"
 
 
+class _GatewayPayload(msgspec.Struct):
+    """Gateway envelope. `d` stays undecoded until something needs it."""
+
+    op: int
+    d: msgspec.Raw = msgspec.Raw(b"null")
+    s: int | None = None
+    t: str | None = None
+
+
+_GATEWAY_PAYLOAD_DECODER: typing.Final = msgspec.json.Decoder(_GatewayPayload)
+
+
 def _log_filterer(token: bytes) -> typing.Callable[[bytes], bytes]:
     def filterer(entry: bytes) -> bytes:
         return entry.replace(token, b"**REDACTED TOKEN**")
@@ -187,6 +200,15 @@ class _GatewayTransport(abc.ABC):
             # https://github.com/aio-libs/aiohttp/issues/1925
             # https://docs.aiohttp.org/en/stable/client_advanced.html#graceful-shutdown
             await asyncio.sleep(0.25)
+
+    async def receive_payload(self) -> _GatewayPayload:
+        pl = await self._receive_and_check()
+
+        if self._logger.isEnabledFor(ux.TRACE):
+            filtered = self._log_filterer(pl)
+            self._logger.log(ux.TRACE, "received payload with size %s\n    %s", len(pl), filtered)
+
+        return _GATEWAY_PAYLOAD_DECODER.decode(pl)
 
     async def receive_json(self) -> data_binding.JSONObject:
         pl = await self._receive_and_check()
@@ -820,23 +842,26 @@ class GatewayShardImpl(shard.GatewayShard):
 
             await asyncio.sleep(heartbeat_interval)
 
-    async def _poll_events(self) -> None:  # noqa: PLR0912 - Too many branches
+    async def _poll_events(self) -> None:  # noqa: PLR0912, PLR0915 - Too many branches and statements
         assert self._ws is not None
         assert self._handshake_event is not None
 
         while True:
-            payload = await self._ws.receive_json()
+            payload = await self._ws.receive_payload()
 
-            op = payload[_OP]
+            op = payload.op
 
             if op == _DISPATCH:
-                name = payload[_T]
-                data = payload[_D]
-                self._seq = payload[_S]
+                name = payload.t
+                assert name is not None
+                # Kept raw so the event manager only decodes events something listens to.
+                data: data_binding.JSONObject | msgspec.Raw = payload.d
+                self._seq = payload.s
 
                 self._logger.log(ux.TRACE, "dispatching %s with seq %s", name, self._seq)
 
                 if name == _READY:
+                    data = data_binding.load_json_object(payload.d)
                     self._session_id = data["session_id"]
                     self._resume_gateway_url = data["resume_gateway_url"]
                     user_pl = data["user"]
@@ -860,6 +885,7 @@ class GatewayShardImpl(shard.GatewayShard):
                     self._logger.info("resumed session [session:%s, seq:%s]", self._session_id, self._seq)
                     self._handshake_event.set()
                 elif name == _RATE_LIMITED:
+                    data = data_binding.load_json_object(payload.d)
                     self._logger.warning(
                         "rate-limited on opcode %d for %.1fs [session:%s, metadata:%s]",
                         data["opcode"],
@@ -871,7 +897,11 @@ class GatewayShardImpl(shard.GatewayShard):
                 try:
                     self._event_manager.consume_raw_event(name, self, data)
                 except LookupError:
-                    self._logger.debug("ignoring unknown event %s:\n    %r", name, data)
+                    self._logger.debug(
+                        "ignoring unknown event %s:\n    %r",
+                        name,
+                        bytes(data) if isinstance(data, msgspec.Raw) else data,
+                    )
 
             elif op == _HEARTBEAT_ACK:
                 now = time.time()
@@ -888,7 +918,7 @@ class GatewayShardImpl(shard.GatewayShard):
                 return
 
             elif op == _INVALID_SESSION:
-                can_reconnect = payload[_D]  # We can resume if the payload data is [`true`][].
+                can_reconnect = data_binding.default_json_loads(payload.d)  # We can resume if `d` is [`true`][].
                 if not can_reconnect:
                     self._logger.info("received invalid session, will need to start a new session")
                     self._seq = None

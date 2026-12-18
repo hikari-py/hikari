@@ -24,12 +24,14 @@ import datetime
 import typing
 
 import mock
+import msgspec
 import pytest
 
 from hikari import auto_mod
 from hikari import channels as channel_models
 from hikari import colors as color_models
 from hikari import emojis as emoji_models
+from hikari import snowflakes
 from hikari import traits
 from hikari import undefined
 from hikari import users as user_models
@@ -1417,42 +1419,58 @@ class TestEventFactoryImpl:
         assert event.app is mock_app
         assert event.shard is mock_shard
 
-    def test_deserialize_guild_member_chunk_event_with_optional_fields(self, event_factory, mock_app, mock_shard):
-        mock_member_payload = {"user": {"id": "4222222"}}
-        mock_presence_payload = {"user": {"id": "43123123"}}
-        mock_payload = {
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_guild_member_chunk_event_with_optional_fields(
+        self, event_factory, mock_app, mock_shard, as_raw: bool
+    ):
+        member_payload = {
+            "user": {"id": "4222222", "username": "u", "discriminator": "0", "avatar": None},
+            "roles": ["1"],
+            "joined_at": None,
+        }
+        presence_payload = {"user": {"id": "43123123"}}
+        payload = {
             "guild_id": "123432123",
-            "members": [mock_member_payload],
+            "members": [member_payload],
             "chunk_index": 3,
             "chunk_count": 54,
             "not_found": ["34212312312", 323123123],
-            "presences": [mock_presence_payload],
+            "presences": [presence_payload],
             "nonce": "OKOKOKOK",
         }
 
-        event = event_factory.deserialize_guild_member_chunk_event(mock_shard, mock_payload)
+        event = event_factory.deserialize_guild_member_chunk_event(
+            mock_shard, msgspec.Raw(msgspec.json.encode(payload)) if as_raw else payload
+        )
 
-        mock_app.entity_factory.deserialize_member.assert_called_once_with(mock_member_payload, guild_id=123432123)
         mock_app.entity_factory.deserialize_member_presence.assert_called_once_with(
-            mock_presence_payload, guild_id=123432123
+            presence_payload, guild_id=123432123
         )
         assert isinstance(event, shard_events.MemberChunkEvent)
         assert event.app is mock_app
         assert event.shard is mock_shard
         assert event.guild_id == 123432123
-        assert event.members == {4222222: mock_app.entity_factory.deserialize_member.return_value}
+        member = event.members[snowflakes.Snowflake(4222222)]
+        assert member.guild_id == 123432123
+        assert member.role_ids == [1, 123432123]
+        assert member.user.app is mock_app
         assert event.chunk_count == 54
         assert event.chunk_index == 3
         assert event.not_found == [34212312312, 323123123]
         assert event.presences == {43123123: mock_app.entity_factory.deserialize_member_presence.return_value}
         assert event.nonce == "OKOKOKOK"
 
-    def test_deserialize_guild_member_chunk_event_without_optional_fields(self, event_factory, mock_app, mock_shard):
-        mock_member_payload = {"user": {"id": "4222222"}}
-        mock_payload = {"guild_id": "123432123", "members": [mock_member_payload], "chunk_index": 3, "chunk_count": 54}
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_guild_member_chunk_event_without_optional_fields(
+        self, event_factory, mock_app, mock_shard, as_raw: bool
+    ):
+        payload = {"guild_id": "123432123", "members": [], "chunk_index": 3, "chunk_count": 54}
 
-        event = event_factory.deserialize_guild_member_chunk_event(mock_shard, mock_payload)
+        event = event_factory.deserialize_guild_member_chunk_event(
+            mock_shard, msgspec.Raw(msgspec.json.encode(payload)) if as_raw else payload
+        )
 
+        assert event.members == {}
         assert event.not_found == []
         assert event.presences == {}
         assert event.nonce is None

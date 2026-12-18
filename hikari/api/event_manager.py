@@ -36,6 +36,8 @@ if typing.TYPE_CHECKING:
     import types
     from typing import Self
 
+    import msgspec
+
     from hikari.api import shard as gateway_shard
     from hikari.internal import data_binding
 
@@ -164,7 +166,7 @@ class EventManager(abc.ABC):
 
     @abc.abstractmethod
     def consume_raw_event(
-        self, event_name: str, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, event_name: str, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> None:
         """Consume a raw event.
 
@@ -175,7 +177,8 @@ class EventManager(abc.ABC):
         shard
             Object of the shard that received this event.
         payload
-            Payload of the event being triggered.
+            Payload of the event being triggered, either decoded or as undecoded
+            [`msgspec.Raw`][] JSON, which is only decoded if something consumes the event.
 
         Raises
         ------

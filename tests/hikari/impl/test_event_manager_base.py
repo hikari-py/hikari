@@ -29,6 +29,7 @@ import weakref
 import inspect
 
 import mock
+import msgspec
 import pytest
 
 from hikari import errors
@@ -39,6 +40,7 @@ from hikari.events import base_events
 from hikari.events import member_events
 from hikari.events import shard_events
 from hikari.impl import event_manager_base
+from hikari.internal import data_binding
 from tests.hikari import hikari_test_helpers
 
 
@@ -547,6 +549,62 @@ class TestEventManagerBase:
         event_manager.dispatch.assert_not_called()
         event_manager._event_factory.deserialize_shard_payload_event.assert_not_called()
         event_manager._enabled_for_event.assert_called_once_with(shard_events.ShardPayloadEvent)
+
+    @pytest.mark.asyncio
+    async def test_consume_raw_event_does_not_decode_raw_payload_nobody_consumes(self, event_manager):
+        event_manager._enabled_for_event = mock.Mock(return_value=False)
+        on_existing_event = mock.Mock(is_enabled=False, callback=mock.Mock(__name__="testing"))
+        event_manager._consumers = {"existing_event": on_existing_event}
+
+        with mock.patch.object(data_binding, "default_json_loads") as loads:
+            event_manager.consume_raw_event("EXISTING_EVENT", object(), msgspec.Raw(b'{"berp": "baz"}'))
+
+        loads.assert_not_called()
+        on_existing_event.callback.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_consume_raw_event_decodes_raw_payload_for_consumer_not_accepting_raw(self, event_manager):
+        event_manager._enabled_for_event = mock.Mock(return_value=False)
+        on_existing_event = mock.Mock(is_enabled=True, accepts_raw=False, callback=mock.Mock(__name__="testing"))
+        event_manager._consumers = {"existing_event": on_existing_event}
+        shard = object()
+
+        event_manager.consume_raw_event("EXISTING_EVENT", shard, msgspec.Raw(b'{"berp": "baz"}'))
+
+        on_existing_event.callback.assert_called_once_with(shard, {"berp": "baz"})
+
+    @pytest.mark.asyncio
+    async def test_consume_raw_event_passes_raw_payload_to_consumer_accepting_raw(self, event_manager):
+        event_manager._enabled_for_event = mock.Mock(return_value=False)
+        on_existing_event = mock.Mock(is_enabled=True, accepts_raw=True, callback=mock.Mock(__name__="testing"))
+        event_manager._consumers = {"existing_event": on_existing_event}
+        shard = object()
+        payload = msgspec.Raw(b'{"berp": "baz"}')
+
+        event_manager.consume_raw_event("EXISTING_EVENT", shard, payload)
+
+        on_existing_event.callback.assert_called_once_with(shard, payload)
+
+    @pytest.mark.asyncio
+    async def test_consume_raw_event_decodes_raw_payload_once_when_payload_event_enabled(self, event_manager):
+        event_manager._enabled_for_event = mock.Mock(return_value=True)
+        event_manager.dispatch = mock.Mock()
+        on_existing_event = mock.Mock(is_enabled=True, accepts_raw=True, callback=mock.Mock(__name__="testing"))
+        event_manager._consumers = {"existing_event": on_existing_event}
+        shard = object()
+
+        event_manager.consume_raw_event("EXISTING_EVENT", shard, msgspec.Raw(b'{"berp": "baz"}'))
+
+        event_manager._event_factory.deserialize_shard_payload_event.assert_called_once_with(
+            shard, {"berp": "baz"}, name="EXISTING_EVENT"
+        )
+        on_existing_event.callback.assert_called_once_with(shard, {"berp": "baz"})
+
+    def test_filtered_marks_raw_consumers(self):
+        @event_manager_base.filtered(shard_events.ShardPayloadEvent, accepts_raw=True)
+        def on_event(self, shard, payload): ...
+
+        assert on_event.__accepts_raw__ is True
 
     @pytest.mark.asyncio
     async def test_consume_raw_event_handles_exceptions(self, event_manager):

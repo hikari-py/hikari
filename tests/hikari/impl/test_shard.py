@@ -27,8 +27,10 @@ import importlib.util
 import platform
 import re
 import sys
+import typing
 
 import aiohttp
+import msgspec
 import mock
 import pytest
 
@@ -115,6 +117,10 @@ def http_settings():
 @pytest.fixture
 def proxy_settings():
     return mock.Mock(spec_set=config.ProxySettings)
+
+
+def _envelope(payload: dict[str, typing.Any]) -> shard._GatewayPayload:
+    return shard._GATEWAY_PAYLOAD_DECODER.decode(msgspec.json.encode(payload))
 
 
 class StubResponse:
@@ -1120,7 +1126,7 @@ class TestGatewayShardImplAsync:
     async def test__poll_events_on_dispatch(self, client):
         payload = {"op": 0, "t": "SOMETHING", "d": {"some": "test"}, "s": 101}
 
-        client._ws = mock.Mock(receive_json=mock.AsyncMock(side_effect=[payload, RuntimeError]))
+        client._ws = mock.Mock(receive_payload=mock.AsyncMock(side_effect=[_envelope(payload), RuntimeError]))
         client._seq = 1000
         client._event_manager.consume_raw_event = mock.Mock(side_effect=[LookupError])
         client._handshake_event = mock.Mock()
@@ -1128,9 +1134,11 @@ class TestGatewayShardImplAsync:
         with pytest.raises(RuntimeError):
             await client._poll_events()
 
-        assert client._ws.receive_json.await_count == 2
+        assert client._ws.receive_payload.await_count == 2
         assert client._seq == 101
-        client._event_manager.consume_raw_event.assert_called_once_with("SOMETHING", client, {"some": "test"})
+        client._event_manager.consume_raw_event.assert_called_once_with(
+            "SOMETHING", client, msgspec.Raw(msgspec.json.encode({"some": "test"}))
+        )
         client._handshake_event.set.assert_not_called()
 
     async def test__poll_events_on_dispatch_when_READY(self, client):
@@ -1144,7 +1152,7 @@ class TestGatewayShardImplAsync:
 
         payload = {"op": 0, "t": "READY", "d": data, "s": 101}
 
-        client._ws = mock.Mock(receive_json=mock.AsyncMock(side_effect=[payload, RuntimeError]))
+        client._ws = mock.Mock(receive_payload=mock.AsyncMock(side_effect=[_envelope(payload), RuntimeError]))
         client._seq = None
         client._session_id = None
         client._resume_gateway_url = None
@@ -1155,7 +1163,7 @@ class TestGatewayShardImplAsync:
         with pytest.raises(RuntimeError):
             await client._poll_events()
 
-        assert client._ws.receive_json.await_count == 2
+        assert client._ws.receive_payload.await_count == 2
         assert client._seq == 101
         assert client._resume_gateway_url == "testing_endpoint"
         assert client._session_id == 100001
@@ -1166,7 +1174,7 @@ class TestGatewayShardImplAsync:
     async def test__poll_events_on_dispatch_when_RESUMED(self, client):
         payload = {"op": 0, "t": "RESUMED", "d": {"some": "test"}, "s": 101}
 
-        client._ws = mock.Mock(receive_json=mock.AsyncMock(side_effect=[payload, RuntimeError]))
+        client._ws = mock.Mock(receive_payload=mock.AsyncMock(side_effect=[_envelope(payload), RuntimeError]))
         client._seq = 1000
         client._event_manager.consume_raw_event = mock.Mock(side_effect=[LookupError])
         client._handshake_event = mock.Mock()
@@ -1174,16 +1182,18 @@ class TestGatewayShardImplAsync:
         with pytest.raises(RuntimeError):
             await client._poll_events()
 
-        assert client._ws.receive_json.await_count == 2
+        assert client._ws.receive_payload.await_count == 2
         assert client._seq == 101
-        client._event_manager.consume_raw_event.assert_called_once_with("RESUMED", client, {"some": "test"})
+        client._event_manager.consume_raw_event.assert_called_once_with(
+            "RESUMED", client, msgspec.Raw(msgspec.json.encode({"some": "test"}))
+        )
         client._handshake_event.set.assert_called_once_with()
 
     async def test__poll_events_on_dispatch_when_RATE_LIMITED(self, client):
         data = {"opcode": 8, "retry_after": 12.5, "meta": {"guild_id": "123123", "nonce": "anonce"}}
         payload = {"op": 0, "t": "RATE_LIMITED", "d": data, "s": 102}
 
-        client._ws = mock.Mock(receive_json=mock.AsyncMock(side_effect=[payload, RuntimeError]))
+        client._ws = mock.Mock(receive_payload=mock.AsyncMock(side_effect=[_envelope(payload), RuntimeError]))
         client._seq = 1000
         client._event_manager.consume_raw_event = mock.Mock(side_effect=[LookupError])
         client._handshake_event = mock.Mock()
@@ -1191,14 +1201,14 @@ class TestGatewayShardImplAsync:
         with pytest.raises(RuntimeError):
             await client._poll_events()
 
-        assert client._ws.receive_json.await_count == 2
+        assert client._ws.receive_payload.await_count == 2
         assert client._seq == 102
         client._event_manager.consume_raw_event.assert_called_once_with("RATE_LIMITED", client, data)
 
     async def test__poll_events_on_heartbeat_ack(self, client):
         payload = {"op": 11}
 
-        client._ws = mock.Mock(receive_json=mock.AsyncMock(side_effect=[payload, RuntimeError]))
+        client._ws = mock.Mock(receive_payload=mock.AsyncMock(side_effect=[_envelope(payload), RuntimeError]))
         client._heartbeat_latency = 0
         client._last_heartbeat_ack_received = 0
         client._last_heartbeat_sent = 1.5
@@ -1208,7 +1218,7 @@ class TestGatewayShardImplAsync:
             with pytest.raises(RuntimeError):
                 await client._poll_events()
 
-        assert client._ws.receive_json.await_count == 2
+        assert client._ws.receive_payload.await_count == 2
         assert client._last_heartbeat_ack_received == 3
         assert client._heartbeat_latency == 1.5
         client._handshake_event.set.assert_not_called()
@@ -1216,26 +1226,26 @@ class TestGatewayShardImplAsync:
     async def test__poll_events_on_heartbeat(self, client):
         payload = {"op": 1}
 
-        client._ws = mock.Mock(receive_json=mock.AsyncMock(side_effect=[payload, RuntimeError]))
+        client._ws = mock.Mock(receive_payload=mock.AsyncMock(side_effect=[_envelope(payload), RuntimeError]))
         client._handshake_event = mock.Mock()
 
         with mock.patch.object(shard.GatewayShardImpl, "_send_heartbeat") as send_heartbeat:
             with pytest.raises(RuntimeError):
                 await client._poll_events()
 
-        assert client._ws.receive_json.await_count == 2
+        assert client._ws.receive_payload.await_count == 2
         send_heartbeat.assert_awaited_once_with()
         client._handshake_event.set.assert_not_called()
 
     async def test__poll_events_on_reconnect(self, client):
         payload = {"op": 7}
 
-        client._ws = mock.Mock(receive_json=mock.AsyncMock(side_effect=[payload, RuntimeError]))
+        client._ws = mock.Mock(receive_payload=mock.AsyncMock(side_effect=[_envelope(payload), RuntimeError]))
         client._handshake_event = mock.Mock()
 
         await client._poll_events()
 
-        assert client._ws.receive_json.await_count == 1
+        assert client._ws.receive_payload.await_count == 1
         client._handshake_event.set.assert_not_called()
 
     async def test__poll_events_on_invalid_session_when_can_resume(self, client):
@@ -1243,12 +1253,12 @@ class TestGatewayShardImplAsync:
 
         client._seq = 123
         client._session_id = 456
-        client._ws = mock.Mock(receive_json=mock.AsyncMock(side_effect=[payload, RuntimeError]))
+        client._ws = mock.Mock(receive_payload=mock.AsyncMock(side_effect=[_envelope(payload), RuntimeError]))
         client._handshake_event = mock.Mock()
 
         await client._poll_events()
 
-        assert client._ws.receive_json.await_count == 1
+        assert client._ws.receive_payload.await_count == 1
         assert client._seq == 123
         assert client._session_id == 456
         client._handshake_event.set.assert_not_called()
@@ -1258,12 +1268,12 @@ class TestGatewayShardImplAsync:
 
         client._seq = 123
         client._session_id = 456
-        client._ws = mock.Mock(receive_json=mock.AsyncMock(side_effect=[payload, RuntimeError]))
+        client._ws = mock.Mock(receive_payload=mock.AsyncMock(side_effect=[_envelope(payload), RuntimeError]))
         client._handshake_event = mock.Mock()
 
         await client._poll_events()
 
-        assert client._ws.receive_json.await_count == 1
+        assert client._ws.receive_payload.await_count == 1
         assert client._seq is None
         assert client._session_id is None
         client._handshake_event.set.assert_not_called()
@@ -1272,12 +1282,12 @@ class TestGatewayShardImplAsync:
         payload = {"op": 69, "d": "DATA"}
 
         client._logger = mock.Mock()
-        client._ws = mock.Mock(receive_json=mock.AsyncMock(side_effect=[payload, RuntimeError]))
+        client._ws = mock.Mock(receive_payload=mock.AsyncMock(side_effect=[_envelope(payload), RuntimeError]))
         client._handshake_event = mock.Mock()
 
         with pytest.raises(RuntimeError):
             await client._poll_events()
 
-        assert client._ws.receive_json.await_count == 2
+        assert client._ws.receive_payload.await_count == 2
         client._logger.log.assert_called_once_with(ux.TRACE, "unknown opcode %s received, it will be ignored...", 69)
         client._handshake_event.set.assert_not_called()

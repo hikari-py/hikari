@@ -57,6 +57,8 @@ from hikari.internal import time
 from hikari.internal import ux
 
 if typing.TYPE_CHECKING:
+    import msgspec
+
     from hikari import guilds
     from hikari import invites
     from hikari import voices
@@ -586,8 +588,10 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         event = self._event_factory.deserialize_integration_delete_event(shard, payload)
         self.dispatch(event)
 
-    @event_manager_base.filtered(member_events.MemberCreateEvent, config.CacheComponents.MEMBERS)
-    def on_guild_member_add(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(member_events.MemberCreateEvent, config.CacheComponents.MEMBERS, accepts_raw=True)
+    def on_guild_member_add(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-member-add for more info."""
         event = self._event_factory.deserialize_guild_member_add_event(shard, payload)
 
@@ -624,8 +628,10 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         self.dispatch(event)
 
-    @event_manager_base.filtered(shard_events.MemberChunkEvent, config.CacheComponents.MEMBERS)
-    def on_guild_members_chunk(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(shard_events.MemberChunkEvent, config.CacheComponents.MEMBERS, accepts_raw=True)
+    def on_guild_members_chunk(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-members-chunk for more info."""
         event = self._event_factory.deserialize_guild_member_chunk_event(shard, payload)
 

@@ -41,6 +41,7 @@ from hikari.api import config
 from hikari.api import event_manager as event_manager_
 from hikari.events import base_events
 from hikari.events import shard_events
+from hikari.internal import data_binding
 from hikari.internal import fast_protocol
 from hikari.internal import typing_extensions
 from hikari.internal import ux
@@ -48,12 +49,13 @@ from hikari.internal import ux
 if typing.TYPE_CHECKING:
     from typing import Self
 
+    import msgspec
+
     from hikari import intents as intents_
     from hikari.api import event_factory as event_factory_
     from hikari.api import shard as gateway_shard
-    from hikari.internal import data_binding
 
-    _ConsumerT = typing.Callable[[gateway_shard.GatewayShard, data_binding.JSONObject], None]
+    _ConsumerT = typing.Callable[[gateway_shard.GatewayShard, data_binding.JSONObject | msgspec.Raw], None]
     _ListenerMapT = dict[type[base_events.EventT], list[event_manager_.CallbackT[base_events.EventT]]]
     _WaiterT = tuple[event_manager_.PredicateT[base_events.EventT] | None, "asyncio.Future[base_events.EventT]"]
     _WaiterMapT = dict[type[base_events.EventT], set[_WaiterT[base_events.EventT]]]
@@ -79,6 +81,10 @@ class _FilteredMethodT(fast_protocol.FastProtocolChecking, typing.Protocol):
 
     @property
     def __events_bitmask__(self) -> int:
+        raise NotImplementedError
+
+    @property
+    def __accepts_raw__(self) -> bool:
         raise NotImplementedError
 
 
@@ -251,6 +257,8 @@ def filtered(
     event_types: type[base_events.Event] | typing.Sequence[type[base_events.Event]],
     cache_components: config.CacheComponents = config.CacheComponents.NONE,
     /,
+    *,
+    accepts_raw: bool = False,
 ) -> typing.Callable[[_UnboundMethodT[_EventManagerBaseT]], _UnboundMethodT[_EventManagerBaseT]]:
     """Add metadata to a consumer method to indicate when it should be unmarshalled and dispatched.
 
@@ -261,6 +269,9 @@ def filtered(
         This may either be a singular type of a sequence of types.
     cache_components
         Bitfield of the cache components this event may make altering calls to.
+    accepts_raw
+        Whether the consumer can take the undecoded [`msgspec.Raw`][] payload, letting it decode the
+        bytes straight into models instead of going through a dict.
     """
     if isinstance(event_types, typing.Sequence):
         # dict.fromkeys is used to remove any duplicate entries here
@@ -277,6 +288,7 @@ def filtered(
     def decorator(method: _UnboundMethodT[_EventManagerBaseT], /) -> _UnboundMethodT[_EventManagerBaseT]:
         method.__cache_components__ = cache_components  # type: ignore[attr-defined]
         method.__events_bitmask__ = bitmask  # type: ignore[attr-defined]
+        method.__accepts_raw__ = accepts_raw  # type: ignore[attr-defined]
         assert isinstance(method, _FilteredMethodT), "Incorrect attribute(s) set for a filtered method"
         return method  # type: ignore[unreachable]
 
@@ -293,6 +305,9 @@ class _Consumer:
 
     is_caching: bool = attrs.field()
     """Cached value of whether or not this consumer is making cache calls in the current env."""
+
+    accepts_raw: bool = attrs.field(default=False)
+    """Whether the callback can take the undecoded [`msgspec.Raw`][] payload."""
 
     listener_group_count: int = attrs.field(init=False, default=0)
     """The number of listener groups registered to this consumer."""
@@ -341,7 +356,11 @@ class EventManagerBase(event_manager_.EventManager):
                 if isinstance(member, _FilteredMethodT):
                     caching = (member.__cache_components__ & cache_components) != 0
 
-                    self._consumers[event_name] = _Consumer(member, member.__events_bitmask__, caching)
+                    # Consumers that don't accept raw payloads are never given one.
+                    callback = typing.cast("_ConsumerT", member)
+                    self._consumers[event_name] = _Consumer(
+                        callback, member.__events_bitmask__, caching, member.__accepts_raw__
+                    )
 
                 else:
                     self._consumers[event_name] = _Consumer(member, -1, cache_components != cache_components.NONE)
@@ -401,19 +420,27 @@ class EventManagerBase(event_manager_.EventManager):
 
     @typing_extensions.override
     def consume_raw_event(
-        self, event_name: str, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, event_name: str, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> None:
+        consumer = self._consumers.get(event_name.lower())
+
         if self._enabled_for_event(shard_events.ShardPayloadEvent):
+            payload = data_binding.load_json_object(payload)
             payload_event = self._event_factory.deserialize_shard_payload_event(shard, payload, name=event_name)
             self.dispatch(payload_event)
 
-        consumer = self._consumers[event_name.lower()]
+        if consumer is None:
+            raise KeyError(event_name.lower())
+
         if not consumer.is_enabled:
             name = consumer.callback.__name__
             _LOGGER.log(
                 ux.TRACE, "Skipping raw dispatch for %s due to lack of any registered listeners or cache need", name
             )
             return
+
+        if not consumer.accepts_raw:
+            payload = data_binding.load_json_object(payload)
 
         try:
             consumer.callback(shard, payload)

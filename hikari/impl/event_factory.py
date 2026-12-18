@@ -27,11 +27,14 @@ __all__: typing.Sequence[str] = ("EventFactoryImpl",)
 import types
 import typing
 
+import msgspec
+
 from hikari import applications as application_models
 from hikari import auto_mod as auto_mod_models
 from hikari import channels as channel_models
 from hikari import colors
 from hikari import emojis as emojis_models
+from hikari import guilds as guild_models
 from hikari import snowflakes
 from hikari import users as user_models
 from hikari.api import event_factory
@@ -63,7 +66,6 @@ from hikari.internal import typing_extensions
 if typing.TYPE_CHECKING:
     import datetime
 
-    from hikari import guilds as guild_models
     from hikari import invites as invite_models
     from hikari import messages as messages_models
     from hikari import presences as presences_models
@@ -80,6 +82,21 @@ _INTERACTION_EVENTS_MAP: dict[base_interactions.InteractionType, type[interactio
     base_interactions.InteractionType.MESSAGE_COMPONENT: interaction_events.ComponentInteractionCreateEvent,
     base_interactions.InteractionType.MODAL_SUBMIT: interaction_events.ModalInteractionCreateEvent,
 }
+
+
+class _GuildIdPayload(msgspec.Struct):
+    guild_id: snowflakes.Snowflake
+
+
+class _MemberChunkPayload(msgspec.Struct, kw_only=True):
+    guild_id: snowflakes.Snowflake
+    chunk_index: int
+    chunk_count: int
+    members: list[guild_models.Member]
+    # These IDs may be ints or strings depending on whether they're over a certain value.
+    not_found: list[snowflakes.Snowflake] = msgspec.field(default_factory=list[snowflakes.Snowflake])
+    presences: list[dict[str, typing.Any]] = msgspec.field(default_factory=list[dict[str, typing.Any]])
+    nonce: str | None = None
 
 
 class EventFactoryImpl(event_factory.EventFactory):
@@ -528,7 +545,7 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_guild_member_add_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> member_events.MemberCreateEvent:
         member = self._app.entity_factory.deserialize_member(payload)
         return member_events.MemberCreateEvent(shard=shard, member=member)
@@ -920,38 +937,31 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_guild_member_chunk_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> shard_events.MemberChunkEvent:
-        guild_id = snowflakes.Snowflake(payload["guild_id"])
-        index = int(payload["chunk_index"])
-        count = int(payload["chunk_count"])
-        members = {
-            snowflakes.Snowflake(m["user"]["id"]): self._app.entity_factory.deserialize_member(m, guild_id=guild_id)
-            for m in payload["members"]
-        }
-        # Note, these IDs may be returned as ints or strings based on whether they're over a certain value.
-        not_found = [snowflakes.Snowflake(sn) for sn in payload["not_found"]] if "not_found" in payload else []
-
-        if presence_payloads := payload.get("presences"):
-            presences = {
-                snowflakes.Snowflake(p["user"]["id"]): self._app.entity_factory.deserialize_member_presence(
-                    p, guild_id=guild_id
-                )
-                for p in presence_payloads
-            }
+        if isinstance(payload, msgspec.Raw):
+            # Members don't carry the guild ID, so read it first; msgspec skips the rest of the payload.
+            guild_id = structs.convert(payload, _GuildIdPayload, self._app).guild_id
         else:
-            presences = {}
+            guild_id = snowflakes.Snowflake(payload["guild_id"])
 
+        chunk = structs.convert(payload, _MemberChunkPayload, self._app, guild_id=guild_id)
+        presences = {
+            snowflakes.Snowflake(p["user"]["id"]): self._app.entity_factory.deserialize_member_presence(
+                p, guild_id=guild_id
+            )
+            for p in chunk.presences
+        }
         return shard_events.MemberChunkEvent(
             app=self._app,
             shard=shard,
             guild_id=guild_id,
-            members=members,
-            chunk_index=index,
-            chunk_count=count,
-            not_found=not_found,
+            members={member.user.id: member for member in chunk.members},
+            chunk_index=chunk.chunk_index,
+            chunk_count=chunk.chunk_count,
+            not_found=chunk.not_found,
             presences=presences,
-            nonce=payload.get("nonce"),
+            nonce=chunk.nonce,
         )
 
     @typing_extensions.override

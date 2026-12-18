@@ -28,6 +28,8 @@ import abc
 import typing
 
 if typing.TYPE_CHECKING:
+    import msgspec
+
     from hikari import channels as channel_models
     from hikari import emojis as emojis_models
     from hikari import guilds as guild_models
@@ -709,7 +711,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_guild_member_add_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> member_events.MemberCreateEvent:
         """Parse a raw payload from Discord into a guild member add event object.
 
@@ -1261,7 +1263,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_guild_member_chunk_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> shard_events.MemberChunkEvent:
         """Parse a raw payload from Discord into a member chunk event object.
 

@@ -30,6 +30,8 @@ import typing
 from hikari import undefined
 
 if typing.TYPE_CHECKING:
+    import msgspec
+
     from hikari import applications as application_models
     from hikari import audit_logs as audit_log_models
     from hikari import auto_mod as auto_mod_models
@@ -1117,7 +1119,7 @@ class EntityFactory(abc.ABC):
     @abc.abstractmethod
     def deserialize_member(
         self,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         user: undefined.UndefinedOr[user_models.User] = undefined.UNDEFINED,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
