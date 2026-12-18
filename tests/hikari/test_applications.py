@@ -26,6 +26,7 @@ import mock
 import pytest
 
 from hikari import applications
+from hikari import snowflakes
 from hikari import urls
 from hikari import users
 from hikari.errors import ForbiddenError
@@ -97,12 +98,12 @@ class TestTeamMember:
 class TestTeam:
     @pytest.fixture
     def model(self):
-        return hikari_test_helpers.mock_class_namespace(
-            applications.Team, slots_=False, init_=False, id=123, icon_hash="ahashicon"
-        )()
+        return applications.Team(
+            id=snowflakes.Snowflake(123), app=mock.Mock(), name="test", icon_hash="ahashicon", members={}, owner_id=0
+        )
 
     def test_str_operator(self):
-        team = applications.Team(id=696969, app=object(), name="test", icon_hash="", members=[], owner_id=0)
+        team = applications.Team(id=696969, app=object(), name="test", icon_hash="", members={}, owner_id=0)
         assert str(team) == "Team test (696969)"
 
     def test_make_icon_url_format_set_to_deprecated_ext_argument_if_provided(self, model):
@@ -116,7 +117,7 @@ class TestTeam:
         )
 
     def test_make_icon_url_when_hash_is_None(self, model):
-        model.icon_hash = None
+        model = model.replace(icon_hash=None)
 
         with mock.patch.object(
             routes, "CDN_TEAM_ICON", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))

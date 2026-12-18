@@ -55,6 +55,7 @@ __all__: typing.Sequence[str] = (
 )
 
 import base64
+import datetime
 import typing
 
 import attrs
@@ -64,21 +65,20 @@ from hikari import guilds
 from hikari import locales
 from hikari import permissions as permissions_
 from hikari import snowflakes
+from hikari import traits
 from hikari import undefined
 from hikari import urls
 from hikari import users
+from hikari import webhooks
 from hikari.internal import attrs_extensions
 from hikari.internal import enums
 from hikari.internal import routes
+from hikari.internal import structs
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    import datetime
-
     from hikari import colors
     from hikari import files
-    from hikari import traits
-    from hikari import webhooks
 
 
 @typing.final
@@ -362,44 +362,60 @@ class ConnectionVisibility(int, enums.Enum):
     """Everyone can see the connection."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class OwnConnection:
+class OwnConnection(structs.Model, kw_only=True):
     """Represents a user's connection with a third party account.
 
     Returned by the `GET Current User Connections` endpoint.
     """
 
-    id: str = attrs.field(hash=True, repr=True)
+    __repr_fields__ = ("id", "name", "type", "visibility")
+
+    id: str
     """The string ID of the third party connected account.
 
     !!! warning
         Seeing as this is a third party ID, it will not be a snowflakes.
     """
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
+    name: str
     """The username of the connected account."""
 
-    type: str = attrs.field(eq=False, hash=False, repr=True)
+    type: str
     """The type of service this connection is for."""
 
-    is_revoked: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_revoked: bool = msgspec.field(default=False, name="revoked")
     """[`True`][] if the connection has been revoked."""
 
-    integrations: typing.Sequence[guilds.PartialIntegration] = attrs.field(eq=False, hash=False, repr=False)
+    integrations: typing.Sequence[guilds.PartialIntegration] = msgspec.field(default=[])
     """A sequence of the partial guild integration objects this connection has."""
 
-    is_verified: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_verified: bool = msgspec.field(name="verified")
     """[`True`][] if the connection has been verified."""
 
-    is_friend_sync_enabled: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_friend_sync_enabled: bool = msgspec.field(name="friend_sync")
     """[`True`][] if friends should be added based on this connection."""
 
-    is_activity_visible: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_activity_visible: bool = msgspec.field(name="show_activity")
     """[`True`][] if this connection's activities are shown in the user's presence."""
 
-    visibility: ConnectionVisibility | int = attrs.field(eq=False, hash=False, repr=True)
+    visibility: ConnectionVisibility
     """The visibility of the connection."""
+
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.id == other.id
+
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash(self.id)
 
 
 class OwnGuild(guilds.PartialGuild, kw_only=True):
@@ -423,17 +439,18 @@ class OwnGuild(guilds.PartialGuild, kw_only=True):
     """The approximate amount of presences in this guild."""
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class OwnApplicationRoleConnection:
+class OwnApplicationRoleConnection(structs.Model, kw_only=True):
     """Represents an own application role connection."""
 
-    platform_name: str | None = attrs.field(eq=True, hash=True, repr=True)
+    __repr_fields__ = ("platform_name", "platform_username")
+
+    platform_name: str | None = None
     """The name of the platform."""
 
-    platform_username: str | None = attrs.field(eq=True, hash=True, repr=True)
+    platform_username: str | None = None
     """The users name in the platform."""
 
-    metadata: typing.Mapping[str, str] = attrs.field(eq=False, hash=False, repr=False)
+    metadata: typing.Mapping[str, str] = msgspec.field(default={})
     """Mapping application role connection metadata keys to their value.
 
     !!! note
@@ -445,6 +462,22 @@ class OwnApplicationRoleConnection:
             - `DATETIME_X`: Cast to [`datetime.datetime.fromisoformat`][] or `ciso8601.parse_rfc3339` (for speed).
             - `BOOLEAN_X`: Cast to a [`bool`][].
     """
+
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.platform_name == other.platform_name and self.platform_username == other.platform_username
+
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.platform_name, self.platform_username))
 
 
 @typing.final
@@ -458,25 +491,25 @@ class TeamMembershipState(int, enums.Enum):
     """Denotes the user has accepted the invite and is now a member."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(eq=False, kw_only=True, weakref_slot=False)
-class TeamMember(users.User):
+class TeamMember(users.User, structs.Model, kw_only=True):
     """Represents a member of a Team."""
 
-    membership_state: TeamMembershipState | int = attrs.field(repr=False)
+    __repr_fields__ = ("team_id", "user")
+
+    membership_state: TeamMembershipState
     """The state of this user's membership."""
 
-    permissions: typing.Sequence[str] = attrs.field(repr=False)
+    permissions: typing.Sequence[str]
     """This member's permissions within a team.
 
     At the time of writing, this will always be a sequence of one [`str`][],
     which will always be `"*"`. This may change in the future, however.
     """
 
-    team_id: snowflakes.Snowflake = attrs.field(repr=True)
+    team_id: snowflakes.Snowflake
     """The ID of the team this member belongs to."""
 
-    user: users.User = attrs.field(repr=True)
+    user: users.UserImpl
     """The user representation of this team member."""
 
     @property
@@ -592,36 +625,34 @@ class TeamMember(users.User):
         return self.user.make_banner_url(file_format=file_format, size=size, lossless=lossless)
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class Team(snowflakes.Unique):
+class Team(snowflakes.Unique, structs.AppAware, kw_only=True):
     """Represents a development team, along with all its members."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__ = ("id", "name", "owner_id")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    name: str = attrs.field(hash=False, eq=False, repr=True)
+    name: str
     """The name of this team."""
 
-    icon_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    icon_hash: str | None = msgspec.field(name="icon")
     """The CDN hash of this team's icon.
 
     If no icon is provided, this will be [`None`][].
     """
 
-    members: typing.Mapping[snowflakes.Snowflake, TeamMember] = attrs.field(eq=False, hash=False, repr=False)
+    members: typing.Mapping[snowflakes.Snowflake, TeamMember]
     """A mapping containing each member in this team.
 
     The mapping maps keys containing the member's ID to values containing the
     member object.
     """
 
-    owner_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    owner_id: snowflakes.Snowflake = msgspec.field(name="owner_user_id")
     """The ID of this team's owner."""
 
     @typing_extensions.override
@@ -752,54 +783,82 @@ class ActivityLocationKind(str, enums.Enum):
     """The activity is running in a private channel, such as a DM or group DM."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ActivityLocation:
+class ActivityLocation(structs.Model, kw_only=True):
     """The location an activity instance is running in."""
 
-    id: str = attrs.field(hash=True, repr=True)
+    id: str
     """The unique identifier for the location."""
 
-    kind: ActivityLocationKind | str = attrs.field(eq=False, hash=False, repr=True)
+    kind: ActivityLocationKind
     """The kind of location the activity instance is running in."""
 
-    channel_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    channel_id: snowflakes.Snowflake
     """The ID of the channel the activity instance is running in."""
 
-    guild_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    guild_id: snowflakes.Snowflake | None = None
     """The ID of the guild the activity instance is running in, if any."""
 
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.id == other.id
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ActivityInstance:
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash(self.id)
+
+
+class ActivityInstance(structs.Model, kw_only=True):
     """Represents a live application activity instance."""
 
-    application_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = ("application_id", "instance_id", "launch_id", "location")
+
+    application_id: snowflakes.Snowflake
     """The ID of the application this activity instance belongs to."""
 
-    instance_id: str = attrs.field(hash=True, repr=True)
+    instance_id: str
     """The unique identifier for the activity instance."""
 
-    launch_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    launch_id: snowflakes.Snowflake
     """The unique identifier for the launch."""
 
-    location: ActivityLocation = attrs.field(eq=False, hash=False, repr=True)
+    location: ActivityLocation
     """The location this activity instance is running in."""
 
-    users: typing.Sequence[snowflakes.Snowflake] = attrs.field(eq=False, hash=False, repr=False)
+    users: typing.Sequence[snowflakes.Snowflake]
     """The IDs of the users currently connected to this activity instance."""
 
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.instance_id == other.instance_id
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ApplicationInstallParameters:
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash(self.instance_id)
+
+
+class ApplicationInstallParameters(structs.Model, kw_only=True):
     """Represents the application install parameters."""
 
-    scopes: typing.Sequence[str] = attrs.field(eq=True, repr=False, hash=True)
+    scopes: typing.Sequence[OAuth2Scope]
     """The scopes to authorize the bot for."""
 
-    permissions: permissions_.Permissions = attrs.field(eq=True, repr=False, hash=True)
+    permissions: permissions_.Permissions
     """The permissions to add the bot to guild with."""
 
 
@@ -964,21 +1023,19 @@ class AuthorizationApplication(guilds.PartialApplication):
     """The URL of this application's privacy policy."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class AuthorizationInformation:
+class AuthorizationInformation(structs.Model, kw_only=True):
     """Model for the data returned by Get Current Authorization Information."""
 
-    application: AuthorizationApplication = attrs.field(hash=False, repr=True)
+    application: AuthorizationApplication
     """The current application."""
 
-    expires_at: datetime.datetime = attrs.field(hash=False, repr=True)
+    expires_at: datetime.datetime = msgspec.field(name="expires")
     """When the access token this data was retrieved with expires."""
 
-    scopes: typing.Sequence[OAuth2Scope | str] = attrs.field(hash=False, repr=True)
+    scopes: typing.Sequence[OAuth2Scope]
     """A sequence of the scopes the current user has authorized the application for."""
 
-    user: users.User | None = attrs.field(hash=False, repr=True)
+    user: users.UserImpl | None = None
     """The user who has authorized this token.
 
     This will only be included if the token is authorized for the
@@ -986,48 +1043,64 @@ class AuthorizationInformation:
     """
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PartialOAuth2Token:
+class PartialOAuth2Token(structs.Model, kw_only=True):
     """Model for partial OAuth2 token data returned by the API.
 
     This will generally only be returned when by the client credentials OAuth2
     flow.
     """
 
-    access_token: str = attrs.field(hash=True, repr=False)
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("token_type", "expires_in", "scopes")
+
+    access_token: str
     """Access token issued by the authorization server."""
 
-    token_type: TokenType | str = attrs.field(eq=False, hash=False, repr=True)
+    token_type: TokenType
     """Type of token issued by the authorization server."""
 
-    expires_in: datetime.timedelta = attrs.field(eq=False, hash=False, repr=True)
+    expires_in: datetime.timedelta
     """Lifetime of this access token."""
 
-    scopes: typing.Sequence[OAuth2Scope | str] = attrs.field(eq=False, hash=False, repr=True)
+    scopes: typing.Sequence[OAuth2Scope]
     """Scopes the access token has access to."""
+
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.access_token == other.access_token
+
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash(self.access_token)
 
     @typing_extensions.override
     def __str__(self) -> str:
         return self.access_token
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class OAuth2AuthorizationToken(PartialOAuth2Token):
+class OAuth2AuthorizationToken(PartialOAuth2Token, kw_only=True):
     """Model for the OAuth2 token data returned by the authorization grant flow."""
 
-    refresh_token: str = attrs.field(eq=False, hash=False, repr=False)
+    __repr_fields__ = ("token_type", "expires_in", "scopes", "webhook", "guild")
+
+    refresh_token: str
     """Refresh token used to obtain new access tokens with the same grant."""
 
-    webhook: webhooks.IncomingWebhook | None = attrs.field(eq=False, hash=False, repr=True)
+    webhook: webhooks.IncomingWebhook | None = None
     """Object of the webhook that was created.
 
     This will only be present if this token was authorized with the
     [`hikari.applications.OAuth2Scope.WEBHOOK_INCOMING`][] scope, otherwise this will be [`None`][].
     """
 
-    guild: guilds.RESTGuild | None = attrs.field(eq=False, hash=False, repr=True)
+    guild: guilds.RESTGuild | None = None
     """Object of the guild the user was added to.
 
     This will only be present if this token was authorized with the
@@ -1035,12 +1108,10 @@ class OAuth2AuthorizationToken(PartialOAuth2Token):
     """
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class OAuth2ImplicitToken(PartialOAuth2Token):
+class OAuth2ImplicitToken(PartialOAuth2Token, kw_only=True):
     """Model for the OAuth2 token data returned by the implicit grant flow."""
 
-    state: str | None = attrs.field(eq=False, hash=False, repr=False)
+    state: str | None = None
     """State parameter that was present in the authorization request if provided."""
 
 
@@ -1087,51 +1158,62 @@ class ApplicationRoleConnectionMetadataRecordType(int, enums.Enum):
     """Boolean Not Equal."""
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ApplicationRoleConnectionMetadataRecord:
+class ApplicationRoleConnectionMetadataRecord(structs.Model, kw_only=True):
     """Represents a role connection metadata record."""
 
-    type: ApplicationRoleConnectionMetadataRecordType | int = attrs.field(eq=False, hash=False, repr=False)
+    __repr_fields__ = ("name", "description")
+
+    type: ApplicationRoleConnectionMetadataRecordType
     """The type of metadata value record."""
 
-    key: str = attrs.field(eq=True, hash=True, repr=False)
+    key: str
     """Dictionary key for the metadata field."""
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
+    name: str
     """The metadata's field name."""
 
-    description: str = attrs.field(eq=False, hash=False, repr=True)
+    description: str
     """The metadata's field description."""
 
-    name_localizations: typing.Mapping[locales.Locale | str, str] = attrs.field(
-        eq=False, hash=False, repr=False, factory=dict
-    )
+    name_localizations: typing.Mapping[locales.Locale, str] = msgspec.field(default={})
     """A mapping of name localizations for this metadata field."""
 
-    description_localizations: typing.Mapping[locales.Locale | str, str] = attrs.field(
-        eq=False, hash=False, repr=False, factory=dict
-    )
+    description_localizations: typing.Mapping[locales.Locale, str] = msgspec.field(default={})
     """A mapping of description localizations for this metadata field."""
 
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.key == other.key
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ApplicationIntegrationConfiguration:
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class ApplicationIntegrationConfiguration(structs.Model, kw_only=True):
     """The Application Integration Configuration for the related [ApplicationIntegrationType][]."""
 
-    oauth2_install_parameters: OAuth2InstallParameters | None = attrs.field(eq=False, hash=False, repr=True)
+    oauth2_install_parameters: OAuth2InstallParameters | None = msgspec.field(
+        default=None, name="oauth2_install_params"
+    )
     """The OAuth2 Install parameters for the Application Integration."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class OAuth2InstallParameters:
+class OAuth2InstallParameters(structs.Model, kw_only=True):
     """OAuth2 Install Parameters."""
 
-    scopes: typing.Sequence[OAuth2Scope] = attrs.field(eq=False, hash=False, repr=True)
+    scopes: typing.Sequence[OAuth2Scope]
     """The scopes the application will be added to the server with."""
 
-    permissions: permissions_.Permissions = attrs.field(eq=False, hash=False, repr=True)
+    permissions: permissions_.Permissions
     """The permissions that will be requested for the bot role."""
 
 

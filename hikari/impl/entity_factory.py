@@ -569,59 +569,28 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def deserialize_own_application_role_connection(
         self, payload: data_binding.JSONObject
     ) -> application_models.OwnApplicationRoleConnection:
-        return application_models.OwnApplicationRoleConnection(
-            platform_name=payload.get("platform_name"),
-            platform_username=payload.get("platform_username"),
-            metadata=payload.get("metadata") or {},
-        )
+        payload = {**payload, "metadata": payload.get("metadata") or {}}
+        return structs.convert(payload, application_models.OwnApplicationRoleConnection, self._app)
 
     @typing_extensions.override
     def deserialize_application(self, payload: data_binding.JSONObject) -> application_models.Application:
         team: application_models.Team | None = None
         if (team_payload := payload.get("team")) is not None:
-            members = {}
-            for member_payload in team_payload["members"]:
-                team_member = application_models.TeamMember(
-                    membership_state=application_models.TeamMembershipState(member_payload["membership_state"]),
-                    permissions=member_payload["permissions"],
-                    team_id=snowflakes.Snowflake(member_payload["team_id"]),
-                    user=self.deserialize_user(member_payload["user"]),
-                )
-                members[team_member.user.id] = team_member
-
-            team = application_models.Team(
-                app=self._app,
-                id=snowflakes.Snowflake(team_payload["id"]),
-                name=team_payload["name"],
-                icon_hash=team_payload["icon"],
-                members=members,
-                owner_id=snowflakes.Snowflake(team_payload["owner_user_id"]),
-            )
+            members = {member["user"]["id"]: member for member in team_payload["members"]}
+            team = structs.convert({**team_payload, "members": members}, application_models.Team, self._app)
 
         install_parameters: application_models.ApplicationInstallParameters | None = None
         if (install_payload := payload.get("install_params")) is not None:
-            install_parameters = application_models.ApplicationInstallParameters(
-                scopes=[application_models.OAuth2Scope(scope) for scope in install_payload["scopes"]],
-                permissions=permission_models.Permissions(install_payload["permissions"]),
+            install_parameters = structs.convert(
+                install_payload, application_models.ApplicationInstallParameters, self._app
             )
 
-        integration_types_config: typing.MutableMapping[
-            application_models.ApplicationIntegrationType, application_models.ApplicationIntegrationConfiguration
-        ] = {}
-
-        for raw_type, integration_payload in payload.get("integration_types_config", {}).items():
-            integration_type = application_models.ApplicationIntegrationType(int(raw_type))
-
-            oauth2_install_parameters = None
-            if (oauth2_install_params_payload := integration_payload.get("oauth2_install_params")) is not None:
-                oauth2_install_parameters = application_models.OAuth2InstallParameters(
-                    scopes=[application_models.OAuth2Scope(scope) for scope in oauth2_install_params_payload["scopes"]],
-                    permissions=permission_models.Permissions(int(oauth2_install_params_payload["permissions"])),
-                )
-
-            integration_types_config[integration_type] = application_models.ApplicationIntegrationConfiguration(
-                oauth2_install_parameters=oauth2_install_parameters
+        integration_types_config = {
+            application_models.ApplicationIntegrationType(int(raw_type)): structs.convert(
+                integration_payload, application_models.ApplicationIntegrationConfiguration, self._app
             )
+            for raw_type, integration_payload in payload.get("integration_types_config", {}).items()
+        }
 
         guild: guild_models.PartialGuild | None = None
         guild_id: snowflakes.Snowflake | None = None
@@ -672,22 +641,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_activity_instance(self, payload: data_binding.JSONObject) -> application_models.ActivityInstance:
-        location_payload = payload["location"]
-        raw_guild_id = location_payload.get("guild_id")
-        location = application_models.ActivityLocation(
-            id=location_payload["id"],
-            kind=application_models.ActivityLocationKind(location_payload["kind"]),
-            channel_id=snowflakes.Snowflake(location_payload["channel_id"]),
-            guild_id=snowflakes.Snowflake(raw_guild_id) if raw_guild_id is not None else None,
-        )
-
-        return application_models.ActivityInstance(
-            application_id=snowflakes.Snowflake(payload["application_id"]),
-            instance_id=payload["instance_id"],
-            launch_id=snowflakes.Snowflake(payload["launch_id"]),
-            location=location,
-            users=[snowflakes.Snowflake(user_id) for user_id in payload["users"]],
-        )
+        return structs.convert(payload, application_models.ActivityInstance, self._app)
 
     @typing_extensions.override
     def deserialize_authorization_information(
@@ -710,35 +664,19 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             application=application,
             scopes=[application_models.OAuth2Scope(scope) for scope in payload["scopes"]],
             expires_at=time.iso8601_datetime_string_to_datetime(payload["expires"]),
-            user=self.deserialize_user(payload["user"]) if "user" in payload else None,
+            user=structs.convert(payload["user"], user_models.UserImpl, self._app) if "user" in payload else None,
         )
 
     @typing_extensions.override
     def deserialize_application_connection_metadata_record(
         self, payload: data_binding.JSONObject
     ) -> application_models.ApplicationRoleConnectionMetadataRecord:
-        name_localizations: typing.Mapping[str, str]
-        if raw_name_localizations := payload.get("name_localizations"):
-            name_localizations = {locales.Locale(k): raw_name_localizations[k] for k in raw_name_localizations}
-        else:
-            name_localizations = {}
-
-        description_localizations: typing.Mapping[str, str]
-        if raw_description_localizations := payload.get("description_localizations"):
-            description_localizations = {
-                locales.Locale(k): raw_description_localizations[k] for k in raw_description_localizations
-            }
-        else:
-            description_localizations = {}
-
-        return application_models.ApplicationRoleConnectionMetadataRecord(
-            type=application_models.ApplicationRoleConnectionMetadataRecordType(payload["type"]),
-            key=payload["key"],
-            name=payload["name"],
-            description=payload["description"],
-            name_localizations=name_localizations,
-            description_localizations=description_localizations,
-        )
+        payload = {
+            **payload,
+            "name_localizations": payload.get("name_localizations") or {},
+            "description_localizations": payload.get("description_localizations") or {},
+        }
+        return structs.convert(payload, application_models.ApplicationRoleConnectionMetadataRecord, self._app)
 
     @typing_extensions.override
     def serialize_application_connection_metadata_record(
@@ -753,14 +691,18 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             "description_localizations": record.description_localizations,
         }
 
+    @staticmethod
+    def _reshape_token(payload: typing.Mapping[str, typing.Any]) -> data_binding.JSONObject:
+        # Discord sends the scopes space separated; the implicit grant flow sends every value as a string.
+        return {
+            **payload,
+            "expires_in": datetime.timedelta(seconds=int(payload["expires_in"])),
+            "scopes": payload["scope"].split(" "),
+        }
+
     @typing_extensions.override
     def deserialize_partial_token(self, payload: data_binding.JSONObject) -> application_models.PartialOAuth2Token:
-        return application_models.PartialOAuth2Token(
-            access_token=payload["access_token"],
-            token_type=application_models.TokenType(payload["token_type"]),
-            expires_in=datetime.timedelta(seconds=int(payload["expires_in"])),
-            scopes=[application_models.OAuth2Scope(scope) for scope in payload["scope"].split(" ")],
-        )
+        return structs.convert(self._reshape_token(payload), application_models.PartialOAuth2Token, self._app)
 
     @typing_extensions.override
     def deserialize_authorization_token(
@@ -778,13 +720,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_implicit_token(self, query: data_binding.Query) -> application_models.OAuth2ImplicitToken:
-        return application_models.OAuth2ImplicitToken(
-            access_token=query["access_token"],
-            token_type=application_models.TokenType(query["token_type"]),
-            expires_in=datetime.timedelta(seconds=int(query["expires_in"])),
-            scopes=[application_models.OAuth2Scope(scope) for scope in query["scope"].split(" ")],
-            state=query.get("state"),
-        )
+        return structs.convert(self._reshape_token(query), application_models.OAuth2ImplicitToken, self._app)
 
     #####################
     # AUDIT LOGS MODELS #
