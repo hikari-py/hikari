@@ -55,9 +55,11 @@ __all__: typing.Sequence[str] = (
     "WelcomeScreen",
 )
 
+import datetime
 import typing
 
 import attrs
+import msgspec
 
 from hikari import channels as channels_
 from hikari import snowflakes
@@ -69,12 +71,11 @@ from hikari import users
 from hikari.internal import attrs_extensions
 from hikari.internal import enums
 from hikari.internal import routes
+from hikari.internal import structs
 from hikari.internal import time
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    import datetime
-
     from hikari import colors as colors_
     from hikari import colours as colours_
     from hikari import emojis as emojis_
@@ -457,53 +458,55 @@ class GuildIncidents:
     """
 
 
-@attrs_extensions.with_copy
-@attrs.define(eq=False, kw_only=True, weakref_slot=False)
-class Member(users.User):
+class Member(users.User, structs.Model, kw_only=True):
     """Used to represent a guild bound member."""
 
-    guild_id: snowflakes.Snowflake = attrs.field(repr=True)
+    __repr_fields__ = ("guild_id", "joined_at", "nickname", "user")
+
+    guild_id: snowflakes.Snowflake = msgspec.field(default=typing.cast("snowflakes.Snowflake", None))
     """The ID of the guild this member belongs to."""
 
-    is_deaf: undefined.UndefinedOr[bool] = attrs.field(repr=False)
+    is_deaf: undefined.UndefinedOr[bool] = msgspec.field(default=undefined.UNDEFINED, name="deaf")
     """[`True`][] if this member is deafened in the current voice channel.
 
     This will be [`hikari.undefined.UNDEFINED`][] if it's state is
     unknown.
     """
 
-    is_mute: undefined.UndefinedOr[bool] = attrs.field(repr=False)
+    is_mute: undefined.UndefinedOr[bool] = msgspec.field(default=undefined.UNDEFINED, name="mute")
     """[`True`][] if this member is muted in the current voice channel.
 
     This will be [`hikari.undefined.UNDEFINED`][] if it's state is unknown.
     """
 
-    is_pending: undefined.UndefinedOr[bool] = attrs.field(repr=False)
+    is_pending: undefined.UndefinedOr[bool] = msgspec.field(default=undefined.UNDEFINED, name="pending")
     """Whether the user has passed the guild's membership screening requirements.
 
     This will be [`hikari.undefined.UNDEFINED`][] if it's state is unknown.
     """
 
-    joined_at: datetime.datetime | None = attrs.field(repr=True)
+    joined_at: datetime.datetime | None
     """The datetime of when this member joined the guild they belong to.
 
     This will be [`None`][] for guest members that have been temporarily
     invited.
     """
 
-    nickname: str | None = attrs.field(repr=True)
+    nickname: str | None = msgspec.field(default=None, name="nick")
     """This member's nickname.
 
     This will be [`None`][] if not set.
     """
 
-    premium_since: datetime.datetime | None = attrs.field(repr=False)
+    premium_since: datetime.datetime | None = None
     """The datetime of when this member started "boosting" this guild.
 
     Will be [`None`][] if the member is not a premium user.
     """
 
-    raw_communication_disabled_until: datetime.datetime | None = attrs.field(repr=False)
+    raw_communication_disabled_until: datetime.datetime | None = msgspec.field(
+        default=None, name="communication_disabled_until"
+    )
     """The datetime when this member's timeout will expire.
 
     Will be [`None`][] if the member is not timed out.
@@ -514,7 +517,7 @@ class Member(users.User):
         out at the time of the call.
     """
 
-    role_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(repr=False)
+    role_ids: typing.Sequence[snowflakes.Snowflake] = msgspec.field(name="roles")
     """A sequence of the IDs of the member's current roles."""
 
     # This is technically optional, since UPDATE MEMBER and MESSAGE CREATE
@@ -523,32 +526,48 @@ class Member(users.User):
     # entity factory to always provide the user object in these cases, so we
     # can assume this is always set, and thus we are always able to get info
     # such as the ID of the user this member represents.
-    user: users.User = attrs.field(repr=True)
+    user: users.UserImpl
     """This member's corresponding user object."""
 
-    guild_avatar_decoration: users.AvatarDecoration | None = attrs.field(eq=False, hash=False, repr=False)
+    guild_avatar_decoration: users.AvatarDecoration | None = msgspec.field(default=None, name="avatar_decoration_data")
     """Hash of the member's guild avatar decoration if set, else [`None`][].
 
     !!! note
         This takes precedence over [`hikari.guilds.Member.avatar_decoration`][] in the client.
     """
 
-    guild_avatar_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    guild_avatar_hash: str | None = msgspec.field(default=None, name="avatar")
     """Hash of the member's guild avatar if set, else [`None`][].
 
     !!! note
         This takes precedence over [`hikari.guilds.Member.avatar_hash`][] in the client.
     """
 
-    guild_banner_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    guild_banner_hash: str | None = msgspec.field(default=None, name="banner")
     """Hash of the member's guild banner if set, else [`None`][].
 
     !!! note
         This takes precedence over [`hikari.guilds.Member.banner_hash`][] in the client.
     """
 
-    guild_flags: GuildMemberFlags | int = attrs.field(eq=False, hash=False, repr=False)
+    guild_flags: GuildMemberFlags = msgspec.field(default=GuildMemberFlags.NONE, name="flags")
     """The flags this member has in the guild."""
+
+    def __post_init__(self) -> None:
+        # Only while decoding, since Discord leaves out the guild ID and the @everyone role.
+        if (context := structs.current_context()) is None:
+            return
+
+        guild_id = typing.cast("snowflakes.Snowflake | None", self.guild_id)
+        if guild_id is None:
+            if context.guild_id is None:
+                msg = "Expected `guild_id` in the payload or the decode context"
+                raise ValueError(msg)
+            guild_id = context.guild_id
+            msgspec.structs.force_setattr(self, "guild_id", guild_id)
+
+        if guild_id not in self.role_ids:
+            msgspec.structs.force_setattr(self, "role_ids", [*self.role_ids, guild_id])
 
     @property
     @typing_extensions.override

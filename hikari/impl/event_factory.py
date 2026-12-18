@@ -33,7 +33,6 @@ from hikari import channels as channel_models
 from hikari import colors
 from hikari import emojis as emojis_models
 from hikari import snowflakes
-from hikari import undefined
 from hikari import users as user_models
 from hikari.api import event_factory
 from hikari.events import application_events
@@ -57,6 +56,7 @@ from hikari.events import voice_events
 from hikari.interactions import base_interactions
 from hikari.internal import collections
 from hikari.internal import data_binding
+from hikari.internal import structs
 from hikari.internal import time
 from hikari.internal import typing_extensions
 
@@ -499,32 +499,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         # Here we're told that the only guaranteed field is "id", so if we only get 1 field in the user payload then
         # then we've only got an ID and there's no reason to form a user object.
         if len(user_payload) > 1:
-            # PartialUser
-            discriminator = user_payload.get("discriminator", undefined.UNDEFINED)
-            flags: undefined.UndefinedOr[user_models.UserFlag] = undefined.UNDEFINED
-            if "public_flags" in user_payload:
-                flags = user_models.UserFlag(user_payload["public_flags"])
-
-            accent_color: undefined.UndefinedNoneOr[colors.Color] = undefined.UNDEFINED
-            if "accent_color" in user_payload:
-                raw_accent_color = user_payload["accent_color"]
-                accent_color = colors.Color(raw_accent_color) if raw_accent_color is not None else raw_accent_color
-
-            user = user_models.PartialUserImpl(
-                app=self._app,
-                id=snowflakes.Snowflake(user_payload["id"]),
-                discriminator=discriminator,
-                username=user_payload.get("username", undefined.UNDEFINED),
-                global_name=user_payload.get("global_name", undefined.UNDEFINED),
-                avatar_decoration=None,
-                primary_guild=user_payload.get("primary_guild", undefined.UNDEFINED),
-                avatar_hash=user_payload.get("avatar", undefined.UNDEFINED),
-                banner_hash=user_payload.get("banner", undefined.UNDEFINED),
-                accent_color=accent_color,
-                is_bot=user_payload.get("bot", undefined.UNDEFINED),
-                is_system=user_payload.get("system", undefined.UNDEFINED),
-                flags=flags,
-            )
+            user = structs.convert(user_payload, user_models.PartialUserImpl, self._app)
         return guild_events.PresenceUpdateEvent(shard=shard, presence=presence, user=user, old_presence=old_presence)
 
     @typing_extensions.override

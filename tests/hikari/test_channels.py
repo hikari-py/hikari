@@ -89,10 +89,11 @@ class TestChannelFollow:
 class TestPermissionOverwrite:
     def test_unset(self):
         overwrite = channels.PermissionOverwrite(
-            type=channels.PermissionOverwriteType.MEMBER, id=snowflakes.Snowflake(1234321)
+            type=channels.PermissionOverwriteType.MEMBER,
+            id=snowflakes.Snowflake(1234321),
+            allow=permissions.Permissions.CREATE_INSTANT_INVITE,
+            deny=permissions.Permissions.CHANGE_NICKNAME,
         )
-        overwrite.allow = permissions.Permissions.CREATE_INSTANT_INVITE
-        overwrite.deny = permissions.Permissions.CHANGE_NICKNAME
         assert overwrite.unset == permissions.Permissions(-67108866)
 
 
@@ -107,7 +108,7 @@ class TestPartialChannel:
         assert str(model) == "foo"
 
     def test_str_operator_when_name_is_None(self, model):
-        model.name = None
+        model = model.replace(name=None)
         assert str(model) == "Unnamed PartialChannel ID 1234567"
 
     def test_mention_property(self, model):
@@ -166,7 +167,7 @@ class TestGroupDMChannel:
         assert str(model) == "super cool group dm"
 
     def test_str_operator_when_name_is_None(self, model):
-        model.name = None
+        model = model.replace(name=None)
         assert str(model) == "GroupDMChannel with: snoop#0420, yeet#1012, nice#6969"
 
     def test_make_icon_url_format_set_to_deprecated_ext_argument_if_provided(self, model):
@@ -190,7 +191,7 @@ class TestGroupDMChannel:
         )
 
     def test_make_icon_url_when_hash_is_None(self, model):
-        model.icon_hash = None
+        model = model.replace(icon_hash=None)
         assert model.make_icon_url() is None
 
 
@@ -334,7 +335,7 @@ class TestGuildChannel:
         )
 
     def test_shard_id_property_when_not_shard_aware(self, model):
-        model.app = None
+        model = model.replace(app=None)
 
         assert model.shard_id is None
 
@@ -479,7 +480,7 @@ class TestPermissibleGuildChannel:
         model.app.cache.get_guild.assert_called_once_with(123456789)
 
     def test_get_guild_when_no_cache_trait(self, model):
-        model.app = object()
+        model = model.replace(app=object())
 
         assert model.get_guild() is None
 
@@ -502,3 +503,17 @@ class TestForumTag:
 
         assert tag.emoji_id == expected_emoji_id
         assert tag.unicode_emoji == expected_unicode_emoji
+
+
+class TestForumTagEquality:
+    def test_new_tags_with_different_emojis_are_not_equal(self):
+        first = channels.ForumTag(name="a", emoji="x")
+        second = channels.ForumTag(name="b", emoji="y")
+
+        assert first != second
+        assert len({first, second}) == 2
+
+    def test_same_id_and_emoji_are_equal(self):
+        assert channels.ForumTag(id=snowflakes.Snowflake(1), name="a", emoji="x") == channels.ForumTag(
+            id=snowflakes.Snowflake(1), name="b", emoji="x"
+        )

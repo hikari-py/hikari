@@ -57,9 +57,10 @@ __all__: typing.Sequence[str] = (
     "WebhookChannelTypes",
 )
 
+import datetime
 import typing
 
-import attrs
+import msgspec
 
 from hikari import emojis
 from hikari import permissions
@@ -67,22 +68,20 @@ from hikari import snowflakes
 from hikari import traits
 from hikari import undefined
 from hikari import urls
+from hikari import users
 from hikari import webhooks
-from hikari.internal import attrs_extensions
 from hikari.internal import enums
 from hikari.internal import routes
+from hikari.internal import structs
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    import datetime
-
     from hikari import embeds as embeds_
     from hikari import files
     from hikari import guilds
     from hikari import iterators
     from hikari import messages as messages_
     from hikari import stickers as stickers_
-    from hikari import users
     from hikari import voices
     from hikari.api import special_endpoints
     from hikari.internal import time
@@ -206,24 +205,33 @@ class VideoQualityMode(int, enums.Enum):
     """Video quality will be set to 720p."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ChannelFollow:
+_DEFAULT_AUTO_ARCHIVE_DURATION: typing.Final[datetime.timedelta] = datetime.timedelta(minutes=1440)
+"""Used when old channels leave `default_auto_archive_duration` out."""
+
+
+def _fix_decoded_minutes(model: structs.Model, name: str, default: datetime.timedelta | None = None) -> None:
+    # Discord sends these durations in minutes, but msgspec reads integers as seconds.
+    if structs.current_context() is None:
+        return
+
+    value = typing.cast("datetime.timedelta | None", getattr(model, name))
+    msgspec.structs.force_setattr(model, name, default if value is None else value * 60)
+
+
+class ChannelFollow(structs.AppAware, kw_only=True):
     """Relationship between a news channel and a subscriber channel.
 
     The subscriber channel will receive crosspost messages that correspond
     to any "broadcast" announcements that the news channel creates.
     """
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    channel_id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    channel_id: snowflakes.Snowflake
     """Return the channel ID of the channel being followed."""
 
-    webhook_id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    webhook_id: snowflakes.Snowflake
     """Return the ID of the webhook for this follow."""
 
     async def fetch_channel(self) -> GuildNewsChannel | GuildTextChannel:
@@ -316,9 +324,8 @@ class PermissionOverwriteType(int, enums.Enum):
     """A permission overwrite that targets a specific guild member."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class PermissionOverwrite(snowflakes.Unique):
+# Model comes first so equality and hashing use every field, not only the ID.
+class PermissionOverwrite(structs.Model, snowflakes.Unique, kw_only=True):
     """Represents permission overwrites for a channel or role in a channel.
 
     You may sometimes need to make instances of this object to add/edit
@@ -342,21 +349,26 @@ class PermissionOverwrite(snowflakes.Unique):
     ```
     """
 
-    id: snowflakes.Snowflake = attrs.field(converter=snowflakes.Snowflake, repr=True)
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    type: PermissionOverwriteType | int = attrs.field(converter=PermissionOverwriteType, repr=True)
+    type: PermissionOverwriteType
     """The type of entity this overwrite targets."""
 
-    allow: permissions.Permissions = attrs.field(
-        converter=permissions.Permissions, default=permissions.Permissions.NONE, repr=True
-    )
+    allow: permissions.Permissions = permissions.Permissions.NONE
     """The permissions this overwrite allows."""
 
-    deny: permissions.Permissions = attrs.field(
-        converter=permissions.Permissions, default=permissions.Permissions.NONE, repr=True
-    )
+    deny: permissions.Permissions = permissions.Permissions.NONE
     """The permissions this overwrite denies."""
+
+    def __post_init__(self) -> None:
+        # Decoded values are already typed; coerce the raw ones allowed when constructing this by hand.
+        if structs.current_context() is not None:
+            return
+        msgspec.structs.force_setattr(self, "id", snowflakes.Snowflake(self.id))
+        msgspec.structs.force_setattr(self, "type", PermissionOverwriteType(self.type))
+        msgspec.structs.force_setattr(self, "allow", permissions.Permissions(self.allow))
+        msgspec.structs.force_setattr(self, "deny", permissions.Permissions(self.deny))
 
     @property
     def unset(self) -> permissions.Permissions:
@@ -364,27 +376,25 @@ class PermissionOverwrite(snowflakes.Unique):
         return ~(self.allow | self.deny)
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PartialChannel(snowflakes.Unique):
+class PartialChannel(snowflakes.Unique, structs.AppAware, kw_only=True):
     """Channel representation for cases where further detail is not provided.
 
     This is commonly received in HTTP API responses where full information is
     not available from Discord.
     """
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("id", "name", "type")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    name: str | None = attrs.field(eq=False, hash=False, repr=True)
+    name: str | None = None
     """The channel's name. This will be missing for DM channels."""
 
-    type: ChannelType | int = attrs.field(eq=False, hash=False, repr=True)
+    type: ChannelType
     """The channel's type."""
 
     @property
@@ -436,11 +446,10 @@ class PartialChannel(snowflakes.Unique):
         return await self.app.rest.delete_channel(self.id)
 
 
-class TextableChannel(PartialChannel):
+class TextableChannel(PartialChannel, kw_only=True):
     """Mixin class for a channel which can have text messages in it."""
 
-    # This is a mixin, do not add slotted fields.
-    __slots__: typing.Sequence[str] = ()
+    # This is a mixin, do not add fields.
 
     # TODO: add examples to this and the REST method this invokes.
     def fetch_history(
@@ -868,11 +877,10 @@ class TextableChannel(PartialChannel):
         return await self.app.rest.delete_messages(self.id, messages, *other_messages)
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PrivateChannel(PartialChannel):
+class PrivateChannel(PartialChannel, kw_only=True):
     """The base for anything that is a private (non-guild bound) channel."""
 
-    last_message_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    last_message_id: snowflakes.Snowflake | None = None
     """The ID of the last message sent in this channel.
 
     !!! warning
@@ -881,11 +889,10 @@ class PrivateChannel(PartialChannel):
     """
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class DMChannel(PrivateChannel, TextableChannel):
+class DMChannel(PrivateChannel, TextableChannel, kw_only=True):
     """Represents a direct message text channel that is between you and another user."""
 
-    recipient: users.User = attrs.field(eq=False, hash=False, repr=False)
+    recipient: users.UserImpl
     """The user recipient of this DM."""
 
     @property
@@ -898,8 +905,7 @@ class DMChannel(PrivateChannel, TextableChannel):
         return f"{self.__class__.__name__} with: {self.recipient}"
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GroupDMChannel(PrivateChannel):
+class GroupDMChannel(PrivateChannel, kw_only=True):
     """Represents a group direct message channel.
 
     !!! note
@@ -908,25 +914,27 @@ class GroupDMChannel(PrivateChannel):
         seeing messages in it.
     """
 
-    owner_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = ("id", "name", "type", "owner_id")
+
+    owner_id: snowflakes.Snowflake
     """The ID of the owner of the group."""
 
-    icon_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    icon_hash: str | None = msgspec.field(name="icon")
     """The CDN hash of the icon of the group, if an icon is set."""
 
-    nicknames: typing.MutableMapping[snowflakes.Snowflake, str] = attrs.field(eq=False, hash=False, repr=False)
+    nicknames: typing.MutableMapping[snowflakes.Snowflake, str] = msgspec.field(default={}, name="nicks")
     """A mapping of set nicknames within this group DMs to user IDs."""
 
-    recipients: typing.Mapping[snowflakes.Snowflake, users.User] = attrs.field(eq=False, hash=False, repr=False)
+    recipients: typing.Mapping[snowflakes.Snowflake, users.UserImpl]
     """The recipients of the group DM."""
 
-    application_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    application_id: snowflakes.Snowflake | None = None
     """The ID of the application that created the group DM.
 
     If the group DM was not created by a bot, this will be [`None`][].
     """
 
-    is_managed: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_managed: bool = msgspec.field(default=False, name="managed")
     """Whether the group DM is managed by an application via the `gdm.join` OAuth2 scope."""
 
     @typing_extensions.override
@@ -980,21 +988,22 @@ class GroupDMChannel(PrivateChannel):
         )
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GuildChannel(PartialChannel):
+class GuildChannel(PartialChannel, kw_only=True):
     """The base for anything that is a guild channel."""
 
-    guild_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("id", "name", "type", "guild_id", "parent_id")
+
+    guild_id: snowflakes.Snowflake = msgspec.field(default=typing.cast("snowflakes.Snowflake", None))
     """The ID of the guild the channel belongs to."""
 
-    application_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    application_id: snowflakes.Snowflake | None = None
     """The ID of the application associated with this channel.
 
     This will be [`None`][] for channels which are not associated with an
     application.
     """
 
-    parent_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    parent_id: snowflakes.Snowflake | None = None
     """The ID of the parent channel the channel belongs to.
 
     For thread channels this will refer to the parent textable guild channel.
@@ -1002,6 +1011,19 @@ class GuildChannel(PartialChannel):
     if no parent category is set for the channel, this will be [`None`][].
     For guild categories this will always be [`None`][].
     """
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        # Discord leaves out the guild ID in GUILD_CREATE, so take it from the decode context.
+        if typing.cast("snowflakes.Snowflake | None", self.guild_id) is not None:
+            return
+        if (context := structs.current_context()) is None:
+            return
+        if context.guild_id is None:
+            msg = "Expected `guild_id` in the payload or the decode context"
+            raise ValueError(msg)
+        msgspec.structs.force_setattr(self, "guild_id", context.guild_id)
 
     @property
     def shard_id(self) -> int | None:
@@ -1184,8 +1206,7 @@ class GuildChannel(PartialChannel):
         )
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PermissibleGuildChannel(GuildChannel):
+class PermissibleGuildChannel(GuildChannel, kw_only=True):
     """Base class for all guild channels which have permission overwrites.
 
     !!! note
@@ -1193,24 +1214,22 @@ class PermissibleGuildChannel(GuildChannel):
         permissions from their parent channel.
     """
 
-    position: int = attrs.field(eq=False, hash=False, repr=False)
+    position: int
     """The sorting position of the channel.
 
     Higher numbers appear further down the channel list.
     """
 
-    is_nsfw: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_nsfw: bool = msgspec.field(default=False, name="nsfw")
     """Whether the channel is marked as NSFW."""
 
-    permission_overwrites: typing.Mapping[snowflakes.Snowflake, PermissionOverwrite] = attrs.field(
-        eq=False, hash=False, repr=False
-    )
+    permission_overwrites: typing.Mapping[snowflakes.Snowflake, PermissionOverwrite]
     """The permission overwrites for the channel.
 
     This maps the ID of the entity in the overwrite to the overwrite data.
     """
 
-    flags: ChannelFlag = attrs.field(eq=False, hash=False, repr=False)
+    flags: ChannelFlag = ChannelFlag.NONE
     """The channel flags for this channel.
 
     If [`hikari.channels.ChannelFlag.CHANNEL_OBFUSCATED`][] is set then this
@@ -1306,36 +1325,34 @@ class PermissibleGuildChannel(GuildChannel):
         return await self.app.rest.delete_permission_overwrite(self.id, target)
 
 
-class TextableGuildChannel(GuildChannel, TextableChannel):
+class TextableGuildChannel(GuildChannel, TextableChannel, kw_only=True):
     """Mixin class for any guild channel which can have text messages in it."""
 
-    # This is a mixin, do not add slotted fields.
-    __slots__: typing.Sequence[str] = ()
+    # This is a mixin, do not add fields.
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GuildCategory(PermissibleGuildChannel):
+class GuildCategory(PermissibleGuildChannel, kw_only=True):
     """Represents a guild category channel.
 
     These can contain other channels inside, and act as a method for
     organisation.
     """
 
-    parent_id: None = attrs.field(eq=False, hash=False, repr=True)
+    # Categories can't be nested, so ignore whatever Discord sends for this.
+    parent_id: None = msgspec.field(default=None, name="__hikari_parent_id__")
     """The ID of the parent channel the channel belongs to.
 
     This is always [`None`][] for categories.
     """
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GuildTextChannel(PermissibleGuildChannel, TextableGuildChannel):
+class GuildTextChannel(PermissibleGuildChannel, TextableGuildChannel, kw_only=True):
     """Represents a guild text channel."""
 
-    topic: str | None = attrs.field(eq=False, hash=False, repr=False)
+    topic: str | None
     """The topic of the channel."""
 
-    last_message_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    last_message_id: snowflakes.Snowflake | None = None
     """The ID of the last message sent in this channel.
 
     !!! warning
@@ -1343,7 +1360,7 @@ class GuildTextChannel(PermissibleGuildChannel, TextableGuildChannel):
         this will always be valid.
     """
 
-    rate_limit_per_user: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    rate_limit_per_user: datetime.timedelta = datetime.timedelta(0)
     """The delay (in seconds) between a user can send a message to this channel.
 
     If there is no rate limit, this will be 0 seconds.
@@ -1355,7 +1372,7 @@ class GuildTextChannel(PermissibleGuildChannel, TextableGuildChannel):
         Likewise, bots will not be affected by this rate limit.
     """
 
-    last_pin_timestamp: datetime.datetime | None = attrs.field(eq=False, hash=False, repr=False)
+    last_pin_timestamp: datetime.datetime | None = None
     """The timestamp of the last-pinned message.
 
     !!! note
@@ -1363,21 +1380,25 @@ class GuildTextChannel(PermissibleGuildChannel, TextableGuildChannel):
         these cases are. Trust no one!
     """
 
-    default_auto_archive_duration: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    default_auto_archive_duration: datetime.timedelta = msgspec.field(default=typing.cast("datetime.timedelta", None))
     """The auto archive duration Discord's client defaults to for threads in this channel.
 
     This may be be either 1 hour, 1 day, 3 days or 1 week.
     """
 
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _fix_decoded_minutes(self, "default_auto_archive_duration", _DEFAULT_AUTO_ARCHIVE_DURATION)
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GuildNewsChannel(PermissibleGuildChannel, TextableGuildChannel):
+
+class GuildNewsChannel(PermissibleGuildChannel, TextableGuildChannel, kw_only=True):
     """Represents an news channel."""
 
-    topic: str | None = attrs.field(eq=False, hash=False, repr=False)
+    topic: str | None
     """The topic of the channel."""
 
-    last_message_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    last_message_id: snowflakes.Snowflake | None = None
     """The ID of the last message sent in this channel.
 
     !!! warning
@@ -1385,7 +1406,7 @@ class GuildNewsChannel(PermissibleGuildChannel, TextableGuildChannel):
         this will always be valid.
     """
 
-    last_pin_timestamp: datetime.datetime | None = attrs.field(eq=False, hash=False, repr=False)
+    last_pin_timestamp: datetime.datetime | None = None
     """The timestamp of the last-pinned message.
 
     !!! note
@@ -1393,21 +1414,27 @@ class GuildNewsChannel(PermissibleGuildChannel, TextableGuildChannel):
         these cases are. Trust no one!
     """
 
-    default_auto_archive_duration: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    default_auto_archive_duration: datetime.timedelta = msgspec.field(default=typing.cast("datetime.timedelta", None))
     """The auto archive duration Discord's client defaults to for threads in this channel.
 
     This may be be either 1 hour, 1 day, 3 days or 1 week.
     """
 
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _fix_decoded_minutes(self, "default_auto_archive_duration", _DEFAULT_AUTO_ARCHIVE_DURATION)
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GuildVoiceChannel(PermissibleGuildChannel, TextableGuildChannel):
+
+class GuildVoiceChannel(PermissibleGuildChannel, TextableGuildChannel, kw_only=True):
     """Represents a voice channel."""
 
-    bitrate: int = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = ("id", "name", "type", "guild_id", "parent_id", "bitrate", "user_limit")
+
+    bitrate: int
     """The bitrate for the voice channel (in bits per second)."""
 
-    region: str | None = attrs.field(eq=False, hash=False, repr=False)
+    region: str | None = msgspec.field(default=None, name="rtc_region")
     """ID of the voice region for this voice channel.
 
     If set to [`None`][] then this is set to "auto" mode where the used
@@ -1415,16 +1442,16 @@ class GuildVoiceChannel(PermissibleGuildChannel, TextableGuildChannel):
     it's empty.
     """
 
-    user_limit: int = attrs.field(eq=False, hash=False, repr=True)
+    user_limit: int
     """The user limit for the voice channel.
 
     If this is `0`, then assume no limit.
     """
 
-    video_quality_mode: VideoQualityMode | int = attrs.field(eq=False, hash=False, repr=False)
+    video_quality_mode: VideoQualityMode = VideoQualityMode.AUTO
     """The video quality mode for this channel."""
 
-    last_message_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    last_message_id: snowflakes.Snowflake | None = None
     """The ID of the last message sent in this channel.
 
     !!! warning
@@ -1433,14 +1460,15 @@ class GuildVoiceChannel(PermissibleGuildChannel, TextableGuildChannel):
     """
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GuildStageChannel(PermissibleGuildChannel, TextableGuildChannel):
+class GuildStageChannel(PermissibleGuildChannel, TextableGuildChannel, kw_only=True):
     """Represents a stage channel."""
 
-    bitrate: int = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = ("id", "name", "type", "guild_id", "parent_id", "bitrate", "user_limit")
+
+    bitrate: int
     """The bitrate for the stage channel (in bits per second)."""
 
-    region: str | None = attrs.field(eq=False, hash=False, repr=False)
+    region: str | None = msgspec.field(name="rtc_region")
     """ID of the voice region for this stage channel.
 
     If set to [`None`][] then this is set to "auto" mode where the used
@@ -1448,16 +1476,16 @@ class GuildStageChannel(PermissibleGuildChannel, TextableGuildChannel):
     it's empty.
     """
 
-    user_limit: int = attrs.field(eq=False, hash=False, repr=True)
+    user_limit: int
     """The user limit for the stage channel.
 
     If this is `0`, then assume no limit.
     """
 
-    video_quality_mode: VideoQualityMode | int = attrs.field(eq=False, hash=False, repr=False)
+    video_quality_mode: VideoQualityMode = VideoQualityMode.AUTO
     """The video quality mode for this channel."""
 
-    last_message_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    last_message_id: snowflakes.Snowflake | None = None
     """The ID of the last message sent in this channel.
 
     !!! warning
@@ -1491,58 +1519,72 @@ class ForumLayoutType(int, enums.Enum):
     """Gallery View."""
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ForumTag(snowflakes.Unique):
+class ForumTag(snowflakes.Unique, structs.Model, kw_only=True):
     """Represents a forum tag."""
 
-    id: snowflakes.Snowflake = attrs.field(
-        eq=True, hash=True, repr=True, converter=snowflakes.Snowflake, factory=snowflakes.Snowflake.min
-    )
+    __repr_fields__ = ("id", "name", "emoji")
+
+    id: snowflakes.Snowflake = msgspec.field(default_factory=snowflakes.Snowflake.min)
     """The ID of the tag.
 
     When creating tags, this will be `0`.
     """
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
+    name: str
     """The name of the tag."""
 
-    moderated: bool = attrs.field(eq=False, hash=False, repr=False, default=False)
+    moderated: bool = False
     """The whether this flag can only be applied by moderators.
 
     Moderators are those with [`hikari.permissions.Permissions.MANAGE_CHANNELS`][]
     or [`hikari.permissions.Permissions.ADMINISTRATOR`][] permissions.
     """
 
-    _emoji: str | int | emojis.Emoji | None = attrs.field(alias="emoji", default=None)
-    # Discord will send either emoji_id or emoji_name, never both.
-    # Thus, we can take in a generic "emoji" argument when the user
-    # creates the class and then demystify it later.
+    emoji: str | int | None = None
+    """The emoji of this tag: a unicode emoji, the ID of a custom emoji, or [`None`][].
+
+    Discord sends either `emoji_id` or `emoji_name`, never both, so they are kept together here.
+    """
+
+    def __post_init__(self) -> None:
+        # Coerce a raw ID passed when constructing this by hand.
+        msgspec.structs.force_setattr(self, "id", snowflakes.Snowflake(self.id))
+
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        # Hand-built tags all have ID 0 until Discord assigns one, so the emoji is compared too.
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.id == other.id and self.emoji == other.emoji
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.id, self.emoji))
 
     @property
     def unicode_emoji(self) -> emojis.UnicodeEmoji | None:
         """Unicode emoji of this tag."""
-        if isinstance(self._emoji, str):
-            return emojis.UnicodeEmoji(self._emoji)
+        if isinstance(self.emoji, str):
+            return emojis.UnicodeEmoji(self.emoji)
 
         return None
 
     @property
     def emoji_id(self) -> snowflakes.Snowflake | None:
         """ID of the emoji of this tag."""
-        if isinstance(self._emoji, (int, emojis.CustomEmoji)):
-            return snowflakes.Snowflake(self._emoji)
+        if isinstance(self.emoji, (int, emojis.CustomEmoji)):
+            return snowflakes.Snowflake(self.emoji)
 
         return None
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GuildForumChannel(PermissibleGuildChannel):
+class GuildForumChannel(PermissibleGuildChannel, kw_only=True):
     """Represents a guild forum channel."""
 
-    topic: str | None = attrs.field(eq=False, hash=False, repr=False)
+    topic: str | None
     """The guidelines for the channel."""
 
-    last_thread_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    last_thread_id: snowflakes.Snowflake | None = msgspec.field(default=None, name="last_message_id")
     """The ID of the last thread created in this channel.
 
     !!! warning
@@ -1550,7 +1592,7 @@ class GuildForumChannel(PermissibleGuildChannel):
         this will always be valid.
     """
 
-    rate_limit_per_user: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    rate_limit_per_user: datetime.timedelta = datetime.timedelta(0)
     """The delay (in seconds) between a user can create threads in this channel.
 
     If there is no rate limit, this will be 0 seconds.
@@ -1562,7 +1604,7 @@ class GuildForumChannel(PermissibleGuildChannel):
         Likewise, bots will not be affected by this rate limit.
     """
 
-    default_thread_rate_limit_per_user: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    default_thread_rate_limit_per_user: datetime.timedelta = datetime.timedelta(0)
     """The default delay (in seconds) between a user can send a message in created threads.
 
     If there is no rate limit, this will be 0 seconds.
@@ -1574,31 +1616,36 @@ class GuildForumChannel(PermissibleGuildChannel):
         Likewise, bots will not be affected by this rate limit.
     """
 
-    default_auto_archive_duration: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    default_auto_archive_duration: datetime.timedelta = msgspec.field(default=typing.cast("datetime.timedelta", None))
     """The auto archive duration Discord's client defaults to for threads in this channel.
 
     This may be be either 1 hour, 1 day, 3 days or 1 week.
     """
 
-    available_tags: typing.Sequence[ForumTag] = attrs.field(eq=False, hash=False, repr=False)
+    available_tags: typing.Sequence[ForumTag] = msgspec.field(default=[])
     """The available tags to select from when creating a thread."""
 
-    default_sort_order: ForumSortOrderType = attrs.field(eq=False, hash=False, repr=False)
+    default_sort_order: ForumSortOrderType = ForumSortOrderType.LATEST_ACTIVITY
     """The default sort order for the forum."""
 
-    default_layout: ForumLayoutType = attrs.field(eq=False, hash=False, repr=False)
+    default_layout: ForumLayoutType = msgspec.field(default=ForumLayoutType.NOT_SET, name="default_forum_layout")
     """The default layout for the forum."""
 
-    default_reaction_emoji_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    default_reaction_emoji_id: snowflakes.Snowflake | None = None
     """The ID of the default reaction emoji."""
 
-    default_reaction_emoji_name: str | emojis.UnicodeEmoji | None = attrs.field(eq=False, hash=False, repr=False)
+    default_reaction_emoji_name: emojis.UnicodeEmoji | None = None
     """Name of the default reaction emoji.
 
     Either the string name of the custom emoji, the object
     of the [`hikari.emojis.UnicodeEmoji`][] or [`None`][] when the relevant
     custom emoji's data is not available (e.g. the emoji has been deleted).
     """
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _fix_decoded_minutes(self, "default_auto_archive_duration", _DEFAULT_AUTO_ARCHIVE_DURATION)
 
 
 WebhookChannelT = GuildTextChannel | GuildNewsChannel
@@ -1620,14 +1667,13 @@ This includes:
 """
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class ThreadMember:
+class ThreadMember(structs.Model, kw_only=True):
     """Represents a thread's member."""
 
-    thread_id: snowflakes.Snowflake = attrs.field(eq=True, repr=True)
+    thread_id: snowflakes.Snowflake = msgspec.field(name="id")
     """ID of the thread this member is in."""
 
-    user_id: snowflakes.Snowflake = attrs.field(eq=True, repr=True)
+    user_id: snowflakes.Snowflake
     """The member's user ID.
 
     !!! note
@@ -1635,10 +1681,10 @@ class ThreadMember:
         guild create events, where this is the current bot's user.
     """
 
-    joined_at: datetime.datetime = attrs.field(eq=True, repr=True)
+    joined_at: datetime.datetime = msgspec.field(name="join_timestamp")
     """When the user joined the relevant thread."""
 
-    flags: int = attrs.field(eq=True, repr=True)
+    flags: int
     """Bitfield flag of the user's settings for the thread.
 
     !!! note
@@ -1646,26 +1692,25 @@ class ThreadMember:
     """
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class ThreadMetadata:
+class ThreadMetadata(structs.Model, kw_only=True):
     """Represents a thread's metadata."""
 
-    is_archived: bool = attrs.field(repr=True)
+    is_archived: bool = msgspec.field(name="archived")
     """Whether the thread is archived."""
 
-    is_invitable: bool = attrs.field(repr=True)
+    is_invitable: bool = msgspec.field(default=True, name="invitable")
     """Whether the thread is invitable by non moderators.
 
     This only applies to private threads, otherwise always [`True`][].
     """
 
-    auto_archive_duration: datetime.timedelta = attrs.field(repr=True)
+    auto_archive_duration: datetime.timedelta
     """How long the thread will be left inactive before being automatically archived.
 
     As of writing this may either 1 hour, 1 day, 3 days or 1 week.
     """
 
-    archive_timestamp: datetime.datetime = attrs.field(repr=True)
+    archive_timestamp: datetime.datetime
     """When the thread's archived state was last changed.
 
     !!! note
@@ -1673,25 +1718,39 @@ class ThreadMetadata:
         creation date and this will be changed when a thread is unarchived.
     """
 
-    is_locked: bool = attrs.field(repr=True)
+    is_locked: bool = msgspec.field(name="locked")
     """Whether the thread is locked.
 
     When a thread is locked, only users with [`hikari.permissions.Permissions.MANAGE_THREADS`][] permission
     can un-archive it.
     """
 
-    created_at: datetime.datetime | None = attrs.field(repr=True)
+    created_at: datetime.datetime | None = msgspec.field(default=None, name="create_timestamp")
     """When the thread was created.
 
     Will be [`None`][] for threads created before 2022-01-09.
     """
 
+    def __post_init__(self) -> None:
+        _fix_decoded_minutes(self, "auto_archive_duration")
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GuildThreadChannel(TextableGuildChannel):
+
+class GuildThreadChannel(TextableGuildChannel, kw_only=True):
     """Base class for all guild thread channels."""
 
-    last_message_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    __repr_fields__ = (
+        "id",
+        "name",
+        "type",
+        "guild_id",
+        "parent_id",
+        "approximate_message_count",
+        "approximate_member_count",
+        "member",
+        "owner_id",
+    )
+
+    last_message_id: snowflakes.Snowflake | None = None
     """The ID of the last message sent in this channel.
 
     !!! warning
@@ -1699,7 +1758,7 @@ class GuildThreadChannel(TextableGuildChannel):
         this will always be valid.
     """
 
-    last_pin_timestamp: datetime.datetime | None = attrs.field(eq=False, hash=False, repr=False)
+    last_pin_timestamp: datetime.datetime | None = None
     """The timestamp of the last-pinned message.
 
     !!! note
@@ -1707,7 +1766,7 @@ class GuildThreadChannel(TextableGuildChannel):
         these cases are. Trust no one!
     """
 
-    rate_limit_per_user: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    rate_limit_per_user: datetime.timedelta = datetime.timedelta(0)
     """The delay (in seconds) between a user can send a message to this channel.
 
     If there is no rate limit, this will be 0 seconds.
@@ -1719,21 +1778,21 @@ class GuildThreadChannel(TextableGuildChannel):
         Likewise, bots will not be affected by this rate limit.
     """
 
-    approximate_message_count: int = attrs.field(eq=False, hash=False, repr=True)
+    approximate_message_count: int = msgspec.field(name="message_count")
     """Approximate number of messages in the thread channel.
 
     !!! warning
         This stops counting at 50 for threads created before 2022/06/01.
     """
 
-    approximate_member_count: int = attrs.field(eq=False, hash=False, repr=True)
+    approximate_member_count: int = msgspec.field(name="member_count")
     """Approximate count of members in the thread channel.
 
     !!! warning
         This stop counting at 50.
     """
 
-    member: ThreadMember | None = attrs.field(eq=False, hash=False, repr=True)
+    member: ThreadMember | None = None
     """Thread member object for the current user, if they are in the thread.
 
     !!! note
@@ -1741,13 +1800,13 @@ class GuildThreadChannel(TextableGuildChannel):
         access events.
     """
 
-    owner_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    owner_id: snowflakes.Snowflake
     """ID of the user who created this thread."""
 
-    parent_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    parent_id: snowflakes.Snowflake  # pyright: ignore[reportGeneralTypeIssues]
     """Id of this thread's textable parent channel."""
 
-    metadata: ThreadMetadata = attrs.field(eq=False, hash=False, repr=False)
+    metadata: ThreadMetadata = msgspec.field(name="thread_metadata")
     """This threads metadata."""
 
     @property
@@ -1791,23 +1850,20 @@ class GuildThreadChannel(TextableGuildChannel):
         return self.metadata.created_at
 
 
-class GuildNewsThread(GuildThreadChannel):
+class GuildNewsThread(GuildThreadChannel, kw_only=True):
     """Represents a guild news channel public thread."""
 
-    __slots__: typing.Sequence[str] = ()
 
-
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GuildPublicThread(GuildThreadChannel):
+class GuildPublicThread(GuildThreadChannel, kw_only=True):
     """Represents a non-news guild channel public thread."""
 
-    applied_tag_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(eq=False, hash=False, repr=False)
+    applied_tag_ids: typing.Sequence[snowflakes.Snowflake] = msgspec.field(default=[], name="applied_tags")
     """The IDs of the applied tags on this thread.
 
     This will only apply to threads created inside a forum channel.
     """
 
-    flags: ChannelFlag = attrs.field(eq=False, hash=False, repr=False)
+    flags: ChannelFlag = ChannelFlag.NONE
     """The channel flags for this thread.
 
     This will only apply to threads created inside a forum channel.
@@ -1817,8 +1873,7 @@ class GuildPublicThread(GuildThreadChannel):
     """
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class GuildPrivateThread(GuildThreadChannel):
+class GuildPrivateThread(GuildThreadChannel, kw_only=True):
     """Represents a guild private thread."""
 
     @property
@@ -1830,14 +1885,13 @@ class GuildPrivateThread(GuildThreadChannel):
         return self.metadata.is_invitable
 
 
-@attrs.define(hash=True, kw_only=True, weakref_slot=False)
-class GuildMediaChannel(PermissibleGuildChannel):
+class GuildMediaChannel(PermissibleGuildChannel, kw_only=True):
     """Represents a guild media channel."""
 
-    topic: str | None = attrs.field(eq=False, hash=False, repr=False)
+    topic: str | None
     """The guidelines for the channel."""
 
-    last_thread_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    last_thread_id: snowflakes.Snowflake | None = msgspec.field(default=None, name="last_message_id")
     """The ID of the last thread created in this channel.
 
     .. warning::
@@ -1845,7 +1899,7 @@ class GuildMediaChannel(PermissibleGuildChannel):
         this will always be valid.
     """
 
-    rate_limit_per_user: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    rate_limit_per_user: datetime.timedelta = datetime.timedelta(0)
     """The delay (in seconds) between a user can create threads in this channel.
 
     If there is no rate limit, this will be 0 seconds.
@@ -1856,7 +1910,7 @@ class GuildMediaChannel(PermissibleGuildChannel):
         will not be affected by this rate limit.
     """
 
-    default_thread_rate_limit_per_user: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    default_thread_rate_limit_per_user: datetime.timedelta = datetime.timedelta(0)
     """The default delay (in seconds) between a user can send a message in created threads.
 
     If there is no rate limit, this will be 0 seconds.
@@ -1867,28 +1921,33 @@ class GuildMediaChannel(PermissibleGuildChannel):
         will not be affected by this rate limit.
     """
 
-    default_auto_archive_duration: datetime.timedelta = attrs.field(eq=False, hash=False, repr=False)
+    default_auto_archive_duration: datetime.timedelta = msgspec.field(default=typing.cast("datetime.timedelta", None))
     """The auto archive duration Discord's client defaults to for threads in this channel.
 
     This may be be either 1 hour, 1 day, 3 days or 1 week.
     """
 
-    available_tags: typing.Sequence[ForumTag] = attrs.field(eq=False, hash=False, repr=False)
+    available_tags: typing.Sequence[ForumTag] = msgspec.field(default=[])
     """The available tags to select from when creating a thread."""
 
-    default_sort_order: ForumSortOrderType = attrs.field(eq=False, hash=False, repr=False)
+    default_sort_order: ForumSortOrderType = ForumSortOrderType.LATEST_ACTIVITY
     """The default sort order for the forum."""
 
-    default_layout: ForumLayoutType = attrs.field(eq=False, hash=False, repr=False)
+    default_layout: ForumLayoutType = msgspec.field(default=ForumLayoutType.NOT_SET, name="default_forum_layout")
     """The default layout of a thread-only channel."""
 
-    default_reaction_emoji_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    default_reaction_emoji_id: snowflakes.Snowflake | None = None
     """The ID of the default reaction emoji."""
 
-    default_reaction_emoji_name: str | emojis.UnicodeEmoji | None = attrs.field(eq=False, hash=False, repr=False)
+    default_reaction_emoji_name: emojis.UnicodeEmoji | None = None
     """Name of the default reaction emoji.
 
     Either the string name of the custom emoji, the object
     of the `hikari.emojis.UnicodeEmoji` or `None` when the relevant
     custom emoji's data is not available (e.g. the emoji has been deleted).
     """
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _fix_decoded_minutes(self, "default_auto_archive_duration", _DEFAULT_AUTO_ARCHIVE_DURATION)

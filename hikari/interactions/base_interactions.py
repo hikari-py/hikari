@@ -48,6 +48,7 @@ import attrs
 
 from hikari import channels
 from hikari import guilds
+from hikari import permissions as permissions_
 from hikari import snowflakes
 from hikari import traits
 from hikari import undefined
@@ -63,7 +64,6 @@ if typing.TYPE_CHECKING:
     from hikari import locales
     from hikari import messages
     from hikari import monetization
-    from hikari import permissions as permissions_
     from hikari import users
     from hikari.api import special_endpoints
 
@@ -804,40 +804,40 @@ class ModalResponseMixin(PartialInteraction):
         return self.app.rest.interaction_modal_builder(title=title, custom_id=custom_id)
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class InteractionMember(guilds.Member):
+class InteractionMember(guilds.Member, kw_only=True):
     """Model of the member who triggered an interaction.
 
     Unlike [`hikari.guilds.Member`][], this object comes with an extra
     [`hikari.interactions.base_interactions.InteractionMember.permissions`][] field.
     """
 
-    permissions: permissions_.Permissions = attrs.field(eq=False, hash=False, repr=False)
+    permissions: permissions_.Permissions
     """Permissions the member has in the current channel."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class InteractionChannel(channels.PartialChannel):
+class InteractionChannel(channels.PartialChannel, kw_only=True):
     """Represents partial channels returned as resolved entities on interactions."""
 
-    permissions: permissions_.Permissions = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = ("id", "name", "type", "permissions", "parent_id")
+
+    # Documented as always present, but Discord leaves it out for DM channels.
+    permissions: permissions_.Permissions = permissions_.Permissions.NONE
     """Permissions the command's executor has in this channel."""
 
-    app_permissions: permissions_.Permissions | None = attrs.field(eq=False, hash=False, repr=False)
+    app_permissions: permissions_.Permissions | None = None
     """Permissions the application has in this channel, including overwrites.
 
     This does not include implicit permissions and will be [`None`][] when
     Discord does not include it.
     """
 
-    parent_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    parent_id: snowflakes.Snowflake | None = None
     """The parent ID of the channel.
 
     This will be [`None`][] for DM channels and guild channels that have no parent.
     """
 
-    thread_metadata: channels.ThreadMetadata | None = attrs.field(eq=False, hash=False, repr=False)
+    thread_metadata: channels.ThreadMetadata | None = None
     """The thread metadata, if the channel is a thread."""
 
 

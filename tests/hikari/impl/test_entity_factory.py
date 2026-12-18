@@ -2603,7 +2603,12 @@ class TestEntityFactoryImpl:
         guild_public_thread_payload: dict[str, typing.Any],
         guild_private_thread_payload: dict[str, typing.Any],
     ):
-        mock_member = mock.Mock()
+        mock_member = channel_models.ThreadMember(
+            thread_id=snowflakes.Snowflake(1),
+            user_id=snowflakes.Snowflake(2),
+            joined_at=datetime.datetime(2022, 1, 1, tzinfo=datetime.timezone.utc),
+            flags=0,
+        )
         for payload in [guild_news_thread_payload, guild_public_thread_payload, guild_private_thread_payload]:
             del payload["member"]
             del payload["guild_id"]
@@ -2706,7 +2711,12 @@ class TestEntityFactoryImpl:
         self, entity_factory_impl: entity_factory.EntityFactoryImpl, guild_news_thread_payload: dict[str, typing.Any]
     ):
         del guild_news_thread_payload["member"]
-        mock_member = mock.Mock()
+        mock_member = channel_models.ThreadMember(
+            thread_id=snowflakes.Snowflake(1),
+            user_id=snowflakes.Snowflake(2),
+            joined_at=datetime.datetime(2022, 1, 1, tzinfo=datetime.timezone.utc),
+            flags=0,
+        )
 
         thread = entity_factory_impl.deserialize_guild_news_thread(guild_news_thread_payload, member=mock_member)
 
@@ -2788,7 +2798,12 @@ class TestEntityFactoryImpl:
         self, entity_factory_impl: entity_factory.EntityFactoryImpl, guild_public_thread_payload: dict[str, typing.Any]
     ):
         del guild_public_thread_payload["member"]
-        mock_member = mock.Mock()
+        mock_member = channel_models.ThreadMember(
+            thread_id=snowflakes.Snowflake(1),
+            user_id=snowflakes.Snowflake(2),
+            joined_at=datetime.datetime(2022, 1, 1, tzinfo=datetime.timezone.utc),
+            flags=0,
+        )
 
         thread = entity_factory_impl.deserialize_guild_public_thread(guild_public_thread_payload, member=mock_member)
 
@@ -2865,7 +2880,12 @@ class TestEntityFactoryImpl:
         self, entity_factory_impl: entity_factory.EntityFactoryImpl, guild_private_thread_payload: dict[str, typing.Any]
     ):
         del guild_private_thread_payload["member"]
-        mock_member = mock.Mock()
+        mock_member = channel_models.ThreadMember(
+            thread_id=snowflakes.Snowflake(1),
+            user_id=snowflakes.Snowflake(2),
+            joined_at=datetime.datetime(2022, 1, 1, tzinfo=datetime.timezone.utc),
+            flags=0,
+        )
 
         thread = entity_factory_impl.deserialize_guild_private_thread(guild_private_thread_payload, member=mock_member)
 
@@ -3668,7 +3688,7 @@ class TestEntityFactoryImpl:
         assert member.is_pending is undefined.UNDEFINED
 
     def test_deserialize_member_with_passed_through_user_object_and_guild_id(self, entity_factory_impl):
-        mock_user = mock.Mock(user_models.UserImpl)
+        mock_user = user_models.UserImpl(id=snowflakes.Snowflake(1), discriminator="0", username="u", avatar_hash=None)
         member = entity_factory_impl.deserialize_member(
             {
                 "nick": "foobarbaz",
@@ -4795,7 +4815,7 @@ class TestEntityFactoryImpl:
         assert member.raw_communication_disabled_until is None
 
     def test__deserialize_interaction_member_with_passed_user(self, entity_factory_impl, interaction_member_payload):
-        mock_user = object()
+        mock_user = user_models.UserImpl(id=snowflakes.Snowflake(1), discriminator="0", username="u", avatar_hash=None)
         member = entity_factory_impl._deserialize_interaction_member(
             interaction_member_payload, guild_id=43123123, user=mock_user
         )
@@ -8322,27 +8342,20 @@ class TestEntityFactoryImpl:
         decoration = entity_factory_impl._deserialize_avatar_decoration(None)
         assert decoration is None
 
-    def test__deserialize_primary_guild(
-        self, entity_factory_impl, mock_app: mock.Mock, primary_guild_payload: dict[str, typing.Any]
-    ):
-        primary_guild = entity_factory_impl._deserialize_primary_guild(primary_guild_payload)
-        assert primary_guild.identity_guild_id == snowflakes.Snowflake(554454)
-        assert primary_guild.identity_enabled is True
-        assert primary_guild.tag == "HKRI"
-        assert primary_guild.badge_hash == "abcd1234"
-
-    def test__deserialize_primary_guild_with_empty_payload(self, entity_factory_impl, mock_app: mock.Mock):
-        primary_guild = entity_factory_impl._deserialize_primary_guild(None)
-        assert primary_guild is None
-
-    def test__deserialize_primary_guild_with_nullable_fields(self, entity_factory_impl, mock_app: mock.Mock):
-        primary_guild = entity_factory_impl._deserialize_primary_guild(
-            {"identity_guild_id": None, "identity_enabled": None, "tag": None, "badge": None}
+    def test_deserialize_user_primary_guild_with_nullable_fields(self, entity_factory_impl, user_payload):
+        user = entity_factory_impl.deserialize_user(
+            {
+                **user_payload,
+                "primary_guild": {"identity_guild_id": None, "identity_enabled": None, "tag": None, "badge": None},
+            }
         )
-        assert primary_guild.identity_guild_id is None
-        assert primary_guild.identity_enabled is None
-        assert primary_guild.tag is None
-        assert primary_guild.badge_hash is None
+        assert user.primary_guild == user_models.PrimaryGuild(
+            identity_guild_id=None, identity_enabled=None, tag=None, badge_hash=None
+        )
+
+    def test_deserialize_user_primary_guild_null(self, entity_factory_impl, user_payload):
+        user = entity_factory_impl.deserialize_user({**user_payload, "primary_guild": None})
+        assert user.primary_guild is None
 
     def test_deserialize_user(self, entity_factory_impl, mock_app, user_payload, primary_guild_payload):
         user = entity_factory_impl.deserialize_user(user_payload)
@@ -8357,7 +8370,9 @@ class TestEntityFactoryImpl:
         assert user.is_system is True
         assert user.flags == user_models.UserFlag.EARLY_VERIFIED_DEVELOPER | user_models.UserFlag.ACTIVE_DEVELOPER
         assert isinstance(user, user_models.UserImpl)
-        assert user.primary_guild == entity_factory_impl._deserialize_primary_guild(primary_guild_payload)
+        assert user.primary_guild == user_models.PrimaryGuild(
+            identity_guild_id=snowflakes.Snowflake(554454), identity_enabled=True, tag="HKRI", badge_hash="abcd1234"
+        )
 
     def test_deserialize_user_with_unset_fields(self, entity_factory_impl, mock_app, user_payload):
         user = entity_factory_impl.deserialize_user(
@@ -8416,7 +8431,9 @@ class TestEntityFactoryImpl:
         assert my_user.email == "blahblah@blah.blah"
         assert my_user.flags == user_models.UserFlag.PARTNERED_SERVER_OWNER | user_models.UserFlag.DISCORD_EMPLOYEE
         assert my_user.premium_type is user_models.PremiumType.NITRO_CLASSIC
-        assert my_user.primary_guild == entity_factory_impl._deserialize_primary_guild(primary_guild_payload)
+        assert my_user.primary_guild == user_models.PrimaryGuild(
+            identity_guild_id=snowflakes.Snowflake(554454), identity_enabled=True, tag="HKRI", badge_hash="abcd1234"
+        )
         assert isinstance(my_user, user_models.OwnUser)
 
     def test_deserialize_my_user_with_unset_fields(self, entity_factory_impl, mock_app, my_user_payload):

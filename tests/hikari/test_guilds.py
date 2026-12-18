@@ -285,7 +285,7 @@ class TestMember:
         assert model.display_avatar_decoration is model.guild_avatar_decoration
 
     def test_display_avatar_decoration_property_when_guild_avatar_decoration_is_None(self, model):
-        model.guild_avatar_decoration = None
+        model = model.replace(guild_avatar_decoration=None)
         assert model.display_avatar_decoration is model.user.display_avatar_decoration
 
     def test_display_avatar_url_when_guild_hash_is_None(self, model):
@@ -311,19 +311,19 @@ class TestMember:
         assert model.accent_color is model.user.accent_color
 
     def test_communication_disabled_until(self, model):
-        model.raw_communication_disabled_until = datetime.datetime(2021, 11, 22)
+        model = model.replace(raw_communication_disabled_until=datetime.datetime(2021, 11, 22))
 
         with mock.patch.object(time, "utc_datetime", return_value=datetime.datetime(2021, 10, 18)):
             assert model.communication_disabled_until() == datetime.datetime(2021, 11, 22)
 
     def test_communication_disabled_until_when_raw_communication_disabled_until_is_None(self, model):
-        model.raw_communication_disabled_until = None
+        model = model.replace(raw_communication_disabled_until=None)
 
         with mock.patch.object(time, "utc_datetime", return_value=datetime.datetime(2021, 10, 18)):
             assert model.communication_disabled_until() is None
 
     def test_communication_disabled_until_when_raw_communication_disabled_until_is_in_the_past(self, model):
-        model.raw_communication_disabled_until = datetime.datetime(2021, 10, 18)
+        model = model.replace(raw_communication_disabled_until=datetime.datetime(2021, 10, 18))
 
         with mock.patch.object(time, "utc_datetime", return_value=datetime.datetime(2021, 11, 22)):
             assert model.communication_disabled_until() is None
@@ -345,11 +345,11 @@ class TestMember:
         assert result is model.user.make_avatar_url.return_value
 
     def test_make_guild_avatar_url_when_no_hash(self, model):
-        model.guild_avatar_hash = None
+        model = model.replace(guild_avatar_hash=None)
         assert model.make_guild_avatar_url(file_format="PNG", size=1024) is None
 
     def test_make_guild_avatar_url_when_format_is_None_and_avatar_hash_is_for_animated(self, model):
-        model.guild_avatar_hash = "a_18dnf8dfbakfdh"
+        model = model.replace(guild_avatar_hash="a_18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_MEMBER_AVATAR", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -367,7 +367,7 @@ class TestMember:
         )
 
     def test_make_guild_avatar_url_when_format_is_None_and_avatar_hash_is_not_for_animated(self, model):
-        model.guild_avatar_hash = "18dnf8dfbakfdh"
+        model = model.replace(guild_avatar_hash="18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_MEMBER_AVATAR", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -385,7 +385,7 @@ class TestMember:
         )
 
     def test_make_guild_avatar_url_with_all_args(self, model):
-        model.guild_avatar_hash = "18dnf8dfbakfdh"
+        model = model.replace(guild_avatar_hash="18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_MEMBER_AVATAR", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -425,11 +425,11 @@ class TestMember:
         assert result is model.user.make_banner_url.return_value
 
     def test_make_guild_banner_url_when_no_hash(self, model):
-        model.guild_banner_hash = None
+        model = model.replace(guild_banner_hash=None)
         assert model.make_guild_banner_url(file_format="PNG", size=1024) is None
 
     def test_make_guild_banner_url_when_format_is_None_and_banner_hash_is_for_animated(self, model):
-        model.guild_banner_hash = "a_18dnf8dfbakfdh"
+        model = model.replace(guild_banner_hash="a_18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_MEMBER_BANNER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -447,7 +447,7 @@ class TestMember:
         )
 
     def test_make_guild_banner_url_when_format_is_None_and_banner_hash_is_not_for_animated(self, model):
-        model.guild_banner_hash = "18dnf8dfbakfdh"
+        model = model.replace(guild_banner_hash="18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_MEMBER_BANNER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -465,7 +465,7 @@ class TestMember:
         )
 
     def test_make_guild_banner_url_with_all_args(self, model):
-        model.guild_banner_hash = "18dnf8dfbakfdh"
+        model = model.replace(guild_banner_hash="18dnf8dfbakfdh")
 
         with mock.patch.object(
             routes, "CDN_MEMBER_BANNER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -579,7 +579,7 @@ class TestMember:
         assert model.display_name == "davb"
 
     def test_display_name_property_when_no_nickname(self, model):
-        model.nickname = None
+        model = model.replace(nickname=None)
         assert model.display_name is model.user.global_name
 
     def test_mention_property(self, model):
@@ -609,7 +609,7 @@ class TestMember:
         role1 = mock.Mock(id=321, position=2)
         role2 = mock.Mock(id=654, position=1)
         model.user.app.cache.get_role.side_effect = [role1, role2]
-        model.role_ids = [321, 654]
+        model = model.replace(role_ids=[321, 654])
 
         assert model.get_roles() == [role1, role2]
 
@@ -618,14 +618,14 @@ class TestMember:
     def test_get_roles_when_role_ids_not_in_cache(self, model):
         role = mock.Mock(id=456, position=1)
         model.user.app.cache.get_role.side_effect = [None, role]
-        model.role_ids = [321, 456]
+        model = model.replace(role_ids=[321, 456])
 
         assert model.get_roles() == [role]
 
         model.user.app.cache.get_role.assert_has_calls([mock.call(321), mock.call(456)])
 
     def test_get_roles_when_empty_cache(self, model):
-        model.role_ids = [132, 432]
+        model = model.replace(role_ids=[132, 432])
         model.user.app.cache.get_role.side_effect = [None, None]
 
         assert model.get_roles() == []

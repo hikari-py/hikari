@@ -25,33 +25,32 @@ from __future__ import annotations
 __all__: typing.Sequence[str] = ("OwnUser", "PartialUser", "PremiumType", "PrimaryGuild", "User", "UserFlag")
 
 import abc
+import datetime
 import typing
 
-import attrs
+import msgspec
 
+from hikari import colors
+from hikari import locales
 from hikari import snowflakes
 from hikari import traits
 from hikari import undefined
 from hikari import urls
-from hikari.internal import attrs_extensions
 from hikari.internal import enums
 from hikari.internal import routes
+from hikari.internal import structs
 
 if not typing.TYPE_CHECKING:
     # This is insanely hacky, but it is needed for ruff to not complain until it gets type inference
     from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    import datetime
-
     import typing_extensions  # noqa: TC004
 
     from hikari import channels
-    from hikari import colors
     from hikari import embeds as embeds_
     from hikari import files
     from hikari import guilds
-    from hikari import locales
     from hikari import messages
     from hikari.api import special_endpoints
 
@@ -141,17 +140,16 @@ class PremiumType(int, enums.Enum):
     """Premium tier including basic perks (e.g. animated emojis and avatars)."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class AvatarDecoration:
+class AvatarDecoration(structs.Model, kw_only=True):
     """Data for an avatar decoration."""
 
-    asset_hash: str = attrs.field(repr=True)
+    asset_hash: str = msgspec.field(name="asset")
     """The hash of the asset."""
 
-    sku_id: snowflakes.Snowflake = attrs.field(repr=True)
+    sku_id: snowflakes.Snowflake
     """The ID of the asset's SKU."""
 
-    expires_at: datetime.datetime | None = attrs.field(repr=True)
+    expires_at: datetime.datetime | None = None
     """The datetime at which the user will no longer have access to the avatar decoration."""
 
     def make_url(
@@ -205,20 +203,19 @@ class AvatarDecoration:
         )
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class PrimaryGuild:
+class PrimaryGuild(structs.Model, kw_only=True):
     """Data for the users primary guild."""
 
-    identity_guild_id: snowflakes.Snowflake | None = attrs.field(repr=True)
+    identity_guild_id: snowflakes.Snowflake | None = None
     """The users identity guild's ID."""
 
-    identity_enabled: bool | None = attrs.field(repr=True)
+    identity_enabled: bool | None = None
     """Whether the identity is enabled."""
 
-    tag: str | None = attrs.field(repr=True)
+    tag: str | None = None
     """The text for the guild tag."""
 
-    badge_hash: str | None = attrs.field(repr=True)
+    badge_hash: str | None = msgspec.field(default=None, name="badge")
     """The guild tag badge hash."""
 
     def make_url(
@@ -863,24 +860,31 @@ class User(PartialUser, abc.ABC):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PartialUserImpl(PartialUser):
+class PartialUserImpl(PartialUser, structs.AppAware, kw_only=True):
     """Implementation for partial information about a user.
 
     This is pretty much the same as a normal user, but information may not be
     present, which will be denoted by [`hikari.undefined.UNDEFINED`][].
     """
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    __repr_fields__ = (
+        "id",
+        "discriminator",
+        "username",
+        "global_name",
+        "is_bot",
+        "is_system",
+        "flags",
+        "primary_guild",
+    )
+
+    id: snowflakes.Snowflake
     """The ID of this user."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    discriminator: undefined.UndefinedOr[str] = attrs.field(eq=False, hash=False, repr=True)
+    discriminator: undefined.UndefinedOr[str] = undefined.UNDEFINED
     """Four-digit discriminator for the user if unmigrated.
 
     !!! deprecated 2.0.0.dev120
@@ -889,37 +893,39 @@ class PartialUserImpl(PartialUser):
         Learn more here: https://dis.gd/usernames
     """
 
-    username: undefined.UndefinedOr[str] = attrs.field(eq=False, hash=False, repr=True)
+    username: undefined.UndefinedOr[str] = undefined.UNDEFINED
     """Username of the user."""
 
-    global_name: undefined.UndefinedNoneOr[str] = attrs.field(eq=False, hash=False, repr=True)
+    global_name: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED
     """Global name of the user."""
 
-    avatar_decoration: undefined.UndefinedNoneOr[AvatarDecoration] = attrs.field(eq=False, hash=False, repr=False)
+    avatar_decoration: undefined.UndefinedNoneOr[AvatarDecoration] = msgspec.field(
+        default=undefined.UNDEFINED, name="avatar_decoration_data"
+    )
     """Avatar decoration of the user, if an avatar decoration is set."""
 
-    avatar_hash: undefined.UndefinedNoneOr[str] = attrs.field(eq=False, hash=False, repr=False)
+    avatar_hash: undefined.UndefinedNoneOr[str] = msgspec.field(default=undefined.UNDEFINED, name="avatar")
     """Avatar hash of the user, if a custom avatar is set."""
 
-    banner_hash: undefined.UndefinedNoneOr[str] = attrs.field(eq=False, hash=False, repr=False)
+    banner_hash: undefined.UndefinedNoneOr[str] = msgspec.field(default=undefined.UNDEFINED, name="banner")
     """Banner hash of the user, if a custom banner is set."""
 
-    accent_color: undefined.UndefinedNoneOr[colors.Color] = attrs.field(eq=False, hash=False, repr=False)
+    accent_color: undefined.UndefinedNoneOr[colors.Color] = undefined.UNDEFINED
     """The custom banner color for the user, if set.
 
     The official client will decide the default color if not set.
     """
 
-    is_bot: undefined.UndefinedOr[bool] = attrs.field(eq=False, hash=False, repr=True)
+    is_bot: undefined.UndefinedOr[bool] = msgspec.field(default=undefined.UNDEFINED, name="bot")
     """Whether this user is a bot account."""
 
-    is_system: undefined.UndefinedOr[bool] = attrs.field(eq=False, hash=False, repr=True)
+    is_system: undefined.UndefinedOr[bool] = msgspec.field(default=undefined.UNDEFINED, name="system")
     """Whether this user is a system account."""
 
-    flags: undefined.UndefinedOr[UserFlag] = attrs.field(eq=False, hash=False, repr=True)
+    flags: undefined.UndefinedOr[UserFlag] = msgspec.field(default=undefined.UNDEFINED, name="public_flags")
     """Public flags for this user."""
 
-    primary_guild: undefined.UndefinedNoneOr[PrimaryGuild] = attrs.field(eq=False, hash=False, repr=True)
+    primary_guild: undefined.UndefinedNoneOr[PrimaryGuild] = undefined.UNDEFINED
     """The users primary guild tag."""
 
     @property
@@ -945,11 +951,10 @@ class PartialUserImpl(PartialUser):
         return f"{self.username}#{self.discriminator}"
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class UserImpl(PartialUserImpl, User):
+class UserImpl(PartialUserImpl, User, kw_only=True):
     """Concrete implementation of user information."""
 
-    discriminator: str = attrs.field(eq=False, hash=False, repr=True)
+    discriminator: str  # pyright: ignore[reportGeneralTypeIssues]
     """The user's discriminator.
 
     !!! deprecated 2.0.0.dev120
@@ -958,68 +963,73 @@ class UserImpl(PartialUserImpl, User):
         Learn more here: https://dis.gd/usernames
     """
 
-    username: str = attrs.field(eq=False, hash=False, repr=True)
+    username: str  # pyright: ignore[reportGeneralTypeIssues]
     """The user's username."""
 
-    global_name: str | None = attrs.field(eq=False, hash=False, repr=True)
+    global_name: str | None = None
     """The user's global name."""
 
-    avatar_decoration: AvatarDecoration | None = attrs.field(eq=False, hash=False, repr=False)
+    avatar_decoration: AvatarDecoration | None = msgspec.field(default=None, name="avatar_decoration_data")
     """Avatar decoration of the user, if they have one."""
 
-    avatar_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    avatar_hash: str | None = msgspec.field(name="avatar")
     """The user's avatar hash, if they have one, otherwise [`None`][]."""
 
-    banner_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    banner_hash: str | None = msgspec.field(default=None, name="banner")
     """Banner hash of the user, if they have one, otherwise [`None`][]"""
 
-    accent_color: colors.Color | None = attrs.field(eq=False, hash=False, repr=False)
+    accent_color: colors.Color | None = None
     """The custom banner color for the user, if set.
 
     The official client will decide the default color if not set.
     """
 
-    is_bot: bool = attrs.field(eq=False, hash=False, repr=True)
+    is_bot: bool = msgspec.field(default=False, name="bot")
     """[`True`][] if this user is a bot account, [`False`][] otherwise."""
 
-    is_system: bool = attrs.field(eq=False, hash=False, repr=True)
+    is_system: bool = msgspec.field(default=False, name="system")
     """[`True`][] if this user is a system account, [`False`][] otherwise."""
 
-    flags: UserFlag = attrs.field(eq=False, hash=False, repr=True)
+    flags: UserFlag = msgspec.field(default=UserFlag.NONE, name="public_flags")
     """The public flags for this user."""
 
-    primary_guild: PrimaryGuild | None = attrs.field(eq=False, hash=False, repr=True)
+    primary_guild: PrimaryGuild | None = None
     """The users primary guild tag."""
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class OwnUser(UserImpl):
+class OwnUser(UserImpl, kw_only=True):
     """Represents a user with extended OAuth2 information."""
 
-    is_mfa_enabled: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_mfa_enabled: bool = msgspec.field(name="mfa_enabled")
     """Whether the user's account has multi-factor authentication enabled."""
 
-    locale: str | locales.Locale | None = attrs.field(eq=False, hash=False, repr=False)
+    flags: UserFlag = msgspec.field(name="flags")
+    """The flags for this user.
+
+    Unlike other users, this is read from the private `flags` field instead of `public_flags`.
+    """
+
+    locale: locales.Locale | None = None
     """The user's set locale.
 
     This is not provided in the `READY` event.
     """
 
-    is_verified: bool | None = attrs.field(eq=False, hash=False, repr=False)
+    is_verified: bool | None = msgspec.field(default=None, name="verified")
     """Whether the email for this user's account has been verified.
 
     Will be [`None`][] if retrieved through the OAuth2 flow without the `email`
     scope.
     """
 
-    email: str | None = attrs.field(eq=False, hash=False, repr=False)
+    email: str | None = None
     """The user's set email.
 
     Will be [`None`][] if retrieved through OAuth2 flow without the `email`
     scope. Will always be [`None`][] for bot users.
     """
 
-    premium_type: PremiumType | int | None = attrs.field(eq=False, hash=False, repr=False)
+    premium_type: PremiumType | None = None
     """The type of Nitro Subscription this user account had.
 
     This will always be [`None`][] for bots.

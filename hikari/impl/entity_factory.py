@@ -67,6 +67,7 @@ from hikari.interactions import component_interactions
 from hikari.interactions import modal_interactions
 from hikari.internal import attrs_extensions
 from hikari.internal import data_binding
+from hikari.internal import structs
 from hikari.internal import time
 from hikari.internal import typing_extensions
 
@@ -74,6 +75,11 @@ if typing.TYPE_CHECKING:
     ValueT = typing.TypeVar("ValueT")
     EntityT = typing.TypeVar("EntityT")
     UndefinedSnowflakeMapping = undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, EntityT]]
+    PermissibleGuildChannelT = typing.TypeVar("PermissibleGuildChannelT", bound=channel_models.PermissibleGuildChannel)
+    ThreadOnlyChannelT = typing.TypeVar(
+        "ThreadOnlyChannelT", channel_models.GuildForumChannel, channel_models.GuildMediaChannel
+    )
+    ThreadChannelT = typing.TypeVar("ThreadChannelT", bound=channel_models.GuildThreadChannel)
 
 
 _LOGGER: typing.Final[logging.Logger] = logging.getLogger("hikari.entity_factory")
@@ -112,18 +118,6 @@ def _deserialize_max_uses(age: int) -> int | None:
 
 def _deserialize_max_age(seconds: int) -> datetime.timedelta | None:
     return datetime.timedelta(seconds=seconds) if seconds > 0 else None
-
-
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
-class _GuildChannelFields:
-    id: snowflakes.Snowflake = attrs.field()
-    name: str | None = attrs.field()
-    type: channel_models.ChannelType | int = attrs.field()
-    guild_id: snowflakes.Snowflake = attrs.field()
-    application_id: snowflakes.Snowflake | None = attrs.field()
-    parent_id: snowflakes.Snowflake | None = attrs.field()
-    flags: channel_models.ChannelFlag = attrs.field()
 
 
 @attrs_extensions.with_copy
@@ -238,22 +232,6 @@ class _InviteFields:
     role_ids: list[snowflakes.Snowflake] = attrs.field()
     approximate_active_member_count: int | None = attrs.field()
     approximate_member_count: int | None = attrs.field()
-
-
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
-class _UserFields:
-    id: snowflakes.Snowflake = attrs.field()
-    discriminator: str = attrs.field()
-    username: str = attrs.field()
-    global_name: str | None = attrs.field()
-    avatar_decoration: user_models.AvatarDecoration | None = attrs.field()
-    primary_guild: user_models.PrimaryGuild | None = attrs.field()
-    avatar_hash: str = attrs.field()
-    banner_hash: str | None = attrs.field()
-    accent_color: color_models.Color | None = attrs.field()
-    is_bot: bool = attrs.field()
-    is_system: bool = attrs.field()
 
 
 @attrs_extensions.with_copy
@@ -1142,22 +1120,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_channel_follow(self, payload: data_binding.JSONObject) -> channel_models.ChannelFollow:
-        return channel_models.ChannelFollow(
-            app=self._app,
-            channel_id=snowflakes.Snowflake(payload["channel_id"]),
-            webhook_id=snowflakes.Snowflake(payload["webhook_id"]),
-        )
+        return structs.convert(payload, channel_models.ChannelFollow, self._app)
 
     @typing_extensions.override
     def deserialize_permission_overwrite(self, payload: data_binding.JSONObject) -> channel_models.PermissionOverwrite:
-        return channel_models.PermissionOverwrite(
-            # PermissionOverwrite's init has converters set for these fields which will handle casting
-            id=payload["id"],
-            type=payload["type"],
-            # Permissions still have to be cast to int before they can be cast to Permission typing wise.
-            allow=int(payload["allow"]),
-            deny=int(payload["deny"]),
-        )
+        return structs.convert(payload, channel_models.PermissionOverwrite, self._app)
 
     @typing_extensions.override
     def serialize_permission_overwrite(self, overwrite: channel_models.PermissionOverwrite) -> data_binding.JSONObject:
@@ -1172,82 +1139,54 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_partial_channel(self, payload: data_binding.JSONObject) -> channel_models.PartialChannel:
-        return channel_models.PartialChannel(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload.get("name"),
-            type=channel_models.ChannelType(payload["type"]),
-        )
+        return structs.convert(payload, channel_models.PartialChannel, self._app)
 
     @typing_extensions.override
     def deserialize_dm(self, payload: data_binding.JSONObject) -> channel_models.DMChannel:
-        last_message_id: snowflakes.Snowflake | None = None
-        if (raw_last_message_id := payload.get("last_message_id")) is not None:
-            last_message_id = snowflakes.Snowflake(raw_last_message_id)
-
-        return channel_models.DMChannel(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload.get("name"),
-            type=channel_models.ChannelType(payload["type"]),
-            last_message_id=last_message_id,
-            recipient=self.deserialize_user(payload["recipients"][0]),
-        )
+        return structs.convert({**payload, "recipient": payload["recipients"][0]}, channel_models.DMChannel, self._app)
 
     @typing_extensions.override
     def deserialize_group_dm(self, payload: data_binding.JSONObject) -> channel_models.GroupDMChannel:
-        last_message_id: snowflakes.Snowflake | None = None
-        if (raw_last_message_id := payload.get("last_message_id")) is not None:
-            last_message_id = snowflakes.Snowflake(raw_last_message_id)
-
-        if (raw_nicks := payload.get("nicks")) is not None:
-            nicknames = {snowflakes.Snowflake(entry["id"]): entry["nick"] for entry in raw_nicks}
-        else:
-            nicknames = {}
-
-        application_id: snowflakes.Snowflake | None = None
-        if (raw_application_id := payload.get("application_id")) is not None:
-            application_id = snowflakes.Snowflake(raw_application_id)
-
-        recipients = {snowflakes.Snowflake(user["id"]): self.deserialize_user(user) for user in payload["recipients"]}
-
-        return channel_models.GroupDMChannel(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload.get("name"),
-            type=channel_models.ChannelType(payload["type"]),
-            last_message_id=last_message_id,
-            owner_id=snowflakes.Snowflake(payload["owner_id"]),
-            icon_hash=payload["icon"],
-            nicknames=nicknames,
-            application_id=application_id,
-            is_managed=payload.get("managed", False),
-            recipients=recipients,
+        nicknames = {entry["id"]: entry["nick"] for entry in payload.get("nicks") or ()}
+        recipients = {user["id"]: user for user in payload["recipients"]}
+        return structs.convert(
+            {**payload, "nicks": nicknames, "recipients": recipients}, channel_models.GroupDMChannel, self._app
         )
 
-    def _set_guild_channel_attributes(
-        self, payload: data_binding.JSONObject, *, guild_id: undefined.UndefinedOr[snowflakes.Snowflake]
-    ) -> _GuildChannelFields:
-        if guild_id is undefined.UNDEFINED:
-            guild_id = snowflakes.Snowflake(payload["guild_id"])
-
-        parent_id: snowflakes.Snowflake | None = None
-        if (raw_parent_id := payload.get("parent_id")) is not None:
-            parent_id = snowflakes.Snowflake(raw_parent_id)
-
-        application_id: snowflakes.Snowflake | None = None
-        if (raw_application_id := payload.get("application_id")) is not None:
-            application_id = snowflakes.Snowflake(raw_application_id)
-
-        return _GuildChannelFields(
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload.get("name"),
-            type=channel_models.ChannelType(payload["type"]),
-            guild_id=guild_id,
-            application_id=application_id,
-            parent_id=parent_id,
-            flags=channel_models.ChannelFlag(payload.get("flags", 0)),
+    def _deserialize_permissible_guild_channel(
+        self,
+        payload: data_binding.JSONObject,
+        model: type[PermissibleGuildChannelT],
+        guild_id: undefined.UndefinedOr[snowflakes.Snowflake],
+    ) -> PermissibleGuildChannelT:
+        # Discord sends a list, the model maps each overwrite by its ID.
+        overwrites = {overwrite["id"]: overwrite for overwrite in payload["permission_overwrites"]}
+        return structs.convert(
+            {**payload, "permission_overwrites": overwrites},
+            model,
+            self._app,
+            guild_id=None if guild_id is undefined.UNDEFINED else guild_id,
         )
+
+    def _deserialize_thread_only_channel(
+        self,
+        payload: data_binding.JSONObject,
+        model: type[ThreadOnlyChannelT],
+        guild_id: undefined.UndefinedOr[snowflakes.Snowflake],
+    ) -> ThreadOnlyChannelT:
+        reaction_emoji: data_binding.JSONObject = payload.get("default_reaction_emoji") or {}
+        payload = {
+            **payload,
+            # Discord may send None here for old channels, but they are just LATEST_ACTIVITY
+            "default_sort_order": payload.get("default_sort_order") or 0,
+            "default_reaction_emoji_id": reaction_emoji.get("emoji_id") or None,
+            "default_reaction_emoji_name": reaction_emoji.get("emoji_name") or None,
+            "available_tags": [
+                {**tag, "emoji": int(tag["emoji_id"]) if tag["emoji_id"] else tag["emoji_name"] or None}
+                for tag in payload.get("available_tags", ())
+            ],
+        }
+        return self._deserialize_permissible_guild_channel(payload, model, guild_id)
 
     @typing_extensions.override
     def deserialize_guild_category(
@@ -1256,24 +1195,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildCategory:
-        channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-        permission_overwrites = {
-            snowflakes.Snowflake(overwrite["id"]): self.deserialize_permission_overwrite(overwrite)
-            for overwrite in payload["permission_overwrites"]
-        }
-        return channel_models.GuildCategory(
-            app=self._app,
-            id=channel_fields.id,
-            name=channel_fields.name,
-            type=channel_fields.type,
-            guild_id=channel_fields.guild_id,
-            application_id=channel_fields.application_id,
-            permission_overwrites=permission_overwrites,
-            is_nsfw=payload.get("nsfw", False),
-            parent_id=None,
-            position=int(payload["position"]),
-            flags=channel_fields.flags,
-        )
+        return self._deserialize_permissible_guild_channel(payload, channel_models.GuildCategory, guild_id)
 
     @typing_extensions.override
     def deserialize_guild_text_channel(
@@ -1282,44 +1204,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildTextChannel:
-        channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set.
-        # In this case it's 1440 minutes.
-        default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration", 1440))
-        permission_overwrites = {
-            snowflakes.Snowflake(overwrite["id"]): self.deserialize_permission_overwrite(overwrite)
-            for overwrite in payload["permission_overwrites"]
-        }
-
-        last_message_id: snowflakes.Snowflake | None = None
-        if (raw_last_message_id := payload.get("last_message_id")) is not None:
-            last_message_id = snowflakes.Snowflake(raw_last_message_id)
-
-        last_pin_timestamp: datetime.datetime | None = None
-        if (raw_last_pin_timestamp := payload.get("last_pin_timestamp")) is not None:
-            last_pin_timestamp = time.iso8601_datetime_string_to_datetime(raw_last_pin_timestamp)
-
-        return channel_models.GuildTextChannel(
-            app=self._app,
-            id=channel_fields.id,
-            name=channel_fields.name,
-            type=channel_fields.type,
-            guild_id=channel_fields.guild_id,
-            application_id=channel_fields.application_id,
-            permission_overwrites=permission_overwrites,
-            is_nsfw=payload.get("nsfw", False),
-            parent_id=channel_fields.parent_id,
-            topic=payload["topic"],
-            last_message_id=last_message_id,
-            # Usually this is 0 if unset, but some old channels made before the
-            # rate_limit_per_user field was implemented will not have this field
-            # at all if they have never had the rate limit changed...
-            rate_limit_per_user=datetime.timedelta(seconds=payload.get("rate_limit_per_user", 0)),
-            last_pin_timestamp=last_pin_timestamp,
-            default_auto_archive_duration=default_auto_archive_duration,
-            position=int(payload["position"]),
-            flags=channel_fields.flags,
-        )
+        return self._deserialize_permissible_guild_channel(payload, channel_models.GuildTextChannel, guild_id)
 
     @typing_extensions.override
     def deserialize_guild_news_channel(
@@ -1328,40 +1213,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildNewsChannel:
-        channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set.
-        # In this case it's 1440 minutes.
-        default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration", 1440))
-        permission_overwrites = {
-            snowflakes.Snowflake(overwrite["id"]): self.deserialize_permission_overwrite(overwrite)
-            for overwrite in payload["permission_overwrites"]
-        }
-
-        last_message_id: snowflakes.Snowflake | None = None
-        if (raw_last_message_id := payload.get("last_message_id")) is not None:
-            last_message_id = snowflakes.Snowflake(raw_last_message_id)
-
-        last_pin_timestamp: datetime.datetime | None = None
-        if (raw_last_pin_timestamp := payload.get("last_pin_timestamp")) is not None:
-            last_pin_timestamp = time.iso8601_datetime_string_to_datetime(raw_last_pin_timestamp)
-
-        return channel_models.GuildNewsChannel(
-            app=self._app,
-            id=channel_fields.id,
-            name=channel_fields.name,
-            type=channel_fields.type,
-            guild_id=channel_fields.guild_id,
-            application_id=channel_fields.application_id,
-            permission_overwrites=permission_overwrites,
-            is_nsfw=payload.get("nsfw", False),
-            parent_id=channel_fields.parent_id,
-            topic=payload["topic"],
-            last_message_id=last_message_id,
-            last_pin_timestamp=last_pin_timestamp,
-            default_auto_archive_duration=default_auto_archive_duration,
-            position=int(payload["position"]),
-            flags=channel_fields.flags,
-        )
+        return self._deserialize_permissible_guild_channel(payload, channel_models.GuildNewsChannel, guild_id)
 
     @typing_extensions.override
     def deserialize_guild_voice_channel(
@@ -1370,37 +1222,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildVoiceChannel:
-        channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-        # Discord seems to be only returning this after it's been initially PATCHed in for older channels.
-        video_quality_mode = payload.get("video_quality_mode", channel_models.VideoQualityMode.AUTO)
-
-        last_message_id: snowflakes.Snowflake | None = None
-        if (raw_last_message_id := payload.get("last_message_id")) is not None:
-            last_message_id = snowflakes.Snowflake(raw_last_message_id)
-
-        return channel_models.GuildVoiceChannel(
-            app=self._app,
-            id=channel_fields.id,
-            name=channel_fields.name,
-            type=channel_fields.type,
-            guild_id=channel_fields.guild_id,
-            application_id=channel_fields.application_id,
-            permission_overwrites={
-                snowflakes.Snowflake(overwrite["id"]): self.deserialize_permission_overwrite(overwrite)
-                for overwrite in payload["permission_overwrites"]
-            },
-            is_nsfw=payload.get("nsfw", False),
-            parent_id=channel_fields.parent_id,
-            # There seems to be an edge case where rtc_region won't be included in gateway events (e.g. GUILD_CREATE)
-            # for a voice channel that just hasn't been touched since this was introduced (e.g. has been archived).
-            region=payload.get("rtc_region"),
-            bitrate=int(payload["bitrate"]),
-            user_limit=int(payload["user_limit"]),
-            video_quality_mode=channel_models.VideoQualityMode(int(video_quality_mode)),
-            last_message_id=last_message_id,
-            position=int(payload["position"]),
-            flags=channel_fields.flags,
-        )
+        return self._deserialize_permissible_guild_channel(payload, channel_models.GuildVoiceChannel, guild_id)
 
     @typing_extensions.override
     def deserialize_guild_stage_channel(
@@ -1409,36 +1231,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildStageChannel:
-        channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-
-        # Discord seems to be only returning this after it's been initially PATCHed in for older channels.
-        video_quality_mode = payload.get("video_quality_mode", channel_models.VideoQualityMode.AUTO)
-
-        last_message_id: snowflakes.Snowflake | None = None
-        if (raw_last_message_id := payload.get("last_message_id")) is not None:
-            last_message_id = snowflakes.Snowflake(raw_last_message_id)
-
-        return channel_models.GuildStageChannel(
-            app=self._app,
-            id=channel_fields.id,
-            name=channel_fields.name,
-            type=channel_fields.type,
-            guild_id=channel_fields.guild_id,
-            application_id=channel_fields.application_id,
-            permission_overwrites={
-                snowflakes.Snowflake(overwrite["id"]): self.deserialize_permission_overwrite(overwrite)
-                for overwrite in payload["permission_overwrites"]
-            },
-            is_nsfw=payload.get("nsfw", False),
-            parent_id=channel_fields.parent_id,
-            region=payload["rtc_region"],
-            bitrate=int(payload["bitrate"]),
-            user_limit=int(payload["user_limit"]),
-            video_quality_mode=channel_models.VideoQualityMode(int(video_quality_mode)),
-            position=int(payload["position"]),
-            last_message_id=last_message_id,
-            flags=channel_fields.flags,
-        )
+        return self._deserialize_permissible_guild_channel(payload, channel_models.GuildStageChannel, guild_id)
 
     @typing_extensions.override
     def deserialize_guild_forum_channel(
@@ -1447,79 +1240,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildForumChannel:
-        channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-
-        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set.
-        # In this case it's 1440 minutes.
-        default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration", 1440))
-        default_thread_rate_limit_per_user = datetime.timedelta(
-            seconds=payload.get("default_thread_rate_limit_per_user", 0)
-        )
-
-        permission_overwrites = {
-            snowflakes.Snowflake(overwrite["id"]): self.deserialize_permission_overwrite(overwrite)
-            for overwrite in payload["permission_overwrites"]
-        }
-
-        last_thread_id: snowflakes.Snowflake | None = None
-        if raw_last_thread_id := payload.get("last_message_id"):
-            last_thread_id = snowflakes.Snowflake(raw_last_thread_id)
-
-        available_tags: list[channel_models.ForumTag] = []
-        for tag_payload in payload.get("available_tags", ()):
-            tag_emoji: emoji_models.UnicodeEmoji | snowflakes.Snowflake | None
-            if tag_emoji := tag_payload["emoji_id"]:
-                tag_emoji = snowflakes.Snowflake(tag_emoji)
-
-            elif tag_emoji := tag_payload["emoji_name"]:
-                tag_emoji = emoji_models.UnicodeEmoji(tag_emoji)
-
-            available_tags.append(
-                channel_models.ForumTag(
-                    id=snowflakes.Snowflake(tag_payload["id"]),
-                    name=tag_payload["name"],
-                    moderated=tag_payload["moderated"],
-                    emoji=tag_emoji,
-                )
-            )
-
-        reaction_emoji_id: snowflakes.Snowflake | None = None
-        reaction_emoji_name: emoji_models.UnicodeEmoji | str | None = None
-        if reaction_emoji_payload := payload.get("default_reaction_emoji"):
-            if reaction_emoji_id := reaction_emoji_payload["emoji_id"]:
-                reaction_emoji_id = snowflakes.Snowflake(reaction_emoji_id)
-
-            if reaction_emoji_name := reaction_emoji_payload["emoji_name"]:
-                reaction_emoji_name = emoji_models.UnicodeEmoji(reaction_emoji_name)
-
-        return channel_models.GuildForumChannel(
-            app=self._app,
-            id=channel_fields.id,
-            name=channel_fields.name,
-            type=channel_fields.type,
-            guild_id=channel_fields.guild_id,
-            application_id=channel_fields.application_id,
-            permission_overwrites=permission_overwrites,
-            is_nsfw=payload.get("nsfw", False),
-            parent_id=channel_fields.parent_id,
-            topic=payload["topic"],
-            last_thread_id=last_thread_id,
-            # Usually this is 0 if unset, but some old channels made before the
-            # rate_limit_per_user field was implemented will not have this field
-            # at all if they have never had the rate limit changed...
-            rate_limit_per_user=datetime.timedelta(seconds=payload.get("rate_limit_per_user", 0)),
-            default_thread_rate_limit_per_user=default_thread_rate_limit_per_user,
-            default_auto_archive_duration=default_auto_archive_duration,
-            position=int(payload["position"]),
-            available_tags=available_tags,
-            flags=channel_fields.flags,
-            # Discord may send None here for old channels, but they are just NOT_SET
-            default_layout=channel_models.ForumLayoutType(payload.get("default_forum_layout", 0)),
-            # Discord may send None here for old channels, but they are just LATEST_ACTIVITY
-            default_sort_order=channel_models.ForumSortOrderType(payload.get("default_sort_order") or 0),
-            default_reaction_emoji_id=reaction_emoji_id,
-            default_reaction_emoji_name=reaction_emoji_name,
-        )
+        return self._deserialize_thread_only_channel(payload, channel_models.GuildForumChannel, guild_id)
 
     @typing_extensions.override
     def serialize_forum_tag(self, tag: channel_models.ForumTag) -> data_binding.JSONObject:
@@ -1539,12 +1260,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         thread_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
         user_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.ThreadMember:
-        return channel_models.ThreadMember(
-            thread_id=thread_id or snowflakes.Snowflake(payload["id"]),
-            user_id=user_id or snowflakes.Snowflake(payload["user_id"]),
-            joined_at=time.iso8601_datetime_string_to_datetime(payload["join_timestamp"]),
-            flags=int(payload["flags"]),
-        )
+        if thread_id:
+            payload = {**payload, "id": thread_id}
+        if user_id:
+            payload = {**payload, "user_id": user_id}
+        return structs.convert(payload, channel_models.ThreadMember, self._app)
 
     @typing_extensions.override
     def deserialize_guild_thread(
@@ -1563,18 +1283,25 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         msg = f"Unrecognised thread channel type {channel_type}"
         raise errors.UnrecognisedEntityError(msg)
 
-    def _deserialize_thread_metadata(self, payload: data_binding.JSONObject) -> channel_models.ThreadMetadata:
-        created_at: datetime.datetime | None = None
-        if raw_created_at := payload.get("create_timestamp"):
-            created_at = time.iso8601_datetime_string_to_datetime(raw_created_at)
+    def _deserialize_thread(
+        self,
+        payload: data_binding.JSONObject,
+        model: type[ThreadChannelT],
+        guild_id: undefined.UndefinedOr[snowflakes.Snowflake],
+        member: undefined.UndefinedNoneOr[channel_models.ThreadMember],
+        user_id: undefined.UndefinedOr[snowflakes.Snowflake],
+    ) -> ThreadChannelT:
+        # The thread member in the payload has neither the thread ID nor (in GUILD_CREATE) the user ID.
+        if member_payload := payload.get("member"):
+            member = self.deserialize_thread_member(
+                member_payload, thread_id=snowflakes.Snowflake(payload["id"]), user_id=user_id
+            )
 
-        return channel_models.ThreadMetadata(
-            is_archived=payload["archived"],
-            is_invitable=payload.get("invitable", True),
-            archive_timestamp=time.iso8601_datetime_string_to_datetime(payload["archive_timestamp"]),
-            is_locked=payload["locked"],
-            created_at=created_at,
-            auto_archive_duration=datetime.timedelta(minutes=payload["auto_archive_duration"]),
+        if member is not undefined.UNDEFINED:
+            payload = {**payload, "member": member}
+
+        return structs.convert(
+            payload, model, self._app, guild_id=None if guild_id is undefined.UNDEFINED else guild_id
         )
 
     @typing_extensions.override
@@ -1586,37 +1313,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         member: undefined.UndefinedNoneOr[channel_models.ThreadMember] = undefined.UNDEFINED,
         user_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildNewsThread:
-        channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-        last_message_id: snowflakes.Snowflake | None = None
-        if (raw_last_message_id := payload.get("last_message_id")) is not None:
-            last_message_id = snowflakes.Snowflake(raw_last_message_id)
-
-        last_pin_timestamp: datetime.datetime | None = None
-        if (raw_last_pin_timestamp := payload.get("last_pin_timestamp")) is not None:
-            last_pin_timestamp = time.iso8601_datetime_string_to_datetime(raw_last_pin_timestamp)
-
-        actual_member = member if member is not undefined.UNDEFINED else None
-        if member_payload := payload.get("member"):
-            actual_member = self.deserialize_thread_member(member_payload, thread_id=channel_fields.id, user_id=user_id)
-
-        assert channel_fields.parent_id is not None
-        return channel_models.GuildNewsThread(
-            app=self._app,
-            id=channel_fields.id,
-            name=channel_fields.name,
-            type=channel_fields.type,
-            guild_id=channel_fields.guild_id,
-            application_id=channel_fields.application_id,
-            parent_id=channel_fields.parent_id,
-            last_message_id=last_message_id,
-            last_pin_timestamp=last_pin_timestamp,
-            rate_limit_per_user=datetime.timedelta(seconds=payload.get("rate_limit_per_user", 0)),
-            approximate_member_count=int(payload["member_count"]),
-            approximate_message_count=int(payload["message_count"]),
-            member=actual_member,
-            owner_id=snowflakes.Snowflake(payload["owner_id"]),
-            metadata=self._deserialize_thread_metadata(payload["thread_metadata"]),
-        )
+        return self._deserialize_thread(payload, channel_models.GuildNewsThread, guild_id, member, user_id)
 
     @typing_extensions.override
     def deserialize_guild_public_thread(
@@ -1627,45 +1324,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         member: undefined.UndefinedNoneOr[channel_models.ThreadMember] = undefined.UNDEFINED,
         user_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildPublicThread:
-        channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-        flags = (
-            channel_models.ChannelFlag(raw_flags)
-            if (raw_flags := payload.get("flags"))
-            else channel_models.ChannelFlag.NONE
-        )
-
-        last_message_id: snowflakes.Snowflake | None = None
-        if (raw_last_message_id := payload.get("last_message_id")) is not None:
-            last_message_id = snowflakes.Snowflake(raw_last_message_id)
-
-        last_pin_timestamp: datetime.datetime | None = None
-        if (raw_last_pin_timestamp := payload.get("last_pin_timestamp")) is not None:
-            last_pin_timestamp = time.iso8601_datetime_string_to_datetime(raw_last_pin_timestamp)
-
-        actual_member = member if member is not undefined.UNDEFINED else None
-        if member_payload := payload.get("member"):
-            actual_member = self.deserialize_thread_member(member_payload, thread_id=channel_fields.id, user_id=user_id)
-
-        assert channel_fields.parent_id is not None
-        return channel_models.GuildPublicThread(
-            app=self._app,
-            id=channel_fields.id,
-            name=channel_fields.name,
-            type=channel_fields.type,
-            guild_id=channel_fields.guild_id,
-            application_id=channel_fields.application_id,
-            parent_id=channel_fields.parent_id,
-            last_message_id=last_message_id,
-            last_pin_timestamp=last_pin_timestamp,
-            rate_limit_per_user=datetime.timedelta(seconds=payload.get("rate_limit_per_user", 0)),
-            approximate_member_count=int(payload["member_count"]),
-            approximate_message_count=int(payload["message_count"]),
-            member=actual_member,
-            owner_id=snowflakes.Snowflake(payload["owner_id"]),
-            applied_tag_ids=[snowflakes.Snowflake(p) for p in payload.get("applied_tags", ())],
-            flags=flags,
-            metadata=self._deserialize_thread_metadata(payload["thread_metadata"]),
-        )
+        return self._deserialize_thread(payload, channel_models.GuildPublicThread, guild_id, member, user_id)
 
     @typing_extensions.override
     def deserialize_guild_private_thread(
@@ -1676,37 +1335,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         member: undefined.UndefinedNoneOr[channel_models.ThreadMember] = undefined.UNDEFINED,
         user_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildPrivateThread:
-        channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-        last_message_id: snowflakes.Snowflake | None = None
-        if (raw_last_message_id := payload.get("last_message_id")) is not None:
-            last_message_id = snowflakes.Snowflake(raw_last_message_id)
-
-        last_pin_timestamp: datetime.datetime | None = None
-        if (raw_last_pin_timestamp := payload.get("last_pin_timestamp")) is not None:
-            last_pin_timestamp = time.iso8601_datetime_string_to_datetime(raw_last_pin_timestamp)
-
-        actual_member = member if member is not undefined.UNDEFINED else None
-        if member_payload := payload.get("member"):
-            actual_member = self.deserialize_thread_member(member_payload, thread_id=channel_fields.id, user_id=user_id)
-
-        assert channel_fields.parent_id is not None
-        return channel_models.GuildPrivateThread(
-            app=self._app,
-            id=channel_fields.id,
-            name=channel_fields.name,
-            type=channel_fields.type,
-            guild_id=channel_fields.guild_id,
-            application_id=channel_fields.application_id,
-            parent_id=channel_fields.parent_id,
-            last_message_id=last_message_id,
-            last_pin_timestamp=last_pin_timestamp,
-            rate_limit_per_user=datetime.timedelta(seconds=payload.get("rate_limit_per_user", 0)),
-            approximate_member_count=int(payload["member_count"]),
-            approximate_message_count=int(payload["message_count"]),
-            member=actual_member,
-            owner_id=snowflakes.Snowflake(payload["owner_id"]),
-            metadata=self._deserialize_thread_metadata(payload["thread_metadata"]),
-        )
+        return self._deserialize_thread(payload, channel_models.GuildPrivateThread, guild_id, member, user_id)
 
     @typing_extensions.override
     def deserialize_guild_media_channel(
@@ -1715,75 +1344,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildMediaChannel:
-        channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-
-        # Discord's docs are just wrong about this always being included.
-        default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration", 1440))
-        default_thread_rate_limit_per_user = datetime.timedelta(
-            seconds=payload.get("default_thread_rate_limit_per_user", 0)
-        )
-
-        permission_overwrites = {
-            snowflakes.Snowflake(overwrite["id"]): self.deserialize_permission_overwrite(overwrite)
-            for overwrite in payload["permission_overwrites"]
-        }
-
-        last_thread_id: snowflakes.Snowflake | None = None
-        if raw_last_thread_id := payload.get("last_message_id"):
-            last_thread_id = snowflakes.Snowflake(raw_last_thread_id)
-
-        available_tags: list[channel_models.ForumTag] = []
-        for tag_payload in payload.get("available_tags", ()):
-            tag_emoji: emoji_models.UnicodeEmoji | snowflakes.Snowflake | None
-            if tag_emoji := tag_payload["emoji_id"]:
-                tag_emoji = snowflakes.Snowflake(tag_emoji)
-
-            elif tag_emoji := tag_payload["emoji_name"]:
-                tag_emoji = emoji_models.UnicodeEmoji(tag_emoji)
-
-            available_tags.append(
-                channel_models.ForumTag(
-                    id=snowflakes.Snowflake(tag_payload["id"]),
-                    name=tag_payload["name"],
-                    moderated=tag_payload["moderated"],
-                    emoji=tag_emoji,
-                )
-            )
-
-        reaction_emoji_id: snowflakes.Snowflake | None = None
-        reaction_emoji_name: emoji_models.UnicodeEmoji | str | None = None
-        if reaction_emoji_payload := payload.get("default_reaction_emoji"):
-            if reaction_emoji_id := reaction_emoji_payload["emoji_id"]:
-                reaction_emoji_id = snowflakes.Snowflake(reaction_emoji_id)
-
-            if reaction_emoji_name := reaction_emoji_payload["emoji_name"]:
-                reaction_emoji_name = emoji_models.UnicodeEmoji(reaction_emoji_name)
-
-        return channel_models.GuildMediaChannel(
-            app=self._app,
-            id=channel_fields.id,
-            name=channel_fields.name,
-            type=channel_fields.type,
-            guild_id=channel_fields.guild_id,
-            application_id=channel_fields.application_id,
-            permission_overwrites=permission_overwrites,
-            is_nsfw=payload.get("nsfw", False),
-            parent_id=channel_fields.parent_id,
-            topic=payload["topic"],
-            last_thread_id=last_thread_id,
-            rate_limit_per_user=datetime.timedelta(seconds=payload.get("rate_limit_per_user", 0)),
-            default_thread_rate_limit_per_user=default_thread_rate_limit_per_user,
-            default_auto_archive_duration=default_auto_archive_duration,
-            position=int(payload["position"]),
-            available_tags=available_tags,
-            flags=channel_fields.flags,
-            # Discord's docs are just wrong about this never being null.
-            default_sort_order=channel_models.ForumSortOrderType(payload.get("default_sort_order") or 0),
-            # Discord may send None here for old channels, but they are just NOT_SET
-            default_layout=channel_models.ForumLayoutType(payload.get("default_forum_layout", 0)),
-            default_reaction_emoji_id=reaction_emoji_id,
-            default_reaction_emoji_name=reaction_emoji_name,
-        )
+        return self._deserialize_thread_only_channel(payload, channel_models.GuildMediaChannel, guild_id)
 
     @typing_extensions.override
     def deserialize_stage_instance(self, payload: data_binding.JSONObject) -> stage_instances.StageInstance:
@@ -2198,48 +1759,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         user: undefined.UndefinedOr[user_models.User] = undefined.UNDEFINED,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> guild_models.Member:
-        if user is undefined.UNDEFINED:
-            user = self.deserialize_user(payload["user"])
+        if user is not undefined.UNDEFINED:
+            payload = {**payload, "user": user}
 
-        if guild_id is undefined.UNDEFINED:
-            guild_id = snowflakes.Snowflake(payload["guild_id"])
-
-        role_ids = [snowflakes.Snowflake(role_id) for role_id in payload["roles"]]
-        # If Discord ever does start including this here without warning we don't want to duplicate the entry.
-        if guild_id not in role_ids:
-            role_ids.append(guild_id)
-
-        raw_joined_at = payload["joined_at"]
-        joined_at = time.iso8601_datetime_string_to_datetime(raw_joined_at) if raw_joined_at is not None else None
-
-        raw_premium_since = payload.get("premium_since")
-        premium_since = (
-            time.iso8601_datetime_string_to_datetime(raw_premium_since) if raw_premium_since is not None else None
-        )
-
-        guild_flags = guild_models.GuildMemberFlags(payload.get("flags") or guild_models.GuildMemberFlags.NONE)
-
-        communication_disabled_until: datetime.datetime | None = None
-        if raw_communication_disabled_until := payload.get("communication_disabled_until"):
-            communication_disabled_until = time.iso8601_datetime_string_to_datetime(raw_communication_disabled_until)
-
-        avatar_decoration = self._deserialize_avatar_decoration(payload.get("avatar_decoration_data"))
-
-        return guild_models.Member(
-            user=user,
-            guild_id=guild_id,
-            role_ids=role_ids,
-            joined_at=joined_at,
-            nickname=payload.get("nick"),
-            guild_avatar_decoration=avatar_decoration,
-            guild_avatar_hash=payload.get("avatar"),
-            guild_banner_hash=payload.get("banner"),
-            premium_since=premium_since,
-            is_deaf=payload.get("deaf", undefined.UNDEFINED),
-            is_mute=payload.get("mute", undefined.UNDEFINED),
-            is_pending=payload.get("pending", undefined.UNDEFINED),
-            raw_communication_disabled_until=communication_disabled_until,
-            guild_flags=guild_flags,
+        return structs.convert(
+            payload, guild_models.Member, self._app, guild_id=None if guild_id is undefined.UNDEFINED else guild_id
         )
 
     @typing_extensions.override
@@ -2948,71 +2472,15 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def _deserialize_interaction_member(
         self, payload: data_binding.JSONObject, *, guild_id: snowflakes.Snowflake, user: user_models.User | None = None
     ) -> base_interactions.InteractionMember:
-        if not user:
-            user = self.deserialize_user(payload["user"])
+        if user:
+            payload = {**payload, "user": user}
 
-        role_ids = [snowflakes.Snowflake(role_id) for role_id in payload["roles"]]
-        # If Discord ever does start including this here without warning we don't want to duplicate the entry.
-        if guild_id not in role_ids:
-            role_ids.append(guild_id)
-
-        premium_since: datetime.datetime | None = None
-        if (raw_premium_since := payload.get("premium_since")) is not None:
-            premium_since = time.iso8601_datetime_string_to_datetime(raw_premium_since)
-
-        if raw_disabled_until := payload.get("communication_disabled_until"):
-            disabled_until = time.iso8601_datetime_string_to_datetime(raw_disabled_until)
-        else:
-            disabled_until = None
-
-        guild_flags = guild_models.GuildMemberFlags(payload.get("flags") or guild_models.GuildMemberFlags.NONE)
-
-        avatar_decoration = self._deserialize_avatar_decoration(payload.get("avatar_decoration_data"))
-
-        # TODO: deduplicate member unmarshalling logic
-        return base_interactions.InteractionMember(
-            user=user,
-            guild_id=guild_id,
-            role_ids=role_ids,
-            joined_at=time.iso8601_datetime_string_to_datetime(payload["joined_at"]),
-            premium_since=premium_since,
-            guild_avatar_decoration=avatar_decoration,
-            guild_avatar_hash=payload.get("avatar"),
-            guild_banner_hash=payload.get("banner"),
-            nickname=payload.get("nick"),
-            is_deaf=payload.get("deaf", undefined.UNDEFINED),
-            is_mute=payload.get("mute", undefined.UNDEFINED),
-            is_pending=payload.get("pending", undefined.UNDEFINED),
-            permissions=permission_models.Permissions(int(payload["permissions"])),
-            raw_communication_disabled_until=disabled_until,
-            guild_flags=guild_flags,
-        )
+        return structs.convert(payload, base_interactions.InteractionMember, self._app, guild_id=guild_id)
 
     def _deserialize_interaction_channel(
         self, payload: data_binding.JSONObject
     ) -> base_interactions.InteractionChannel:
-        channel_id = snowflakes.Snowflake(payload["id"])
-
-        thread_metadata = (
-            self._deserialize_thread_metadata(payload["thread_metadata"]) if "thread_metadata" in payload else None
-        )
-
-        return base_interactions.InteractionChannel(
-            app=self._app,
-            id=channel_id,
-            type=channel_models.ChannelType(payload["type"]),
-            name=payload.get("name"),
-            # Even tho (at the time of writing) it is documented that these partial channels will always contain
-            # this field, they are explicitly avoided for DM channels.
-            permissions=permission_models.Permissions(int(payload.get("permissions", 0))),
-            app_permissions=(
-                permission_models.Permissions(int(raw_app_permissions))
-                if (raw_app_permissions := payload.get("app_permissions")) is not None
-                else None
-            ),
-            parent_id=snowflakes.Snowflake(payload["parent_id"]) if payload.get("parent_id") else None,
-            thread_metadata=thread_metadata,
-        )
+        return structs.convert(payload, base_interactions.InteractionChannel, self._app)
 
     def _deserialize_resolved_option_data(
         self, payload: data_binding.JSONObject, *, guild_id: snowflakes.Snowflake | None = None
@@ -4622,91 +4090,15 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if not payload:
             return None
 
-        expires_at = (
-            time.unix_epoch_to_datetime(payload["expires_at"], is_millis=False) if payload.get("expires_at") else None
-        )
-        return user_models.AvatarDecoration(
-            asset_hash=payload["asset"], sku_id=snowflakes.Snowflake(payload["sku_id"]), expires_at=expires_at
-        )
-
-    def _deserialize_primary_guild(self, payload: data_binding.JSONObject | None) -> user_models.PrimaryGuild | None:
-        if not payload:
-            return None
-
-        identity_guild_id = None
-        if (identity_guild_id_payload := payload.get("identity_guild_id")) is not None:
-            identity_guild_id = snowflakes.Snowflake(int(identity_guild_id_payload))
-
-        return user_models.PrimaryGuild(
-            identity_guild_id=identity_guild_id,
-            identity_enabled=payload.get("identity_enabled"),
-            tag=payload.get("tag"),
-            badge_hash=payload.get("badge"),
-        )
-
-    def _set_user_attributes(self, payload: data_binding.JSONObject) -> _UserFields:
-        accent_color = payload.get("accent_color")
-        avatar_decoration = self._deserialize_avatar_decoration(payload.get("avatar_decoration_data"))
-        primary_guild = self._deserialize_primary_guild(payload.get("primary_guild"))
-        return _UserFields(
-            id=snowflakes.Snowflake(payload["id"]),
-            discriminator=payload["discriminator"],
-            username=payload["username"],
-            global_name=payload.get("global_name"),
-            avatar_decoration=avatar_decoration,
-            primary_guild=primary_guild,
-            avatar_hash=payload["avatar"],
-            banner_hash=payload.get("banner", None),
-            accent_color=color_models.Color(accent_color) if accent_color is not None else None,
-            is_bot=payload.get("bot", False),
-            is_system=payload.get("system", False),
-        )
+        return structs.convert(payload, user_models.AvatarDecoration, self._app)
 
     @typing_extensions.override
     def deserialize_user(self, payload: data_binding.JSONObject) -> user_models.User:
-        user_fields = self._set_user_attributes(payload)
-        flags = (
-            user_models.UserFlag(payload["public_flags"]) if "public_flags" in payload else user_models.UserFlag.NONE
-        )
-        return user_models.UserImpl(
-            app=self._app,
-            id=user_fields.id,
-            discriminator=user_fields.discriminator,
-            username=user_fields.username,
-            global_name=payload.get("global_name"),
-            avatar_decoration=user_fields.avatar_decoration,
-            primary_guild=user_fields.primary_guild,
-            avatar_hash=user_fields.avatar_hash,
-            banner_hash=user_fields.banner_hash,
-            accent_color=user_fields.accent_color,
-            is_bot=user_fields.is_bot,
-            is_system=user_fields.is_system,
-            flags=flags,
-        )
+        return structs.convert(payload, user_models.UserImpl, self._app)
 
     @typing_extensions.override
     def deserialize_my_user(self, payload: data_binding.JSONObject) -> user_models.OwnUser:
-        user_fields = self._set_user_attributes(payload)
-        return user_models.OwnUser(
-            app=self._app,
-            id=user_fields.id,
-            discriminator=user_fields.discriminator,
-            username=user_fields.username,
-            global_name=payload.get("global_name"),
-            avatar_decoration=user_fields.avatar_decoration,
-            primary_guild=user_fields.primary_guild,
-            avatar_hash=user_fields.avatar_hash,
-            banner_hash=user_fields.banner_hash,
-            accent_color=user_fields.accent_color,
-            is_bot=user_fields.is_bot,
-            is_system=user_fields.is_system,
-            is_mfa_enabled=payload["mfa_enabled"],
-            locale=locales.Locale(payload["locale"]) if "locale" in payload else None,
-            is_verified=payload.get("verified"),
-            email=payload.get("email"),
-            flags=user_models.UserFlag(payload["flags"]),
-            premium_type=user_models.PremiumType(payload["premium_type"]) if "premium_type" in payload else None,
-        )
+        return structs.convert(payload, user_models.OwnUser, self._app)
 
     ################
     # VOICE MODELS #

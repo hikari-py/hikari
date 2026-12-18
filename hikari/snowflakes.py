@@ -129,7 +129,16 @@ class Unique(abc.ABC):
 
     @typing_extensions.override
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, type(self)) and self.id == other.id
+        # NotImplemented lets the other side's __eq__ run (like Member comparing equal to its user).
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.id == other.id
+
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
 
 
 def calculate_shard_id(app_or_count: traits.ShardAware | int, guild: SnowflakeishOr[guilds.PartialGuild]) -> int:

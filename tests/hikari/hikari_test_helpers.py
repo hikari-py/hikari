@@ -27,6 +27,7 @@ import inspect
 import typing
 
 import mock
+import msgspec
 
 # How long to reasonably expect something to take if it is considered instant.
 REASONABLE_QUICK_RESPONSE_TIME = 0.2
@@ -49,7 +50,8 @@ def mock_class_namespace(
     **namespace: typing.Any,
 ) -> type[_T]:
     """Get a version of a class with the provided namespace fields set as class attributes."""
-    if slots_ or slots_ is None and hasattr(klass, "__slots__"):
+    # Structs manage their own slots and reject a `__slots__` declaration.
+    if not issubclass(klass, msgspec.Struct) and (slots_ or slots_ is None and hasattr(klass, "__slots__")):
         namespace["__slots__"] = ()
 
     if init_ is False:

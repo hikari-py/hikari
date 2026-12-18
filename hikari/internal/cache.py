@@ -441,7 +441,7 @@ class MemberData(BaseData[guilds.Member]):
     is_mute: undefined.UndefinedOr[bool] = attrs.field()
     is_pending: undefined.UndefinedOr[bool] = attrs.field()
     raw_communication_disabled_until: datetime.datetime | None = attrs.field()
-    guild_flags: guilds.GuildMemberFlags | int = attrs.field()
+    guild_flags: guilds.GuildMemberFlags = attrs.field()
     # meta-attribute
     has_been_deleted: bool = attrs.field(default=False, init=False)
 
@@ -482,7 +482,8 @@ class MemberData(BaseData[guilds.Member]):
             is_mute=self.is_mute,
             is_pending=self.is_pending,
             raw_communication_disabled_until=self.raw_communication_disabled_until,
-            user=self.user.copy(),
+            # The user cache shares this cell, and only ever holds full users for members.
+            user=typing.cast("users_.UserImpl", self.user.copy()),
             guild_flags=self.guild_flags,
         )
 
@@ -1061,14 +1062,10 @@ def unwrap_ref_cell(cell: RefCell[ValueT]) -> ValueT:
 def copy_guild_channel(channel: ChannelT) -> ChannelT:
     """Logic for handling the copying of guild channel objects.
 
-    This exists account for the permission overwrite objects attached to guild
-    channel objects which need to be copied themselves.
+    This exists to copy the permission overwrites mapping attached to guild
+    channel objects, since the (frozen) channel only holds a reference to it.
     """
-    channel = copy.copy(channel)
-    channel.permission_overwrites = {
-        sf: copy.copy(overwrite) for sf, overwrite in channel.permission_overwrites.items()
-    }
-    return channel
+    return channel.replace(permission_overwrites=dict(channel.permission_overwrites))
 
 
 class Cache3DMappingView(CacheMappingView[snowflakes.Snowflake, cache.CacheView[KeyT, ValueT]]):
