@@ -1304,7 +1304,10 @@ class EntityFactory(abc.ABC):
         Parameters
         ----------
         payload
-            The JSON payload to deserialize.
+            The JSON payload to deserialize. Its lists of entities (`members`,
+            `channels`, `roles`...) may be left as undecoded [`msgspec.Raw`][]
+            JSON, which the gateway event manager does so they are only decoded
+            when asked for.
         user_id
             The current user's ID.
 

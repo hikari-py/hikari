@@ -435,6 +435,16 @@ class TestEventManagerBase:
             "not_decorated": event_manager_base._Consumer(manager.on_not_decorated, -1, False),
         }
 
+    def test___init___loads_raw_consumer_that_is_not_filtered(self):
+        class StubManager(event_manager_base.EventManagerBase):
+            @event_manager_base.raw_consumer
+            async def on_raw(self, event):
+                raise NotImplementedError
+
+        manager = StubManager(mock.Mock(), 0, cache_components=config.CacheComponents.NONE)
+
+        assert manager._consumers == {"raw": event_manager_base._Consumer(manager.on_raw, -1, False, True)}
+
     def test__increment_listener_group_count(self, event_manager):
         on_foo_consumer = event_manager_base._Consumer(None, 5, False)
         on_bar_consumer = event_manager_base._Consumer(None, 29, False)

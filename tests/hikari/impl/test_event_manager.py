@@ -492,6 +492,46 @@ class TestEventManagerImpl:
 
         event_manager_impl.dispatch.assert_called_once_with(event)
 
+    def test_load_guild_payload_with_dict(self):
+        payload = {"id": "123", "members": []}
+
+        assert event_manager._load_guild_payload(payload) is payload
+
+    def test_load_guild_payload_with_raw(self):
+        payload = msgspec.Raw(b'{"id": "123", "large": true, "features": ["NEWS"], "members": [{"a": 1}], "roles": []}')
+
+        assert event_manager._load_guild_payload(payload) == {
+            "id": "123",
+            "large": True,
+            "features": ["NEWS"],
+            "members": msgspec.Raw(b'[{"a": 1}]'),
+            "roles": msgspec.Raw(b"[]"),
+        }
+
+    @pytest.mark.parametrize("event_name", ["guild_create", "guild_update"])
+    def test_guild_consumers_accept_raw(self, event_manager_impl, event_name):
+        assert event_manager_impl._consumers[event_name].accepts_raw is True
+
+    def test_on_guild_create_with_raw_payload(self, event_manager_impl, shard, event_factory):
+        event_manager_impl._intents = intents.Intents.NONE
+        event_manager_impl._cache_enabled_for = mock.Mock(return_value=False)
+        event_manager_impl._enabled_for_event = mock.Mock(return_value=True)
+
+        event_manager_impl.on_guild_create(shard, msgspec.Raw(b'{"id": "123", "unavailable": false, "members": []}'))
+
+        event_factory.deserialize_guild_available_event.assert_called_once_with(
+            shard, {"id": "123", "unavailable": False, "members": msgspec.Raw(b"[]")}
+        )
+        event_manager_impl.dispatch.assert_called_once_with(
+            event_factory.deserialize_guild_available_event.return_value
+        )
+
+    def test_on_guild_create_with_unavailable_raw_payload(self, event_manager_impl, shard, event_factory):
+        event_manager_impl.on_guild_create(shard, msgspec.Raw(b'{"id": "123", "unavailable": true}'))
+
+        event_factory.deserialize_guild_available_event.assert_not_called()
+        event_manager_impl.dispatch.assert_not_called()
+
     @pytest.mark.parametrize("include_unavailable", [True, False])
     def test_on_guild_create_when_not_dispatching_and_not_caching(
         self, event_manager_impl, shard, event_factory, entity_factory, include_unavailable
@@ -757,6 +797,19 @@ class TestEventManagerImpl:
         event_factory.deserialize_guild_update_event.assert_called_once_with(shard, payload, old_guild=old_guild)
         event_manager_impl.dispatch.assert_called_once_with(event)
         shard.get_user_id.assert_not_called()
+
+    def test_on_guild_update_with_raw_payload(self, event_manager_impl, shard, event_factory):
+        event_manager_impl._enabled_for_event = mock.Mock(return_value=True)
+        event_manager_impl._cache_enabled_for = mock.Mock(return_value=False)
+
+        event_manager_impl.on_guild_update(shard, msgspec.Raw(b'{"id": "123", "roles": []}'))
+
+        event_manager_impl._cache.get_guild.assert_called_once_with(123)
+        event_factory.deserialize_guild_update_event.assert_called_once_with(
+            shard,
+            {"id": "123", "roles": msgspec.Raw(b"[]")},
+            old_guild=event_manager_impl._cache.get_guild.return_value,
+        )
 
     def test_on_guild_update_all_cache_components_and_not_dispatching(
         self, event_manager_impl, shard, event_factory, entity_factory

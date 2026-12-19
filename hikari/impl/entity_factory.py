@@ -263,7 +263,14 @@ class _MemberPresencePayload(msgspec.Struct, kw_only=True):
         )
 
 
+def _load_array(payload: data_binding.JSONArray | msgspec.Raw) -> data_binding.JSONArray:
+    if isinstance(payload, msgspec.Raw):
+        return typing.cast("data_binding.JSONArray", data_binding.default_json_loads(payload))
+    return payload
+
+
 class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
+    # The event manager leaves the collections in the payload as `msgspec.Raw`, the rest is decoded.
     __slots__: typing.Sequence[str] = (
         "_channels",
         "_emojis",
@@ -313,7 +320,7 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
 
             self._channels = {}
 
-            for channel_payload in self._payload["channels"]:
+            for channel_payload in _load_array(self._payload["channels"]):
                 try:
                     channel = self._entity_factory.deserialize_channel(channel_payload, guild_id=self.id)
                 except errors.UnrecognisedEntityError:
@@ -328,20 +335,20 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
     @typing_extensions.override
     def emojis(self) -> typing.Mapping[snowflakes.Snowflake, emoji_models.KnownCustomEmoji]:
         if self._emojis is undefined.UNDEFINED:
-            self._emojis = {
-                snowflakes.Snowflake(e["id"]): self._entity_factory.deserialize_known_custom_emoji(e, guild_id=self.id)
-                for e in self._payload["emojis"]
-            }
+            emojis = structs.convert(
+                self._payload["emojis"], list[emoji_models.KnownCustomEmoji], self._entity_factory.app, guild_id=self.id
+            )
+            self._emojis = {emoji.id: emoji for emoji in emojis}
 
         return self._emojis
 
     @typing_extensions.override
     def stickers(self) -> typing.Mapping[snowflakes.Snowflake, sticker_models.GuildSticker]:
         if self._stickers is undefined.UNDEFINED:
-            self._stickers = {
-                snowflakes.Snowflake(s["id"]): self._entity_factory.deserialize_guild_sticker(s)
-                for s in self._payload["stickers"]
-            }
+            stickers = structs.convert(
+                self._payload["stickers"], list[sticker_models.GuildSticker], self._entity_factory.app
+            )
+            self._stickers = {sticker.id: sticker for sticker in stickers}
 
         return self._stickers
 
@@ -361,10 +368,10 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
                 msg = "'members' not in payload"
                 raise LookupError(msg)
 
-            self._members = {
-                snowflakes.Snowflake(m["user"]["id"]): self._entity_factory.deserialize_member(m, guild_id=self.id)
-                for m in self._payload["members"]
-            }
+            members = structs.convert(
+                self._payload["members"], list[guild_models.Member], self._entity_factory.app, guild_id=self.id
+            )
+            self._members = {member.user.id: member for member in members}
 
         return self._members
 
@@ -375,11 +382,11 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
                 msg = "'presences' not in payload"
                 raise LookupError(msg)
 
+            presences = structs.convert(
+                self._payload["presences"], list[_MemberPresencePayload], self._entity_factory.app
+            )
             self._presences = {
-                snowflakes.Snowflake(p["user"]["id"]): self._entity_factory.deserialize_member_presence(
-                    p, guild_id=self.id
-                )
-                for p in self._payload["presences"]
+                presence.user.id: presence.build(self._entity_factory, self.id) for presence in presences
             }
 
         return self._presences
@@ -389,7 +396,7 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
         if self._roles is undefined.UNDEFINED:
             self._roles = {
                 snowflakes.Snowflake(r["id"]): self._entity_factory.deserialize_role(r, guild_id=self.id)
-                for r in self._payload["roles"]
+                for r in _load_array(self._payload["roles"])
             }
 
         return self._roles
@@ -403,7 +410,7 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
 
             self._threads = {}
 
-            for thread_payload in self._payload["threads"]:
+            for thread_payload in _load_array(self._payload["threads"]):
                 try:
                     thread = self._entity_factory.deserialize_guild_thread(
                         thread_payload, guild_id=self.id, user_id=self._user_id
@@ -426,7 +433,7 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
             members = self.members()
             self._voice_states = {}
 
-            for voice_state_payload in self._payload["voice_states"]:
+            for voice_state_payload in _load_array(self._payload["voice_states"]):
                 member = members[snowflakes.Snowflake(voice_state_payload["user_id"])]
                 voice_state = self._entity_factory.deserialize_voice_state(
                     voice_state_payload, guild_id=self.id, member=member

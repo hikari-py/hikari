@@ -414,15 +414,18 @@ class TestGatewayGuildDefinition:
 
         assert guild_definition.id == 123123451234
 
+    @pytest.mark.parametrize("as_raw", [False, True])
     def test_channels(
-        self, entity_factory_impl, guild_text_channel_payload, guild_voice_channel_payload, guild_news_channel_payload
+        self,
+        entity_factory_impl,
+        guild_text_channel_payload,
+        guild_voice_channel_payload,
+        guild_news_channel_payload,
+        as_raw,
     ):
+        channels = [guild_text_channel_payload, guild_voice_channel_payload, guild_news_channel_payload]
         guild_definition = entity_factory_impl.deserialize_gateway_guild(
-            {
-                "id": "265828729970753537",
-                "channels": [guild_text_channel_payload, guild_voice_channel_payload, guild_news_channel_payload],
-            },
-            user_id=snowflakes.Snowflake(43123),
+            {"id": "265828729970753537", "channels": _maybe_raw(channels, as_raw)}, user_id=snowflakes.Snowflake(43123)
         )
 
         assert guild_definition.channels() == {
@@ -460,9 +463,11 @@ class TestGatewayGuildDefinition:
 
         assert guild_definition.channels() == {}
 
-    def test_emojis(self, entity_factory_impl, known_custom_emoji_payload):
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_emojis(self, entity_factory_impl, known_custom_emoji_payload, as_raw):
         guild_definition = entity_factory_impl.deserialize_gateway_guild(
-            {"id": "265828729970753537", "emojis": [known_custom_emoji_payload]}, user_id=snowflakes.Snowflake(43123)
+            {"id": "265828729970753537", "emojis": _maybe_raw([known_custom_emoji_payload], as_raw)},
+            user_id=snowflakes.Snowflake(43123),
         )
 
         assert guild_definition.emojis() == {
@@ -704,9 +709,11 @@ class TestGatewayGuildDefinition:
 
         entity_factory_impl.set_guild_attributes.assert_not_called()
 
-    def test_members(self, entity_factory_impl, member_payload):
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_members(self, entity_factory_impl, member_payload, as_raw):
         guild_definition = entity_factory_impl.deserialize_gateway_guild(
-            {"id": "265828729970753537", "members": [member_payload]}, user_id=snowflakes.Snowflake(43123)
+            {"id": "265828729970753537", "members": _maybe_raw([member_payload], as_raw)},
+            user_id=snowflakes.Snowflake(43123),
         )
 
         assert guild_definition.members() == {
@@ -727,16 +734,23 @@ class TestGatewayGuildDefinition:
 
         entity_factory_impl.deserialize_member.assert_not_called()
 
-    def test_presences(self, entity_factory_impl, member_presence_payload):
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_presences(self, entity_factory_impl, member_presence_payload, as_raw):
         guild_definition = entity_factory_impl.deserialize_gateway_guild(
-            {"id": "265828729970753537", "presences": [member_presence_payload]}, user_id=snowflakes.Snowflake(43123)
+            {"id": "265828729970753537", "presences": _maybe_raw([member_presence_payload], as_raw)},
+            user_id=snowflakes.Snowflake(43123),
+        )
+        expected = entity_factory_impl.deserialize_member_presence(
+            member_presence_payload, guild_id=snowflakes.Snowflake(265828729970753537)
         )
 
-        assert guild_definition.presences() == {
-            115590097100865541: entity_factory_impl.deserialize_member_presence(
-                member_presence_payload, guild_id=snowflakes.Snowflake(265828729970753537)
-            )
-        }
+        presences = guild_definition.presences()
+
+        assert presences == {115590097100865541: expected}
+        # Presences only compare their IDs.
+        assert presences[115590097100865541].guild_id == 265828729970753537
+        assert presences[115590097100865541].activities == expected.activities
+        assert presences[115590097100865541].client_status == expected.client_status
 
     def test_presences_returns_cached_values(self, entity_factory_impl):
         mock_presence = object()
@@ -750,9 +764,11 @@ class TestGatewayGuildDefinition:
 
         entity_factory_impl.deserialize_member_presence.assert_not_called()
 
-    def test_roles(self, entity_factory_impl, guild_role_payload):
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_roles(self, entity_factory_impl, guild_role_payload, as_raw):
         guild_definition = entity_factory_impl.deserialize_gateway_guild(
-            {"id": "265828729970753537", "roles": [guild_role_payload]}, user_id=snowflakes.Snowflake(43123)
+            {"id": "265828729970753537", "roles": _maybe_raw([guild_role_payload], as_raw)},
+            user_id=snowflakes.Snowflake(43123),
         )
 
         assert guild_definition.roles() == {
@@ -773,19 +789,18 @@ class TestGatewayGuildDefinition:
 
         entity_factory_impl.deserialize_role.assert_not_called()
 
+    @pytest.mark.parametrize("as_raw", [False, True])
     def test_threads(
         self,
         entity_factory_impl: entity_factory.EntityFactoryImpl,
         guild_news_thread_payload: dict[str, typing.Any],
         guild_public_thread_payload: dict[str, typing.Any],
         guild_private_thread_payload: dict[str, typing.Any],
+        as_raw: bool,
     ):
+        threads = [guild_news_thread_payload, guild_public_thread_payload, guild_private_thread_payload]
         guild_definition = entity_factory_impl.deserialize_gateway_guild(
-            {
-                "id": "4312312312",
-                "threads": [guild_news_thread_payload, guild_public_thread_payload, guild_private_thread_payload],
-            },
-            user_id=snowflakes.Snowflake(43123443223),
+            {"id": "4312312312", "threads": _maybe_raw(threads, as_raw)}, user_id=snowflakes.Snowflake(43123443223)
         )
 
         assert guild_definition.threads() == {
@@ -845,9 +860,14 @@ class TestGatewayGuildDefinition:
 
         assert guild_definition.threads() == {}
 
-    def test_voice_states(self, entity_factory_impl, member_payload, voice_state_payload):
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_voice_states(self, entity_factory_impl, member_payload, voice_state_payload, as_raw):
         guild_definition = entity_factory_impl.deserialize_gateway_guild(
-            {"id": "265828729970753537", "voice_states": [voice_state_payload], "members": [member_payload]},
+            {
+                "id": "265828729970753537",
+                "voice_states": _maybe_raw([voice_state_payload], as_raw),
+                "members": _maybe_raw([member_payload], as_raw),
+            },
             user_id=snowflakes.Snowflake(43123),
         )
         assert guild_definition.voice_states() == {
@@ -5896,9 +5916,10 @@ class TestEntityFactoryImpl:
 
         assert entity_factory_impl.deserialize_sticker_pack(sticker_pack_payload).description is None
 
-    def test_stickers(self, entity_factory_impl, guild_sticker_payload):
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_stickers(self, entity_factory_impl, guild_sticker_payload, as_raw):
         guild_definition = entity_factory_impl.deserialize_gateway_guild(
-            {"id": "265828729970753537", "stickers": [guild_sticker_payload]}, user_id=123321
+            {"id": "265828729970753537", "stickers": _maybe_raw([guild_sticker_payload], as_raw)}, user_id=123321
         )
 
         assert guild_definition.stickers() == {

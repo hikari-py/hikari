@@ -84,6 +84,34 @@ class _MemberIds(msgspec.Struct):
 
 _MEMBER_IDS_DECODER: typing.Final = msgspec.json.Decoder(_MemberIds, dec_hook=structs.dec_hook)
 
+_GUILD_COLLECTIONS: typing.Final = frozenset(
+    (
+        "channels",
+        "emojis",
+        "guild_scheduled_events",
+        "members",
+        "presences",
+        "roles",
+        "soundboard_sounds",
+        "stage_instances",
+        "stickers",
+        "threads",
+        "voice_states",
+    )
+)
+_RAW_FIELDS_DECODER: typing.Final = msgspec.json.Decoder(dict[str, msgspec.Raw])
+
+
+def _load_guild_payload(payload: data_binding.JSONObject | msgspec.Raw) -> data_binding.JSONObject:
+    # Collections stay raw, so the entity factory decodes only the ones it's asked for, straight into models.
+    if not isinstance(payload, msgspec.Raw):
+        return payload
+
+    return {
+        key: value if key in _GUILD_COLLECTIONS else msgspec.json.decode(value)
+        for key, value in _RAW_FIELDS_DECODER.decode(payload).items()
+    }
+
 
 def _fixed_size_nonce() -> str:
     # This generates nonces of length 28 for use in member chunking.
@@ -284,11 +312,13 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         self.dispatch(event)
 
     # Internal granularity is preferred for GUILD_CREATE over decorator based filtering due to its large scope.
+    @event_manager_base.raw_consumer
     def on_guild_create(  # noqa: C901, PLR0912, PLR0915 - Function too complex, too many branches and too long
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-create for more info."""
         event: guild_events.GuildAvailableEvent | guild_events.GuildJoinEvent | None
+        payload = _load_guild_payload(payload)
 
         unavailable = payload.get("unavailable")
 
@@ -447,9 +477,13 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
             self.dispatch(event)
 
     # Internal granularity is preferred for GUILD_UPDATE over decorator based filtering due to its large scope.
-    def on_guild_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.raw_consumer
+    def on_guild_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-update for more info."""
         event: guild_events.GuildUpdateEvent | None
+        payload = _load_guild_payload(payload)
         if self._enabled_for_event(guild_events.GuildUpdateEvent):
             guild_id = snowflakes.Snowflake(payload["id"])
             old = self._cache.get_guild(guild_id) if self._cache else None

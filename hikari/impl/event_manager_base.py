@@ -22,7 +22,7 @@
 
 from __future__ import annotations
 
-__all__: typing.Sequence[str] = ("EventManagerBase", "EventStream", "filtered")
+__all__: typing.Sequence[str] = ("EventManagerBase", "EventStream", "filtered", "raw_consumer")
 
 import asyncio
 import dataclasses
@@ -294,6 +294,16 @@ def filtered(
     return decorator
 
 
+def raw_consumer(method: _UnboundMethodT[_EventManagerBaseT], /) -> _UnboundMethodT[_EventManagerBaseT]:
+    """Mark a consumer method as able to take the undecoded [`msgspec.Raw`][] payload.
+
+    This is for consumers that do their own filtering instead of using
+    [`hikari.impl.event_manager_base.filtered`][].
+    """
+    method.__accepts_raw__ = True  # type: ignore[attr-defined]
+    return method
+
+
 @dataclasses.dataclass(slots=True)
 class _Consumer:
     callback: _ConsumerT
@@ -362,7 +372,9 @@ class EventManagerBase(event_manager_.EventManager):
                     )
 
                 else:
-                    self._consumers[event_name] = _Consumer(member, -1, cache_components != cache_components.NONE)
+                    self._consumers[event_name] = _Consumer(
+                        member, -1, cache_components != cache_components.NONE, getattr(member, "__accepts_raw__", False)
+                    )
 
     def _increment_listener_group_count(
         self, event_type: type[base_events.Event], count: typing.Literal[-1, 1]
