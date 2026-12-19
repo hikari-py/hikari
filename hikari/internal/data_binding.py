@@ -121,6 +121,13 @@ def load_json_object(payload: JSONObject | msgspec.Raw) -> JSONObject:
     return payload
 
 
+def load_json_array(payload: JSONArray | msgspec.Raw) -> JSONArray:
+    """Decode a raw JSON array payload, or return it as is if it's already decoded."""
+    if isinstance(payload, msgspec.Raw):
+        return typing.cast("JSONArray", default_json_loads(payload))
+    return payload
+
+
 @typing.final
 class JSONPayload(aiohttp.BytesPayload):
     """A JSON payload to use in an aiohttp request."""

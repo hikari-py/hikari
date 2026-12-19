@@ -28,6 +28,7 @@ import abc
 import typing
 
 from hikari import undefined
+from hikari.internal import data_binding
 
 if typing.TYPE_CHECKING:
     import msgspec
@@ -59,7 +60,6 @@ if typing.TYPE_CHECKING:
     from hikari.interactions import command_interactions
     from hikari.interactions import component_interactions
     from hikari.interactions import modal_interactions
-    from hikari.internal import data_binding
 
 
 class GatewayGuildDefinition(abc.ABC):
@@ -1016,7 +1016,6 @@ class EntityFactory(abc.ABC):
             The deserialized "known custom emoji" object.
         """
 
-    @abc.abstractmethod
     def deserialize_known_custom_emojis(
         self, payload: data_binding.JSONArray | msgspec.Raw, *, guild_id: snowflakes.Snowflake
     ) -> typing.Sequence[emoji_models.KnownCustomEmoji]:
@@ -1034,6 +1033,8 @@ class EntityFactory(abc.ABC):
         typing.Sequence[hikari.emojis.KnownCustomEmoji]
             The deserialized "known custom emoji" objects.
         """
+        items = data_binding.load_json_array(payload)
+        return [self.deserialize_known_custom_emoji(item, guild_id=guild_id) for item in items]
 
     @abc.abstractmethod
     def deserialize_emoji(
@@ -1173,7 +1174,6 @@ class EntityFactory(abc.ABC):
             `"guild_id"` is not present in the passed payload.
         """
 
-    @abc.abstractmethod
     def deserialize_members(
         self, payload: data_binding.JSONArray | msgspec.Raw, *, guild_id: snowflakes.Snowflake
     ) -> typing.Sequence[guild_models.Member]:
@@ -1191,6 +1191,8 @@ class EntityFactory(abc.ABC):
         typing.Sequence[hikari.guilds.Member]
             The deserialized member objects.
         """
+        items = data_binding.load_json_array(payload)
+        return [self.deserialize_member(item, guild_id=guild_id) for item in items]
 
     @abc.abstractmethod
     def deserialize_role(
@@ -1213,7 +1215,6 @@ class EntityFactory(abc.ABC):
             The deserialized role object.
         """
 
-    @abc.abstractmethod
     def deserialize_roles(
         self, payload: data_binding.JSONArray | msgspec.Raw, *, guild_id: snowflakes.Snowflake
     ) -> typing.Sequence[guild_models.Role]:
@@ -1231,6 +1232,8 @@ class EntityFactory(abc.ABC):
         typing.Sequence[hikari.guilds.Role]
             The deserialized role objects.
         """
+        items = data_binding.load_json_array(payload)
+        return [self.deserialize_role(item, guild_id=guild_id) for item in items]
 
     @abc.abstractmethod
     def deserialize_partial_integration(self, payload: data_binding.JSONObject) -> guild_models.PartialIntegration:
@@ -1815,7 +1818,6 @@ class EntityFactory(abc.ABC):
             The deserialized message object.
         """
 
-    @abc.abstractmethod
     def deserialize_messages(
         self, payload: data_binding.JSONArray | msgspec.Raw
     ) -> typing.Sequence[message_models.Message]:
@@ -1831,6 +1833,7 @@ class EntityFactory(abc.ABC):
         typing.Sequence[hikari.messages.Message]
             The deserialized message objects.
         """
+        return [self.deserialize_message(item) for item in data_binding.load_json_array(payload)]
 
     @abc.abstractmethod
     def deserialize_message_search_result(self, payload: data_binding.JSONObject) -> message_models.MessageSearchResult:

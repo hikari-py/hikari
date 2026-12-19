@@ -56,6 +56,7 @@ from hikari import undefined
 from hikari import users as user_models
 from hikari import voices as voice_models
 from hikari import webhooks as webhook_models
+from hikari.api import entity_factory as api_entity_factory
 from hikari.impl import entity_factory
 from hikari.interactions import base_interactions
 from hikari.interactions import command_interactions
@@ -9578,3 +9579,39 @@ class TestEntityFactoryImpl:
         assert result.trigger.keyword_filter == ["ok", "no", "bye"]
         assert result.trigger.regex_patterns == ["some", "regex", "patterns"]
         assert result.trigger.allow_list == ["allowed", "stuff"]
+
+
+class TestEntityFactoryListDefaults:
+    """The interface's list methods fall back to the single-item ones, so custom factories needn't implement them."""
+
+    @pytest.fixture
+    def factory(self) -> entity_factory.EntityFactoryImpl:
+        class Custom(entity_factory.EntityFactoryImpl):
+            deserialize_roles = api_entity_factory.EntityFactory.deserialize_roles
+            deserialize_members = api_entity_factory.EntityFactory.deserialize_members
+            deserialize_messages = api_entity_factory.EntityFactory.deserialize_messages
+            deserialize_known_custom_emojis = api_entity_factory.EntityFactory.deserialize_known_custom_emojis
+
+        return Custom(mock.Mock())
+
+    @pytest.mark.parametrize("raw", [False, True])
+    def test_deserialize_roles(self, factory: entity_factory.EntityFactoryImpl, raw: bool) -> None:
+        payload = [
+            {
+                "id": "41771983423143936",
+                "name": "WE DEM BOYZZ!!!!!!",
+                "color": 3_447_003,
+                "hoist": True,
+                "position": 0,
+                "permissions": "66321471",
+                "managed": False,
+                "mentionable": False,
+            }
+        ]
+
+        roles = factory.deserialize_roles(
+            msgspec.Raw(msgspec.json.encode(payload)) if raw else payload, guild_id=snowflakes.Snowflake(123)
+        )
+
+        assert [role.id for role in roles] == [41771983423143936]
+        assert roles[0].guild_id == 123
