@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 import contextlib
 import gc
 import typing
@@ -912,6 +913,40 @@ class TestEventManagerBase:
 
             @event_manager.listen()
             async def test(event: list[member_events.MemberUpdateEvent]): ...
+
+    @pytest.mark.skipif(sys.version_info < (3, 14), reason="eager_start needs Python 3.14")
+    @pytest.mark.asyncio
+    async def test_dispatch_starts_listeners_eagerly(self, event_manager):
+        event = shard_events.ShardConnectedEvent(app=mock.Mock(), shard=mock.Mock())
+        received = []
+
+        async def listener(e: shard_events.ShardConnectedEvent) -> None:
+            received.append(e)
+
+        event_manager.subscribe(shard_events.ShardConnectedEvent, listener)
+
+        event_manager.dispatch(event)
+
+        assert received == [event]
+        assert not event_manager._dispatched_tasks
+
+    @pytest.mark.asyncio
+    async def test_dispatch_keeps_pending_listener_tasks(self, event_manager):
+        event = shard_events.ShardConnectedEvent(app=mock.Mock(), shard=mock.Mock())
+        release = asyncio.Event()
+
+        async def listener(_: shard_events.ShardConnectedEvent) -> None:
+            await release.wait()
+
+        event_manager.subscribe(shard_events.ShardConnectedEvent, listener)
+
+        event_manager.dispatch(event)
+        assert len(event_manager._dispatched_tasks) == 1
+
+        release.set()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert not event_manager._dispatched_tasks
 
     @pytest.mark.asyncio
     async def test_wait_for(self, event_manager):

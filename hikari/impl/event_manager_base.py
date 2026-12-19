@@ -29,6 +29,7 @@ import dataclasses
 import inspect
 import itertools
 import logging
+import sys
 import types
 import typing
 import warnings
@@ -65,6 +66,17 @@ if typing.TYPE_CHECKING:
 
 _UNIONS = frozenset((typing.Union, types.UnionType))
 _LOGGER: typing.Final[logging.Logger] = logging.getLogger("hikari.event_manager")
+
+
+if sys.version_info >= (3, 14):
+
+    def _create_listener_task(coro: typing.Coroutine[typing.Any, typing.Any, None], name: str) -> asyncio.Task[None]:
+        return asyncio.create_task(coro, name=name, eager_start=True)
+
+else:
+
+    def _create_listener_task(coro: typing.Coroutine[typing.Any, typing.Any, None], name: str) -> asyncio.Task[None]:
+        return asyncio.create_task(coro, name=name)
 
 
 @typing.runtime_checkable
@@ -598,13 +610,13 @@ class EventManagerBase(event_manager_.EventManager):
         for cls in event.dispatches():
             if cls in self._listeners:
                 for c in self._listeners[cls]:
-                    task = asyncio.create_task(
+                    task = _create_listener_task(
                         self._invoke_callback(c, event), name=f"handler '{c.__name__}' for '{type(event).__name__}'"
                     )
 
                     if return_tasks:
                         tasks.append(task)
-                    else:
+                    elif not task.done():
                         self._dispatched_tasks.add(task)
                         task.add_done_callback(self._dispatched_tasks.discard)
 
