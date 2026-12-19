@@ -103,7 +103,7 @@ class TestModalInteraction:
 
     @pytest.mark.asyncio
     async def test_fetch_guild(self, mock_modal_interaction, mock_app):
-        mock_modal_interaction.guild_id = 43123123
+        mock_modal_interaction = mock_modal_interaction.replace(guild_id=43123123)
 
         assert await mock_modal_interaction.fetch_guild() is mock_app.rest.fetch_guild.return_value
 
@@ -111,29 +111,28 @@ class TestModalInteraction:
 
     @pytest.mark.asyncio
     async def test_fetch_guild_for_dm_interaction(self, mock_modal_interaction, mock_app):
-        mock_modal_interaction.guild_id = None
+        mock_modal_interaction = mock_modal_interaction.replace(guild_id=None)
 
         assert await mock_modal_interaction.fetch_guild() is None
 
         mock_app.rest.fetch_guild.assert_not_called()
 
     def test_get_guild(self, mock_modal_interaction, mock_app):
-        mock_modal_interaction.guild_id = 874356
+        mock_modal_interaction = mock_modal_interaction.replace(guild_id=874356)
 
         assert mock_modal_interaction.get_guild() is mock_app.cache.get_guild.return_value
 
         mock_app.cache.get_guild.assert_called_once_with(874356)
 
     def test_get_guild_for_dm_interaction(self, mock_modal_interaction, mock_app):
-        mock_modal_interaction.guild_id = None
+        mock_modal_interaction = mock_modal_interaction.replace(guild_id=None)
 
         assert mock_modal_interaction.get_guild() is None
 
         mock_app.cache.get_guild.assert_not_called()
 
     def test_get_guild_when_cacheless(self, mock_modal_interaction, mock_app):
-        mock_modal_interaction.guild_id = 321123
-        mock_modal_interaction.app = mock.Mock(traits.RESTAware)
+        mock_modal_interaction = mock_modal_interaction.replace(guild_id=321123, app=mock.Mock(traits.RESTAware))
 
         assert mock_modal_interaction.get_guild() is None
 

@@ -31,14 +31,13 @@ __all__: typing.Sequence[str] = (
 
 import typing
 
-import attrs
-
+from hikari import components as components_
+from hikari import messages
+from hikari import snowflakes
 from hikari.interactions import base_interactions
+from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    from hikari import components as components_
-    from hikari import messages
-    from hikari import snowflakes
     from hikari.api import special_endpoints
 
 
@@ -81,13 +80,14 @@ The following types are valid for this:
 """
 
 
-@attrs.define(unsafe_hash=True, weakref_slot=False)
 class ComponentInteraction(
-    base_interactions.MessageResponseMixin[ComponentResponseTypesT], base_interactions.ModalResponseMixin
+    base_interactions.MessageResponseMixin[ComponentResponseTypesT], base_interactions.ModalResponseMixin, kw_only=True
 ):
     """Represents a component interaction on Discord."""
 
-    component_type: components_.ComponentType | int = attrs.field(eq=False)
+    __repr_fields__ = (*base_interactions.PartialInteraction.__repr_fields__, "component_type", "custom_id", "values")
+
+    component_type: components_.ComponentType
     """The type of component which triggers this interaction.
 
     !!! note
@@ -95,16 +95,16 @@ class ComponentInteraction(
         interactions.
     """
 
-    custom_id: str = attrs.field(eq=False)
+    custom_id: str
     """Developer defined ID of the component which triggered this interaction."""
 
-    values: typing.Sequence[str] = attrs.field(eq=False)
+    values: typing.Sequence[str] = ()
     """Sequence of the values which were selected for a select menu component."""
 
-    resolved: base_interactions.ResolvedOptionData | None = attrs.field(eq=False, hash=False, repr=False)
+    resolved: base_interactions.ResolvedOptionData | None = None
     """Mappings of the objects resolved for the provided command options."""
 
-    message: messages.Message = attrs.field(eq=False, repr=False)
+    message: messages.Message
     """Object of the message the components for this interaction are attached to."""
 
     def build_response(self, type_: _ImmediateTypesT, /) -> special_endpoints.InteractionMessageBuilder:
@@ -184,12 +184,15 @@ class ComponentInteraction(
         return self.app.rest.interaction_deferred_builder(type_)
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ComponentInteractionMetadata(base_interactions.PartialInteractionMetadata):
+class ComponentInteractionMetadata(base_interactions.PartialInteractionMetadata, kw_only=True):
     """The interaction metadata for a component belonging to a message."""
 
-    original_response_message_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    original_response_message_id: snowflakes.Snowflake | None = None
     """The ID of the original response message, present only on follow-up messages."""
 
-    interacted_message_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    interacted_message_id: snowflakes.Snowflake
     """The ID of the message that contained the interactive component"""
+
+    @typing_extensions.override
+    def _eq_key(self) -> tuple[object, ...]:
+        return (self.interaction_id,)

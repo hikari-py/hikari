@@ -100,3 +100,25 @@ class TestComponentInteraction:
     def test_build_deferred_response_with_invalid_type(self, mock_component_interaction):
         with pytest.raises(ValueError, match="Invalid type passed for a deferred response"):
             mock_component_interaction.build_deferred_response(33333)
+
+
+class TestComponentInteractionMetadata:
+    def test_eq_compares_interaction_id_only(self):
+        def build(original_response_message_id):
+            return component_interactions.ComponentInteractionMetadata(
+                interaction_id=snowflakes.Snowflake(1),
+                type=base_interactions.InteractionType.MESSAGE_COMPONENT,
+                user=mock.Mock(),
+                authorizing_integration_owners={},
+                original_response_message_id=original_response_message_id,
+                interacted_message_id=snowflakes.Snowflake(3),
+            )
+
+        assert build(snowflakes.Snowflake(2)) == build(None)
+        assert hash(build(snowflakes.Snowflake(2))) == hash(build(None))
+        assert build(None) != base_interactions.PartialInteractionMetadata(
+            interaction_id=snowflakes.Snowflake(1),
+            type=base_interactions.InteractionType.MESSAGE_COMPONENT,
+            user=mock.Mock(),
+            authorizing_integration_owners={},
+        )

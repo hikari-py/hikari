@@ -41,7 +41,6 @@ from hikari import errors
 from hikari import files
 from hikari import guilds as guild_models
 from hikari import invites as invite_models
-from hikari import locales
 from hikari import messages as message_models
 from hikari import monetization as monetization_models
 from hikari import permissions as permission_models
@@ -80,6 +79,7 @@ if typing.TYPE_CHECKING:
     )
     ThreadChannelT = typing.TypeVar("ThreadChannelT", bound=channel_models.GuildThreadChannel)
     InviteT = typing.TypeVar("InviteT", bound=invite_models.Invite)
+    InteractionT = typing.TypeVar("InteractionT", bound=base_interactions.PartialInteraction)
     EmojiModelT = typing.TypeVar(
         "EmojiModelT", presence_models.RichActivity, component_models.ButtonComponent, component_models.SelectMenuOption
     )
@@ -524,12 +524,10 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             base_interactions.InteractionType.AUTOCOMPLETE: self.deserialize_autocomplete_interaction,
             base_interactions.InteractionType.MODAL_SUBMIT: self.deserialize_modal_interaction,
         }
-        self._interaction_metadata_mapping: dict[
-            int, typing.Callable[[data_binding.JSONObject], base_interactions.PartialInteractionMetadata]
-        ] = {
-            base_interactions.InteractionType.APPLICATION_COMMAND: self._deserialize_command_interaction_metadata,
-            base_interactions.InteractionType.MESSAGE_COMPONENT: self._deserialize_message_component_interaction_metadata,  # noqa: E501
-            base_interactions.InteractionType.MODAL_SUBMIT: self._deserialize_modal_interaction_metadata,
+        self._interaction_metadata_mapping: dict[int, type[base_interactions.PartialInteractionMetadata]] = {
+            base_interactions.InteractionType.APPLICATION_COMMAND: command_interactions.CommandInteractionMetadata,
+            base_interactions.InteractionType.MESSAGE_COMPONENT: component_interactions.ComponentInteractionMetadata,
+            base_interactions.InteractionType.MODAL_SUBMIT: modal_interactions.ModalInteractionMetadata,
         }
         self._scheduled_event_type_mapping = {
             scheduled_events_models.ScheduledEventType.STAGE_INSTANCE: self.deserialize_scheduled_stage_event,
@@ -1528,10 +1526,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             value = modifier(value)
 
         return command_interactions.CommandInteractionOption(
-            name=payload["name"],
-            type=option_type,
-            value=value,
-            options=suboptions,  # type: ignore[arg-type]  # MyPy gets the type equality wrong here.
+            name=payload["name"], type=option_type, value=value, options=suboptions
         )
 
     def _deserialize_autocomplete_interaction_option(
@@ -1549,248 +1544,88 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             value = modifier(value)
 
         return command_interactions.AutocompleteInteractionOption(
-            name=payload["name"],
-            type=option_type,
-            value=value,
-            options=suboptions,  # type: ignore[arg-type]  # MyPy gets the type equality wrong here.
-            is_focused=is_focused,
+            name=payload["name"], type=option_type, value=value, options=suboptions, is_focused=is_focused
         )
 
-    def _deserialize_interaction_member(
-        self, payload: data_binding.JSONObject, *, guild_id: snowflakes.Snowflake, user: user_models.User | None = None
-    ) -> base_interactions.InteractionMember:
-        if user:
-            payload = {**payload, "user": user}
+    def _reshape_interaction_payload(self, payload: data_binding.JSONObject) -> dict[str, typing.Any]:
+        # Keys integration owners by int, since msgspec only decodes enum keys from ints.
+        return {
+            **payload,
+            "authorizing_integration_owners": {
+                int(integration_type): owner_id
+                for integration_type, owner_id in payload["authorizing_integration_owners"].items()
+            },
+        }
 
-        return structs.convert(payload, base_interactions.InteractionMember, self._app, guild_id=guild_id)
+    def _reshape_resolved_option_data(self, payload: data_binding.JSONObject) -> dict[str, typing.Any]:
+        # Members get their user from the resolved users, and messages and roles need their usual reshape.
+        reshaped = {key: value for key, value in payload.items() if value is not None}
 
-    def _deserialize_interaction_channel(
-        self, payload: data_binding.JSONObject
-    ) -> base_interactions.InteractionChannel:
-        return structs.convert(payload, base_interactions.InteractionChannel, self._app)
+        if members := reshaped.get("members"):
+            users = payload["users"]
+            reshaped["members"] = {user_id: {**member, "user": users[user_id]} for user_id, member in members.items()}
 
-    def _deserialize_resolved_option_data(
-        self, payload: data_binding.JSONObject, *, guild_id: snowflakes.Snowflake | None = None
-    ) -> base_interactions.ResolvedOptionData:
-        channels: dict[snowflakes.Snowflake, base_interactions.InteractionChannel] = {}
-        if raw_channels := payload.get("channels"):
-            for channel_payload in raw_channels.values():
-                channel_id = snowflakes.Snowflake(channel_payload["id"])
-                channels[channel_id] = self._deserialize_interaction_channel(channel_payload)
+        if roles := reshaped.get("roles"):
+            reshaped["roles"] = {role_id: _role_payload(role) for role_id, role in roles.items()}
 
-        if raw_users := payload.get("users"):
-            users = {u.id: u for u in map(self.deserialize_user, raw_users.values())}
+        if messages := reshaped.get("messages"):
+            reshaped["messages"] = {
+                message_id: self._nested_message_payload(message) for message_id, message in messages.items()
+            }
 
-        else:
-            users = {}
+        return reshaped
 
-        members: dict[snowflakes.Snowflake, base_interactions.InteractionMember] = {}
-        if raw_members := payload.get("members"):
-            for raw_user_id, member_payload in raw_members.items():
-                assert guild_id is not None
-                user_id = snowflakes.Snowflake(raw_user_id)
-                members[user_id] = self._deserialize_interaction_member(
-                    member_payload, user=users[user_id], guild_id=guild_id
-                )
-
-        if raw_roles := payload.get("roles"):
-            assert guild_id is not None
-            roles_iter = (self.deserialize_role(role, guild_id=guild_id) for role in raw_roles.values())
-            roles = {r.id: r for r in roles_iter}
-
-        else:
-            roles = {}
-
-        if raw_messages := payload.get("messages"):
-            messages = {m.id: m for m in map(self.deserialize_message, raw_messages.values())}
-
-        else:
-            messages = {}
-
-        if raw_attachments := payload.get("attachments"):
-            attachments = {a.id: a for a in map(self._deserialize_message_attachment, raw_attachments.values())}
-
-        else:
-            attachments = {}
-
-        return base_interactions.ResolvedOptionData(
-            attachments=attachments, channels=channels, members=members, messages=messages, roles=roles, users=users
-        )
+    def _convert_interaction(self, payload: dict[str, typing.Any], tp: type[InteractionT]) -> InteractionT:
+        guild_id = snowflakes.Snowflake(raw_guild_id) if (raw_guild_id := payload.get("guild_id")) else None
+        return structs.convert(payload, tp, self._app, guild_id=guild_id)
 
     @typing_extensions.override
     def deserialize_command_interaction(
         self, payload: data_binding.JSONObject
     ) -> command_interactions.CommandInteraction:
         data_payload = payload["data"]
+        reshaped = self._reshape_interaction_payload(payload)
+        reshaped["command_id"] = data_payload["id"]
+        reshaped["command_name"] = data_payload["name"]
+        reshaped["options"] = [
+            self._deserialize_interaction_command_option(option) for option in data_payload.get("options", ())
+        ]
+        for key, name in (("type", "command_type"), ("guild_id", "registered_guild_id"), ("target_id", "target_id")):
+            if data_payload.get(key) is not None:
+                reshaped[name] = data_payload[key]
 
-        guild_id: snowflakes.Snowflake | None = None
-        if raw_guild_id := payload.get("guild_id"):
-            guild_id = snowflakes.Snowflake(raw_guild_id)
-
-        options = [self._deserialize_interaction_command_option(option) for option in data_payload.get("options", ())]
-
-        member: base_interactions.InteractionMember | None
-        if member_payload := payload.get("member"):
-            assert guild_id is not None
-            member = self._deserialize_interaction_member(member_payload, guild_id=guild_id)
-            # See https://github.com/discord/discord-api-docs/pull/2568
-            user = member.user
-
-        else:
-            member = None
-            user = self.deserialize_user(payload["user"])
-
-        resolved: base_interactions.ResolvedOptionData | None = None
         if resolved_payload := data_payload.get("resolved"):
-            resolved = self._deserialize_resolved_option_data(resolved_payload, guild_id=guild_id)
+            reshaped["resolved"] = self._reshape_resolved_option_data(resolved_payload)
 
-        target_id: snowflakes.Snowflake | None = None
-        if raw_target_id := data_payload.get("target_id"):
-            target_id = snowflakes.Snowflake(raw_target_id)
-
-        entitlements = [self.deserialize_entitlement(entitlement) for entitlement in payload.get("entitlements", ())]
-
-        authorizing_integration_owners = {
-            application_models.ApplicationIntegrationType(int(integration_type)): snowflakes.Snowflake(
-                integration_owner_id
-            )
-            for integration_type, integration_owner_id in payload["authorizing_integration_owners"].items()
-        }
-
-        return command_interactions.CommandInteraction(
-            app=self._app,
-            application_id=snowflakes.Snowflake(payload["application_id"]),
-            id=snowflakes.Snowflake(payload["id"]),
-            type=base_interactions.InteractionType(payload["type"]),
-            guild_id=guild_id,
-            guild_locale=locales.Locale(payload["guild_locale"]) if "guild_locale" in payload else None,
-            locale=locales.Locale(payload["locale"]),
-            channel=self._deserialize_interaction_channel(payload["channel"]),
-            member=member,
-            user=user,
-            token=payload["token"],
-            version=payload["version"],
-            command_id=snowflakes.Snowflake(data_payload["id"]),
-            command_name=data_payload["name"],
-            command_type=commands.CommandType(data_payload.get("type", commands.CommandType.SLASH)),
-            options=options,
-            resolved=resolved,
-            target_id=target_id,
-            app_permissions=permission_models.Permissions(payload["app_permissions"]),
-            registered_guild_id=snowflakes.Snowflake(data_payload["guild_id"]) if "guild_id" in data_payload else None,
-            entitlements=entitlements,
-            authorizing_integration_owners=authorizing_integration_owners,
-            context=application_models.ApplicationContextType(payload["context"]),
-            attachment_size_limit=payload["attachment_size_limit"],
-        )
+        return self._convert_interaction(reshaped, command_interactions.CommandInteraction)
 
     @typing_extensions.override
     def deserialize_autocomplete_interaction(
         self, payload: data_binding.JSONObject
     ) -> command_interactions.AutocompleteInteraction:
         data_payload = payload["data"]
+        reshaped = self._reshape_interaction_payload(payload)
+        reshaped["command_id"] = data_payload["id"]
+        reshaped["command_name"] = data_payload["name"]
+        reshaped["options"] = [
+            self._deserialize_autocomplete_interaction_option(option) for option in data_payload["options"]
+        ]
+        for key, name in (("type", "command_type"), ("guild_id", "registered_guild_id")):
+            if data_payload.get(key) is not None:
+                reshaped[name] = data_payload[key]
 
-        guild_id: snowflakes.Snowflake | None = None
-        if raw_guild_id := payload.get("guild_id"):
-            guild_id = snowflakes.Snowflake(raw_guild_id)
-
-        options = [self._deserialize_autocomplete_interaction_option(option) for option in data_payload["options"]]
-
-        member: base_interactions.InteractionMember | None
-        if member_payload := payload.get("member"):
-            assert guild_id is not None
-            member = self._deserialize_interaction_member(member_payload, guild_id=guild_id)
-            # See https://github.com/discord/discord-api-docs/pull/2568
-            user = member.user
-
-        else:
-            member = None
-            user = self.deserialize_user(payload["user"])
-
-        authorizing_integration_owners = {
-            application_models.ApplicationIntegrationType(int(integration_type)): snowflakes.Snowflake(
-                integration_owner_id
-            )
-            for integration_type, integration_owner_id in payload["authorizing_integration_owners"].items()
-        }
-
-        return command_interactions.AutocompleteInteraction(
-            app=self._app,
-            application_id=snowflakes.Snowflake(payload["application_id"]),
-            id=snowflakes.Snowflake(payload["id"]),
-            type=base_interactions.InteractionType(payload["type"]),
-            guild_id=guild_id,
-            channel=self._deserialize_interaction_channel(payload["channel"]),
-            member=member,
-            user=user,
-            token=payload["token"],
-            version=payload["version"],
-            command_id=snowflakes.Snowflake(data_payload["id"]),
-            command_name=data_payload["name"],
-            command_type=commands.CommandType(data_payload.get("type", commands.CommandType.SLASH)),
-            options=options,
-            locale=locales.Locale(payload["locale"]),
-            app_permissions=permission_models.Permissions(payload["app_permissions"]),
-            guild_locale=locales.Locale(payload["guild_locale"]) if "guild_locale" in payload else None,
-            registered_guild_id=snowflakes.Snowflake(data_payload["guild_id"]) if "guild_id" in data_payload else None,
-            entitlements=[self.deserialize_entitlement(entitlement) for entitlement in payload.get("entitlements", ())],
-            authorizing_integration_owners=authorizing_integration_owners,
-            context=application_models.ApplicationContextType(payload["context"]),
-            attachment_size_limit=payload["attachment_size_limit"],
-        )
+        return self._convert_interaction(reshaped, command_interactions.AutocompleteInteraction)
 
     @typing_extensions.override
     def deserialize_modal_interaction(self, payload: data_binding.JSONObject) -> modal_interactions.ModalInteraction:
         data_payload = payload["data"]
-
-        guild_id: snowflakes.Snowflake | None = None
-        if raw_guild_id := payload.get("guild_id"):
-            guild_id = snowflakes.Snowflake(raw_guild_id)
-
-        member: base_interactions.InteractionMember | None
-        if member_payload := payload.get("member"):
-            assert guild_id is not None
-            member = self._deserialize_interaction_member(member_payload, guild_id=guild_id)
-            # See https://github.com/discord/discord-api-docs/pull/2568
-            user = member.user
-
-        else:
-            member = None
-            user = self.deserialize_user(payload["user"])
-
-        message: message_models.Message | None = None
+        reshaped = self._reshape_interaction_payload(payload)
+        reshaped["custom_id"] = data_payload["custom_id"]
+        reshaped["components"] = self._deserialize_modal_components(data_payload["components"])
         if message_payload := payload.get("message"):
-            message = self.deserialize_message(message_payload)
+            reshaped["message"] = self._nested_message_payload(message_payload)
 
-        authorizing_integration_owners = {
-            application_models.ApplicationIntegrationType(int(integration_type)): snowflakes.Snowflake(
-                integration_owner_id
-            )
-            for integration_type, integration_owner_id in payload["authorizing_integration_owners"].items()
-        }
-
-        return modal_interactions.ModalInteraction(
-            app=self._app,
-            application_id=snowflakes.Snowflake(payload["application_id"]),
-            id=snowflakes.Snowflake(payload["id"]),
-            type=base_interactions.InteractionType(payload["type"]),
-            guild_id=guild_id,
-            app_permissions=permission_models.Permissions(payload["app_permissions"]),
-            guild_locale=locales.Locale(payload["guild_locale"]) if "guild_locale" in payload else None,
-            locale=locales.Locale(payload["locale"]),
-            channel=self._deserialize_interaction_channel(payload["channel"]),
-            member=member,
-            user=user,
-            token=payload["token"],
-            version=payload["version"],
-            custom_id=data_payload["custom_id"],
-            components=self._deserialize_modal_components(data_payload["components"]),
-            message=message,
-            entitlements=[self.deserialize_entitlement(entitlement) for entitlement in payload.get("entitlements", ())],
-            authorizing_integration_owners=authorizing_integration_owners,
-            context=application_models.ApplicationContextType(payload["context"]),
-            attachment_size_limit=payload["attachment_size_limit"],
-        )
+        return self._convert_interaction(reshaped, modal_interactions.ModalInteraction)
 
     @typing_extensions.override
     def deserialize_interaction(self, payload: data_binding.JSONObject) -> base_interactions.PartialInteraction:
@@ -1807,45 +1642,10 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def deserialize_interaction_callback_response(
         self, payload: data_binding.JSONObject
     ) -> base_interactions.InteractionCallbackResponse:
-        # InteractionCallback
-        interaction_payload = payload["interaction"]
-        response_message_id = (
-            snowflakes.Snowflake(interaction_payload["response_message_id"])
-            if "response_message_id" in interaction_payload
-            else undefined.UNDEFINED
-        )
-        interaction = base_interactions.InteractionCallback(
-            id=snowflakes.Snowflake(interaction_payload["id"]),
-            type=base_interactions.InteractionType(interaction_payload["type"]),
-            activity_instance_id=interaction_payload.get("activity_instance_id", undefined.UNDEFINED),
-            response_message_id=response_message_id,
-            response_message_loading=interaction_payload.get("response_message_loading", False),
-            response_message_ephemeral=interaction_payload.get("response_message_ephemeral", False),
-        )
+        if (resource := payload.get("resource")) and (message := resource.get("message")):
+            payload = {**payload, "resource": {**resource, "message": self._nested_message_payload(message)}}
 
-        # InteractionCallbackResource
-        resource: undefined.UndefinedOr[base_interactions.InteractionCallbackResource] = undefined.UNDEFINED
-        if "resource" in payload:
-            resource_payload = payload["resource"]
-
-            activity_instance = (
-                base_interactions.InteractionCallbackActivityInstance(id=resource_payload["activity_instance"]["id"])
-                if "activity_instance" in resource_payload
-                else undefined.UNDEFINED
-            )
-            message = (
-                self.deserialize_message(resource_payload["message"])
-                if "message" in resource_payload
-                else undefined.UNDEFINED
-            )
-
-            resource = base_interactions.InteractionCallbackResource(
-                type=base_interactions.ResponseType(resource_payload["type"]),
-                message=message,
-                activity_instance=activity_instance,
-            )
-
-        return base_interactions.InteractionCallbackResponse(interaction=interaction, resource=resource)
+        return structs.convert(payload, base_interactions.InteractionCallbackResponse, self._app)
 
     @typing_extensions.override
     def serialize_command_option(self, option: commands.CommandOption) -> data_binding.JSONObject:
@@ -1890,57 +1690,16 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         self, payload: data_binding.JSONObject
     ) -> component_interactions.ComponentInteraction:
         data_payload = payload["data"]
-
-        guild_id = None
-        if raw_guild_id := payload.get("guild_id"):
-            guild_id = snowflakes.Snowflake(raw_guild_id)
-
-        member: base_interactions.InteractionMember | None
-        if member_payload := payload.get("member"):
-            assert guild_id is not None
-            member = self._deserialize_interaction_member(member_payload, guild_id=guild_id)
-            # See https://github.com/discord/discord-api-docs/pull/2568
-            user = member.user
-
-        else:
-            member = None
-            user = self.deserialize_user(payload["user"])
-
-        resolved: base_interactions.ResolvedOptionData | None = None
+        reshaped = self._reshape_interaction_payload(payload)
+        reshaped["custom_id"] = data_payload["custom_id"]
+        reshaped["component_type"] = data_payload["component_type"]
+        if values := data_payload.get("values"):
+            reshaped["values"] = values
+        reshaped["message"] = self._nested_message_payload(payload["message"])
         if resolved_payload := data_payload.get("resolved"):
-            resolved = self._deserialize_resolved_option_data(resolved_payload, guild_id=guild_id)
+            reshaped["resolved"] = self._reshape_resolved_option_data(resolved_payload)
 
-        authorizing_integration_owners = {
-            application_models.ApplicationIntegrationType(int(integration_type)): snowflakes.Snowflake(
-                integration_owner_id
-            )
-            for integration_type, integration_owner_id in payload["authorizing_integration_owners"].items()
-        }
-
-        return component_interactions.ComponentInteraction(
-            app=self._app,
-            application_id=snowflakes.Snowflake(payload["application_id"]),
-            id=snowflakes.Snowflake(payload["id"]),
-            type=base_interactions.InteractionType(payload["type"]),
-            guild_id=guild_id,
-            channel=self._deserialize_interaction_channel(payload["channel"]),
-            member=member,
-            user=user,
-            token=payload["token"],
-            values=data_payload.get("values") or (),
-            resolved=resolved,
-            version=payload["version"],
-            custom_id=data_payload["custom_id"],
-            component_type=component_models.ComponentType(data_payload["component_type"]),
-            message=self.deserialize_message(payload["message"]),
-            locale=locales.Locale(payload["locale"]),
-            guild_locale=locales.Locale(payload["guild_locale"]) if "guild_locale" in payload else None,
-            app_permissions=permission_models.Permissions(payload["app_permissions"]),
-            entitlements=[self.deserialize_entitlement(entitlement) for entitlement in payload.get("entitlements", ())],
-            authorizing_integration_owners=authorizing_integration_owners,
-            context=application_models.ApplicationContextType(payload["context"]),
-            attachment_size_limit=payload["attachment_size_limit"],
-        )
+        return self._convert_interaction(reshaped, component_interactions.ComponentInteraction)
 
     ##################
     # STICKER MODELS #
@@ -2254,82 +2013,20 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
         return payload
 
-    def _deserialize_partial_message_interaction_metadata(
-        self, payload: data_binding.JSONObject
-    ) -> base_interactions.PartialInteractionMetadata:
-        authorizing_integration_owners = {
-            application_models.ApplicationIntegrationType(int(integration_type)): snowflakes.Snowflake(
-                integration_owner_id
-            )
-            for integration_type, integration_owner_id in payload["authorizing_integration_owners"].items()
-        }
-        return base_interactions.PartialInteractionMetadata(
-            interaction_id=snowflakes.Snowflake(payload["id"]),
-            type=base_interactions.InteractionType(payload["type"]),
-            user=self.deserialize_user(payload["user"]),
-            authorizing_integration_owners=authorizing_integration_owners,
-            original_response_message_id=snowflakes.Snowflake(payload["original_response_message_id"])
-            if "original_response_message_id" in payload
-            else None,
-        )
-
-    def _deserialize_command_interaction_metadata(
-        self, payload: data_binding.JSONObject
-    ) -> command_interactions.CommandInteractionMetadata:
-        partial_message_interaction_metadata = self._deserialize_partial_message_interaction_metadata(payload)
-
-        return command_interactions.CommandInteractionMetadata(
-            interaction_id=partial_message_interaction_metadata.interaction_id,
-            type=partial_message_interaction_metadata.type,
-            user=partial_message_interaction_metadata.user,
-            authorizing_integration_owners=partial_message_interaction_metadata.authorizing_integration_owners,
-            original_response_message_id=partial_message_interaction_metadata.original_response_message_id,
-            target_user=self.deserialize_user(payload["target_user"]) if "target_user" in payload else None,
-            target_message_id=snowflakes.Snowflake(payload["target_message_id"])
-            if "target_message_id" in payload
-            else None,
-        )
-
-    def _deserialize_message_component_interaction_metadata(
-        self, payload: data_binding.JSONObject
-    ) -> component_interactions.ComponentInteractionMetadata:
-        partial_message_interaction_metadata = self._deserialize_partial_message_interaction_metadata(payload)
-
-        return component_interactions.ComponentInteractionMetadata(
-            interaction_id=partial_message_interaction_metadata.interaction_id,
-            type=partial_message_interaction_metadata.type,
-            user=partial_message_interaction_metadata.user,
-            authorizing_integration_owners=partial_message_interaction_metadata.authorizing_integration_owners,
-            original_response_message_id=partial_message_interaction_metadata.original_response_message_id,
-            interacted_message_id=snowflakes.Snowflake(payload["interacted_message_id"]),
-        )
-
-    def _deserialize_modal_interaction_metadata(
-        self, payload: data_binding.JSONObject
-    ) -> modal_interactions.ModalInteractionMetadata:
-        partial_message_interaction_metadata = self._deserialize_partial_message_interaction_metadata(payload)
-        triggering_interaction_metadata = self._deserialize_interaction_metadata(
-            payload["triggering_interaction_metadata"]
-        )
-
-        return modal_interactions.ModalInteractionMetadata(
-            interaction_id=partial_message_interaction_metadata.interaction_id,
-            type=partial_message_interaction_metadata.type,
-            user=partial_message_interaction_metadata.user,
-            authorizing_integration_owners=partial_message_interaction_metadata.authorizing_integration_owners,
-            original_response_message_id=partial_message_interaction_metadata.original_response_message_id,
-            triggering_interaction_metadata=triggering_interaction_metadata,
-        )
-
     def _deserialize_interaction_metadata(
         self, payload: data_binding.JSONObject
     ) -> base_interactions.PartialInteractionMetadata:
         interaction_metadata_type = base_interactions.InteractionType(payload["type"])
-        if deserializer := self._interaction_metadata_mapping.get(interaction_metadata_type):
-            return deserializer(payload)
-        _LOGGER.debug("Unrecognised interaction metadata type: %s", interaction_metadata_type)
-        msg = f"Unrecognised interaction metadata type: {interaction_metadata_type}"
-        raise errors.UnrecognisedEntityError(msg)
+        if (metadata_type := self._interaction_metadata_mapping.get(interaction_metadata_type)) is None:
+            _LOGGER.debug("Unrecognised interaction metadata type: %s", interaction_metadata_type)
+            msg = f"Unrecognised interaction metadata type: {interaction_metadata_type}"
+            raise errors.UnrecognisedEntityError(msg)
+
+        reshaped = self._reshape_interaction_payload(payload)
+        if triggering_metadata := payload.get("triggering_interaction_metadata"):
+            reshaped["triggering_interaction_metadata"] = self._deserialize_interaction_metadata(triggering_metadata)
+
+        return structs.convert(reshaped, metadata_type, self._app)
 
     @typing_extensions.override
     def deserialize_message_snapshot(self, payload: data_binding.JSONObject) -> message_models.MessageSnapshot:
@@ -2358,12 +2055,26 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
         return message
 
-    @typing_extensions.override
-    def deserialize_message(self, payload: data_binding.JSONObject) -> message_models.Message:
+    def _reshape_full_message_payload(self, payload: data_binding.JSONObject) -> dict[str, typing.Any]:
         payload = self._reshape_message_payload(payload)
         if referenced_message := payload.get("referenced_message"):
             payload["referenced_message"] = self.deserialize_partial_message(referenced_message)
 
+        return payload
+
+    def _nested_message_payload(
+        self, payload: data_binding.JSONObject
+    ) -> dict[str, typing.Any] | message_models.Message:
+        # For a message inside another payload. Threads are dispatched on their type, so a message with one is built
+        # on its own.
+        if payload.get("thread"):
+            return self.deserialize_message(payload)
+
+        return self._reshape_full_message_payload(payload)
+
+    @typing_extensions.override
+    def deserialize_message(self, payload: data_binding.JSONObject) -> message_models.Message:
+        payload = self._reshape_full_message_payload(payload)
         thread = payload.pop("thread", None)
         message = structs.convert(payload, message_models.Message, self._app)
 

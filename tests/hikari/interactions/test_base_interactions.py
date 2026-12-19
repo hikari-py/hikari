@@ -80,7 +80,7 @@ class TestPartialInteraction:
 
     @pytest.mark.asyncio
     async def test_fetch_guild(self, mock_partial_interaction, mock_app):
-        mock_partial_interaction.guild_id = 43123123
+        mock_partial_interaction = mock_partial_interaction.replace(guild_id=43123123)
 
         assert await mock_partial_interaction.fetch_guild() is mock_app.rest.fetch_guild.return_value
 
@@ -88,29 +88,28 @@ class TestPartialInteraction:
 
     @pytest.mark.asyncio
     async def test_fetch_guild_for_dm_interaction(self, mock_partial_interaction, mock_app):
-        mock_partial_interaction.guild_id = None
+        mock_partial_interaction = mock_partial_interaction.replace(guild_id=None)
 
         assert await mock_partial_interaction.fetch_guild() is None
 
         mock_app.rest.fetch_guild.assert_not_called()
 
     def test_get_guild(self, mock_partial_interaction, mock_app):
-        mock_partial_interaction.guild_id = 874356
+        mock_partial_interaction = mock_partial_interaction.replace(guild_id=874356)
 
         assert mock_partial_interaction.get_guild() is mock_app.cache.get_guild.return_value
 
         mock_app.cache.get_guild.assert_called_once_with(874356)
 
     def test_get_guild_for_dm_interaction(self, mock_partial_interaction, mock_app):
-        mock_partial_interaction.guild_id = None
+        mock_partial_interaction = mock_partial_interaction.replace(guild_id=None)
 
         assert mock_partial_interaction.get_guild() is None
 
         mock_app.cache.get_guild.assert_not_called()
 
     def test_get_guild_when_cacheless(self, mock_partial_interaction, mock_app):
-        mock_partial_interaction.guild_id = 321123
-        mock_partial_interaction.app = mock.Mock(traits.RESTAware)
+        mock_partial_interaction = mock_partial_interaction.replace(guild_id=321123, app=mock.Mock(traits.RESTAware))
 
         assert mock_partial_interaction.get_guild() is None
 
@@ -350,3 +349,20 @@ class TestModalResponseMixin:
 
         assert builder is mock_app.rest.interaction_modal_builder.return_value
         mock_app.rest.interaction_modal_builder.assert_called_once_with(title="title", custom_id="custom_id")
+
+
+class TestPartialInteractionMetadata:
+    def test_eq_compares_interaction_id_and_original_response_message_id(self):
+        def build(interaction_id, original_response_message_id):
+            return base_interactions.PartialInteractionMetadata(
+                interaction_id=snowflakes.Snowflake(interaction_id),
+                type=base_interactions.InteractionType.APPLICATION_COMMAND,
+                user=mock.Mock(),
+                authorizing_integration_owners={},
+                original_response_message_id=original_response_message_id,
+            )
+
+        assert build(1, None) == build(1, None)
+        assert hash(build(1, None)) == hash(build(1, None))
+        assert build(1, None) != build(1, snowflakes.Snowflake(2))
+        assert build(1, None) != build(2, None)

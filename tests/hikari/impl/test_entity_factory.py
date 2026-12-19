@@ -60,6 +60,7 @@ from hikari.interactions import base_interactions
 from hikari.interactions import command_interactions
 from hikari.interactions import component_interactions
 from hikari.interactions import modal_interactions
+from hikari.internal import structs
 from tests.hikari import hikari_test_helpers
 
 
@@ -4809,7 +4810,9 @@ class TestEntityFactoryImpl:
         }
 
     def test__deserialize_interaction_member(self, entity_factory_impl, interaction_member_payload, user_payload):
-        member = entity_factory_impl._deserialize_interaction_member(interaction_member_payload, guild_id=43123123)
+        member = structs.convert(
+            interaction_member_payload, base_interactions.InteractionMember, entity_factory_impl._app, guild_id=43123123
+        )
         assert member.id == 115590097100865541
         assert member.joined_at == datetime.datetime(2020, 9, 27, 22, 58, 10, 282000, tzinfo=datetime.UTC)
         assert member.nickname == "Snab"
@@ -4844,7 +4847,9 @@ class TestEntityFactoryImpl:
             43123123,
         ]
 
-        member = entity_factory_impl._deserialize_interaction_member(interaction_member_payload, guild_id=43123123)
+        member = structs.convert(
+            interaction_member_payload, base_interactions.InteractionMember, entity_factory_impl._app, guild_id=43123123
+        )
         assert member.role_ids == [
             582345963851743243,
             582689893965365248,
@@ -4858,19 +4863,13 @@ class TestEntityFactoryImpl:
         del interaction_member_payload["avatar"]
         del interaction_member_payload["communication_disabled_until"]
 
-        member = entity_factory_impl._deserialize_interaction_member(interaction_member_payload, guild_id=43123123)
+        member = structs.convert(
+            interaction_member_payload, base_interactions.InteractionMember, entity_factory_impl._app, guild_id=43123123
+        )
 
         assert member.guild_avatar_hash is None
         assert member.premium_since is None
         assert member.raw_communication_disabled_until is None
-
-    def test__deserialize_interaction_member_with_passed_user(self, entity_factory_impl, interaction_member_payload):
-        mock_user = user_models.UserImpl(id=snowflakes.Snowflake(1), discriminator="0", username="u", avatar_hash=None)
-        member = entity_factory_impl._deserialize_interaction_member(
-            interaction_member_payload, guild_id=43123123, user=mock_user
-        )
-
-        assert member.user is mock_user
 
     def test__deserialize_resolved_option_data(
         self,
@@ -4882,8 +4881,11 @@ class TestEntityFactoryImpl:
         interaction_member_payload,
         message_payload,
     ):
-        resolved = entity_factory_impl._deserialize_resolved_option_data(
-            interaction_resolved_data_payload, guild_id=123321
+        resolved = structs.convert(
+            entity_factory_impl._reshape_resolved_option_data(interaction_resolved_data_payload),
+            base_interactions.ResolvedOptionData,
+            entity_factory_impl._app,
+            guild_id=123321,
         )
 
         assert len(resolved.channels) == 1
@@ -4896,8 +4898,8 @@ class TestEntityFactoryImpl:
         assert isinstance(channel, base_interactions.InteractionChannel)
         assert len(resolved.members) == 1
         member = resolved.members[115590097100865541]
-        assert member == entity_factory_impl._deserialize_interaction_member(
-            interaction_member_payload, guild_id=123321, user=entity_factory_impl.deserialize_user(user_payload)
+        assert member == structs.convert(
+            interaction_member_payload, base_interactions.InteractionMember, entity_factory_impl._app, guild_id=123321
         )
 
         assert resolved.attachments == {
@@ -4912,8 +4914,10 @@ class TestEntityFactoryImpl:
         assert isinstance(resolved, base_interactions.ResolvedOptionData)
 
     def test__deserialize_interaction_channel_with_unset_fields(self, entity_factory_impl):
-        channel = entity_factory_impl._deserialize_interaction_channel(
-            {"id": "695382395666300958", "name": "discord-announcements", "type": 0}
+        channel = structs.convert(
+            {"id": "695382395666300958", "name": "discord-announcements", "type": 0},
+            base_interactions.InteractionChannel,
+            entity_factory_impl._app,
         )
 
         assert channel.permissions == permission_models.Permissions.NONE
@@ -4922,7 +4926,11 @@ class TestEntityFactoryImpl:
         assert channel.thread_metadata is None
 
     def test__deserialize_resolved_option_data_with_empty_resolved_resources(self, entity_factory_impl):
-        resolved = entity_factory_impl._deserialize_resolved_option_data({})
+        resolved = structs.convert(
+            entity_factory_impl._reshape_resolved_option_data({}),
+            base_interactions.ResolvedOptionData,
+            entity_factory_impl._app,
+        )
 
         assert resolved.attachments == {}
         assert resolved.channels == {}
@@ -5020,20 +5028,25 @@ class TestEntityFactoryImpl:
         assert interaction.type is base_interactions.InteractionType.APPLICATION_COMMAND
         assert interaction.token == "moe cat girls"
         assert interaction.version == 69420
-        assert interaction.channel == entity_factory_impl._deserialize_interaction_channel(guild_text_channel_payload)
+        assert interaction.channel == structs.convert(
+            guild_text_channel_payload, base_interactions.InteractionChannel, entity_factory_impl._app
+        )
         assert interaction.guild_id == 43123123
         assert interaction.locale == "es-ES"
         assert interaction.locale is locales.Locale.ES_ES
         assert interaction.guild_locale == "en-US"
         assert interaction.guild_locale is locales.Locale.EN_US
-        assert interaction.member == entity_factory_impl._deserialize_interaction_member(
-            interaction_member_payload, guild_id=43123123
+        assert interaction.member == structs.convert(
+            interaction_member_payload, base_interactions.InteractionMember, entity_factory_impl._app, guild_id=43123123
         )
         assert interaction.user is interaction.member.user
         assert interaction.command_id == 43123123
         assert interaction.command_name == "okokokok"
-        assert interaction.resolved == entity_factory_impl._deserialize_resolved_option_data(
-            interaction_resolved_data_payload, guild_id=43123123
+        assert interaction.resolved == structs.convert(
+            entity_factory_impl._reshape_resolved_option_data(interaction_resolved_data_payload),
+            base_interactions.ResolvedOptionData,
+            entity_factory_impl._app,
+            guild_id=43123123,
         )
         assert interaction.app_permissions == 54123
         assert len(interaction.entitlements) == 1
@@ -5154,12 +5167,12 @@ class TestEntityFactoryImpl:
         assert interaction.registered_guild_id is None
 
     @pytest.fixture
-    def autocomplete_interaction_payload(self, member_payload, user_payload, guild_text_channel_payload):
+    def autocomplete_interaction_payload(self, interaction_member_payload, guild_text_channel_payload):
         return {
             "id": "3490190239012093",
             "type": 4,
             "guild_id": "43123123",
-            "member": member_payload,
+            "member": interaction_member_payload,
             "data": {
                 "id": "43123123",
                 "name": "okokokok",
@@ -5178,7 +5191,6 @@ class TestEntityFactoryImpl:
             },
             "app_permissions": "5431234",
             "channel": guild_text_channel_payload,
-            "user": user_payload,
             "token": "moe cat girls",
             "locale": "es-ES",
             "guild_locale": "en-US",
@@ -5207,12 +5219,10 @@ class TestEntityFactoryImpl:
         self,
         entity_factory_impl,
         mock_app,
-        member_payload,
+        interaction_member_payload,
         autocomplete_interaction_payload,
         guild_text_channel_payload,
     ):
-        entity_factory_impl._deserialize_interaction_member = mock.Mock()
-        entity_factory_impl._deserialize_resolved_option_data = mock.Mock()
         interaction = entity_factory_impl.deserialize_autocomplete_interaction(autocomplete_interaction_payload)
 
         assert interaction.app is mock_app
@@ -5221,10 +5231,14 @@ class TestEntityFactoryImpl:
         assert interaction.type is base_interactions.InteractionType.AUTOCOMPLETE
         assert interaction.token == "moe cat girls"
         assert interaction.version == 69420
-        assert interaction.channel == entity_factory_impl._deserialize_interaction_channel(guild_text_channel_payload)
+        assert interaction.channel == structs.convert(
+            guild_text_channel_payload, base_interactions.InteractionChannel, entity_factory_impl._app
+        )
         assert interaction.guild_id == 43123123
-        assert interaction.member is entity_factory_impl._deserialize_interaction_member.return_value
-        entity_factory_impl._deserialize_interaction_member.assert_called_once_with(member_payload, guild_id=43123123)
+        assert interaction.member == structs.convert(
+            interaction_member_payload, base_interactions.InteractionMember, entity_factory_impl._app, guild_id=43123123
+        )
+        assert interaction.user is interaction.member.user
         assert interaction.locale is locales.Locale.ES_ES
         assert interaction.guild_locale is locales.Locale.EN_US
         assert interaction.registered_guild_id == 12345678
@@ -5271,17 +5285,14 @@ class TestEntityFactoryImpl:
         del autocomplete_interaction_payload["guild_locale"]
         del autocomplete_interaction_payload["guild_id"]
         del autocomplete_interaction_payload["member"]
-
-        entity_factory_impl.deserialize_user = mock.Mock()
+        autocomplete_interaction_payload["user"] = user_payload
 
         interaction = entity_factory_impl.deserialize_autocomplete_interaction(autocomplete_interaction_payload)
 
         assert interaction.guild_id is None
         assert interaction.member is None
         assert interaction.guild_locale is None
-
-        assert interaction.user is entity_factory_impl.deserialize_user.return_value
-        entity_factory_impl.deserialize_user.assert_called_once_with(user_payload)
+        assert interaction.user == entity_factory_impl.deserialize_user(user_payload)
 
     @pytest.mark.parametrize(
         ("type_", "fn"),
@@ -5306,6 +5317,48 @@ class TestEntityFactoryImpl:
     def test_deserialize_interaction_handles_unknown_type(self, entity_factory_impl):
         with pytest.raises(errors.UnrecognisedEntityError):
             entity_factory_impl.deserialize_interaction({"type": -999})
+
+    def test_deserialize_interaction_callback_response(self, entity_factory_impl, message_payload):
+        response = entity_factory_impl.deserialize_interaction_callback_response(
+            {
+                "interaction": {
+                    "id": "123",
+                    "type": 2,
+                    "response_message_id": "456",
+                    "response_message_loading": True,
+                    "response_message_ephemeral": True,
+                },
+                "resource": {"type": 4, "message": message_payload},
+            }
+        )
+
+        assert response.interaction == base_interactions.InteractionCallback(
+            id=snowflakes.Snowflake(123),
+            type=base_interactions.InteractionType.APPLICATION_COMMAND,
+            response_message_id=snowflakes.Snowflake(456),
+            response_message_loading=True,
+            response_message_ephemeral=True,
+        )
+        assert response.interaction.activity_instance_id is undefined.UNDEFINED
+        assert response.resource is not undefined.UNDEFINED
+        assert response.resource.type is base_interactions.ResponseType.MESSAGE_CREATE
+        assert response.resource.message == entity_factory_impl.deserialize_message(message_payload)
+        assert response.resource.activity_instance is undefined.UNDEFINED
+
+    def test_deserialize_interaction_callback_response_with_activity(self, entity_factory_impl):
+        response = entity_factory_impl.deserialize_interaction_callback_response(
+            {
+                "interaction": {"id": "123", "type": 2, "activity_instance_id": "abc"},
+                "resource": {"type": 12, "activity_instance": {"id": "abc"}},
+            }
+        )
+
+        assert response.interaction.activity_instance_id == "abc"
+        assert response.interaction.response_message_id is undefined.UNDEFINED
+        assert response.interaction.response_message_loading is False
+        assert response.resource is not undefined.UNDEFINED
+        assert response.resource.activity_instance == base_interactions.InteractionCallbackActivityInstance(id="abc")
+        assert response.resource.message is undefined.UNDEFINED
 
     def test_serialize_command_option(self, entity_factory_impl):
         option = commands.CommandOption(
@@ -5515,13 +5568,18 @@ class TestEntityFactoryImpl:
         assert interaction.type is base_interactions.InteractionType.MESSAGE_COMPONENT
         assert interaction.token == "unique_interaction_token"
         assert interaction.version == 1
-        assert interaction.channel == entity_factory_impl._deserialize_interaction_channel(guild_text_channel_payload)
+        assert interaction.channel == structs.convert(
+            guild_text_channel_payload, base_interactions.InteractionChannel, entity_factory_impl._app
+        )
         assert interaction.component_type is component_models.ComponentType.BUTTON
         assert interaction.custom_id == "click_one"
         assert interaction.guild_id == 290926798626357999
         assert interaction.message == entity_factory_impl.deserialize_message(message_payload)
-        assert interaction.member == entity_factory_impl._deserialize_interaction_member(
-            interaction_member_payload, guild_id=290926798626357999
+        assert interaction.member == structs.convert(
+            interaction_member_payload,
+            base_interactions.InteractionMember,
+            entity_factory_impl._app,
+            guild_id=290926798626357999,
         )
         assert interaction.user is interaction.member.user
         assert interaction.values == ["1", "2", "67"]
@@ -5538,8 +5596,11 @@ class TestEntityFactoryImpl:
         ] == snowflakes.Snowflake(456)
         assert interaction.context == application_models.ApplicationContextType.PRIVATE_CHANNEL
         # ResolvedData
-        assert interaction.resolved == entity_factory_impl._deserialize_resolved_option_data(
-            interaction_resolved_data_payload, guild_id=290926798626357999
+        assert interaction.resolved == structs.convert(
+            entity_factory_impl._reshape_resolved_option_data(interaction_resolved_data_payload),
+            base_interactions.ResolvedOptionData,
+            entity_factory_impl._app,
+            guild_id=290926798626357999,
         )
         assert isinstance(interaction, component_interactions.ComponentInteraction)
 
@@ -5654,11 +5715,16 @@ class TestEntityFactoryImpl:
         assert interaction.type is base_interactions.InteractionType.MODAL_SUBMIT
         assert interaction.token == "unique_interaction_token"
         assert interaction.version == 1
-        assert interaction.channel == entity_factory_impl._deserialize_interaction_channel(guild_text_channel_payload)
+        assert interaction.channel == structs.convert(
+            guild_text_channel_payload, base_interactions.InteractionChannel, entity_factory_impl._app
+        )
         assert interaction.guild_id == 290926798626357999
         assert interaction.message == entity_factory_impl.deserialize_message(message_payload)
-        assert interaction.member == entity_factory_impl._deserialize_interaction_member(
-            interaction_member_payload, guild_id=290926798626357999
+        assert interaction.member == structs.convert(
+            interaction_member_payload,
+            base_interactions.InteractionMember,
+            entity_factory_impl._app,
+            guild_id=290926798626357999,
         )
         assert interaction.user is interaction.member.user
         assert interaction.attachment_size_limit == 12345
@@ -6965,7 +7031,7 @@ class TestEntityFactoryImpl:
     def test__deserialize_partial_message_interaction_metadata(
         self, entity_factory_impl, partial_interaction_metadata_payload, user_payload
     ):
-        partial_message_interaction_metadata = entity_factory_impl._deserialize_command_interaction_metadata(
+        partial_message_interaction_metadata = entity_factory_impl._deserialize_interaction_metadata(
             partial_interaction_metadata_payload
         )
 
@@ -6988,7 +7054,7 @@ class TestEntityFactoryImpl:
         partial_interaction_metadata_payload["target_message_id"] = "59332"
         partial_interaction_metadata_payload["interacted_message_id"] = "684831"
 
-        command_interaction_metadata = entity_factory_impl._deserialize_command_interaction_metadata(
+        command_interaction_metadata = entity_factory_impl._deserialize_interaction_metadata(
             partial_interaction_metadata_payload
         )
 
@@ -6999,12 +7065,11 @@ class TestEntityFactoryImpl:
     def test__deserialize_message_component_interaction_metadata(
         self, entity_factory_impl, partial_interaction_metadata_payload
     ):
+        partial_interaction_metadata_payload["type"] = 3
         partial_interaction_metadata_payload["interacted_message_id"] = "684831"
 
-        message_component_interaction_metadata = (
-            entity_factory_impl._deserialize_message_component_interaction_metadata(
-                partial_interaction_metadata_payload
-            )
+        message_component_interaction_metadata = entity_factory_impl._deserialize_interaction_metadata(
+            partial_interaction_metadata_payload
         )
 
         assert isinstance(message_component_interaction_metadata, component_interactions.ComponentInteractionMetadata)
@@ -7017,9 +7082,10 @@ class TestEntityFactoryImpl:
         component_interaction_metadata_payload["target_user"] = user_payload
         component_interaction_metadata_payload["target_message_id"] = "59332"
 
+        partial_interaction_metadata_payload["type"] = 5
         partial_interaction_metadata_payload["triggering_interaction_metadata"] = component_interaction_metadata_payload
 
-        modal_interaction_metadata = entity_factory_impl._deserialize_modal_interaction_metadata(
+        modal_interaction_metadata = entity_factory_impl._deserialize_interaction_metadata(
             partial_interaction_metadata_payload
         )
 
@@ -7041,9 +7107,10 @@ class TestEntityFactoryImpl:
         command_interaction_metadata_payload = dict(partial_interaction_metadata_payload)
         command_interaction_metadata_payload["type"] = 3
         command_interaction_metadata_payload["interacted_message_id"] = "684831"
+        partial_interaction_metadata_payload["type"] = 5
         partial_interaction_metadata_payload["triggering_interaction_metadata"] = command_interaction_metadata_payload
 
-        modal_interaction_metadata = entity_factory_impl._deserialize_modal_interaction_metadata(
+        modal_interaction_metadata = entity_factory_impl._deserialize_interaction_metadata(
             partial_interaction_metadata_payload
         )
 

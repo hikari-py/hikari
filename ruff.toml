@@ -96,6 +96,8 @@ runtime-evaluated-base-classes = [
     "hikari.internal.structs.Model",
     "hikari.internal.structs.AppAware",
     "hikari.events.base_events.EventModel",
+    "hikari.interactions.base_interactions.PartialInteraction",
+    "hikari.interactions.base_interactions.PartialInteractionMetadata",
 ]
 
 [lint.isort]

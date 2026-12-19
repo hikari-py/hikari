@@ -34,21 +34,24 @@ __all__: typing.Sequence[str] = (
 )
 
 import typing
-
-import attrs
+from typing import Self
 
 from hikari import commands
+from hikari import permissions as permissions_
 from hikari import snowflakes
 from hikari import undefined
+from hikari import users as users_
 from hikari.interactions import base_interactions
-from hikari.internal import attrs_extensions
+from hikari.internal import structs
 
 if typing.TYPE_CHECKING:
-    from typing import Self
-
-    from hikari import permissions as permissions_
-    from hikari import users as users_
     from hikari.api import special_endpoints
+
+    _CommandOption: typing.TypeAlias = "CommandInteractionOption"
+    _AutocompleteOption: typing.TypeAlias = "AutocompleteInteractionOption"
+else:
+    # Option values depend on the option type, so the entity factory builds options and passes them in.
+    _CommandOption = _AutocompleteOption = typing.Any
 
 
 COMMAND_RESPONSE_TYPES: typing.Final[typing.AbstractSet[CommandResponseTypesT]] = frozenset(
@@ -74,18 +77,16 @@ The following types are valid for this:
 """
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class CommandInteractionOption:
+class CommandInteractionOption(structs.Model, kw_only=True):
     """Represents the options passed for a command interaction."""
 
-    name: str = attrs.field(repr=True)
+    name: str
     """Name of this option."""
 
-    type: commands.OptionType | int = attrs.field(repr=True)
+    type: commands.OptionType
     """Type of this option."""
 
-    value: snowflakes.Snowflake | str | int | float | bool | None = attrs.field(repr=True)
+    value: snowflakes.Snowflake | str | int | float | bool | None
     """Value provided for this option.
 
     Either [`hikari.interactions.command_interactions.CommandInteractionOption.value`][]
@@ -95,7 +96,7 @@ class CommandInteractionOption:
     subcommand or group.
     """
 
-    options: typing.Sequence[Self] | None = attrs.field(repr=True)
+    options: typing.Sequence[Self] | None
     """Options provided for this option.
 
     Either [`hikari.interactions.command_interactions.CommandInteractionOption.value`][]
@@ -106,12 +107,10 @@ class CommandInteractionOption:
     """
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class AutocompleteInteractionOption(CommandInteractionOption):
+class AutocompleteInteractionOption(CommandInteractionOption, kw_only=True):
     """Represents the options passed for a command autocomplete interaction."""
 
-    is_focused: bool = attrs.field(default=False, repr=True)
+    is_focused: bool = False
     """Whether this option is the currently focused option for autocomplete.
 
     Focused options are not guaranteed to be parsed so the value may be a string
@@ -119,24 +118,30 @@ class AutocompleteInteractionOption(CommandInteractionOption):
     """
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class BaseCommandInteraction(base_interactions.PartialInteraction):
+class BaseCommandInteraction(base_interactions.PartialInteraction, kw_only=True):
     """Represents a base command interaction on Discord.
 
     May be a command interaction or an autocomplete interaction.
     """
 
-    command_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = (
+        *base_interactions.PartialInteraction.__repr_fields__,
+        "command_id",
+        "command_name",
+        "command_type",
+        "registered_guild_id",
+    )
+
+    command_id: snowflakes.Snowflake
     """ID of the command being invoked."""
 
-    command_name: str = attrs.field(eq=False, hash=False, repr=True)
+    command_name: str
     """Name of the command being invoked."""
 
-    command_type: commands.CommandType | int = attrs.field(eq=False, hash=False, repr=True)
+    command_type: commands.CommandType = commands.CommandType.SLASH
     """The type of the command."""
 
-    registered_guild_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    registered_guild_id: snowflakes.Snowflake | None = None
     """ID of the guild the command is registered to."""
 
     async def fetch_command(self) -> commands.PartialCommand:
@@ -166,25 +171,26 @@ class BaseCommandInteraction(base_interactions.PartialInteraction):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
 class CommandInteraction(
     BaseCommandInteraction,
     base_interactions.MessageResponseMixin[CommandResponseTypesT],
     base_interactions.ModalResponseMixin,
+    kw_only=True,
 ):
     """Represents a command interaction on Discord."""
 
-    app_permissions: permissions_.Permissions = attrs.field(eq=False, hash=False, repr=False)
+    __repr_fields__ = (*BaseCommandInteraction.__repr_fields__, "options", "target_id")
+
+    app_permissions: permissions_.Permissions
     """Permissions the bot has in this interaction's channel."""
 
-    options: typing.Sequence[CommandInteractionOption] = attrs.field(eq=False, hash=False, repr=True)
+    options: typing.Sequence[_CommandOption]
     """Parameter values provided by the user invoking this command."""
 
-    resolved: base_interactions.ResolvedOptionData | None = attrs.field(eq=False, hash=False, repr=False)
+    resolved: base_interactions.ResolvedOptionData | None = None
     """Mappings of the objects resolved for the provided command options."""
 
-    target_id: snowflakes.Snowflake | None = attrs.field(default=None, eq=False, hash=False, repr=True)
+    target_id: snowflakes.Snowflake | None = None
     """The target of the command. Only available if the command is a context menu command."""
 
     def build_response(self) -> special_endpoints.InteractionMessageBuilder:
@@ -247,12 +253,12 @@ class CommandInteraction(
         return self.app.rest.interaction_deferred_builder(base_interactions.ResponseType.DEFERRED_MESSAGE_CREATE)
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class AutocompleteInteraction(BaseCommandInteraction):
+class AutocompleteInteraction(BaseCommandInteraction, kw_only=True):
     """Represents an autocomplete interaction on Discord."""
 
-    options: typing.Sequence[AutocompleteInteractionOption] = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = (*BaseCommandInteraction.__repr_fields__, "options")
+
+    options: typing.Sequence[_AutocompleteOption]
     """Parameter values provided by the user invoking this command."""
 
     def build_response(
@@ -303,13 +309,11 @@ class AutocompleteInteraction(BaseCommandInteraction):
         await self.app.rest.create_autocomplete_response(self.id, self.token, choices)
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class CommandInteractionMetadata(base_interactions.PartialInteractionMetadata):
+class CommandInteractionMetadata(base_interactions.PartialInteractionMetadata, kw_only=True):
     """The interaction metadata for a command initiated message."""
 
-    target_user: users_.User | None = attrs.field(eq=False, hash=False, repr=True)
+    target_user: users_.UserImpl | None = None
     """The user the command was run on, present only on user command interactions."""
 
-    target_message_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    target_message_id: snowflakes.Snowflake | None = None
     """The ID of the message the command was run on, present only on message command interactions."""

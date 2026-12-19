@@ -26,16 +26,20 @@ __all__: typing.Sequence[str] = ("ModalInteraction", "ModalInteractionMetadata",
 
 import typing
 
-import attrs
-
+from hikari import messages
+from hikari import snowflakes
 from hikari.interactions import base_interactions
-from hikari.internal import attrs_extensions
+from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
     from hikari import components as components_
-    from hikari import messages
-    from hikari import snowflakes
     from hikari.api import special_endpoints
+
+    _ModalComponent: typing.TypeAlias = components_.ModalActionRowComponent
+    _InteractionMetadata: typing.TypeAlias = base_interactions.PartialInteractionMetadata
+else:
+    # msgspec can't decode type-dispatched unions, so the entity factory builds these and passes them in.
+    _ModalComponent = _InteractionMetadata = typing.Any
 
 ModalResponseTypesT = typing.Literal[
     base_interactions.ResponseType.MESSAGE_CREATE,
@@ -58,21 +62,21 @@ The following types are valid for this:
 """
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ModalInteraction(base_interactions.MessageResponseMixin[ModalResponseTypesT]):
+class ModalInteraction(base_interactions.MessageResponseMixin[ModalResponseTypesT], kw_only=True):
     """Represents a modal interaction on Discord."""
 
-    custom_id: str = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = (*base_interactions.PartialInteraction.__repr_fields__, "custom_id", "components")
+
+    custom_id: str
     """The custom id of the modal."""
 
-    message: messages.Message | None = attrs.field(eq=False, repr=False)
+    message: messages.Message | None = None
     """The message whose component triggered the modal.
 
     This will be [`None`][] if the modal was a response to a command.
     """
 
-    components: typing.Sequence[components_.ModalActionRowComponent] = attrs.field(eq=False, hash=False, repr=True)
+    components: typing.Sequence[_ModalComponent]
     """Components in the modal."""
 
     def build_response(self) -> special_endpoints.InteractionMessageBuilder:
@@ -124,14 +128,15 @@ class ModalInteraction(base_interactions.MessageResponseMixin[ModalResponseTypes
         return self.app.rest.interaction_deferred_builder(base_interactions.ResponseType.DEFERRED_MESSAGE_CREATE)
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class ModalInteractionMetadata(base_interactions.PartialInteractionMetadata):
+class ModalInteractionMetadata(base_interactions.PartialInteractionMetadata, kw_only=True):
     """The interaction metadata for a modal initiated message."""
 
-    original_response_message_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    original_response_message_id: snowflakes.Snowflake | None = None
     """The ID of the original response message, present only on follow-up messages."""
 
-    triggering_interaction_metadata: base_interactions.PartialInteractionMetadata = attrs.field(
-        eq=False, hash=False, repr=True
-    )
+    triggering_interaction_metadata: _InteractionMetadata
     """The metadata for the interaction that was used to open the modal."""
+
+    @typing_extensions.override
+    def _eq_key(self) -> tuple[object, ...]:
+        return (self.interaction_id,)

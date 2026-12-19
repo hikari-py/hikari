@@ -44,27 +44,27 @@ __all__: typing.Sequence[str] = (
 
 import typing
 
-import attrs
+import msgspec
 
+from hikari import applications
 from hikari import channels
 from hikari import guilds
+from hikari import locales
+from hikari import messages
+from hikari import monetization
 from hikari import permissions as permissions_
 from hikari import snowflakes
 from hikari import traits
 from hikari import undefined
+from hikari import users
 from hikari import webhooks
-from hikari.internal import attrs_extensions
 from hikari.internal import enums
+from hikari.internal import structs
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    from hikari import applications
     from hikari import embeds as embeds_
     from hikari import files
-    from hikari import locales
-    from hikari import messages
-    from hikari import monetization
-    from hikari import users
     from hikari.api import special_endpoints
 
 
@@ -156,71 +156,67 @@ class ResponseType(int, enums.Enum):
     """
 
 
-@attrs.define(unsafe_hash=False, kw_only=True, weakref_slot=False)
-class InteractionCallbackResponse:
+class InteractionCallbackResponse(structs.Model, kw_only=True):
     """The response to an interaction callback."""
 
-    interaction: InteractionCallback = attrs.field()
+    interaction: InteractionCallback
     """The interaction object associated with the interaction response."""
 
-    resource: undefined.UndefinedOr[InteractionCallbackResource] = attrs.field()
+    resource: undefined.UndefinedOr[InteractionCallbackResource] = undefined.UNDEFINED
     """The resource that was created by the interaction response, if any."""
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class InteractionCallback(snowflakes.Unique):
+class InteractionCallback(structs.Model, snowflakes.Unique, kw_only=True):
     """An interaction callback object."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     # <<inherited docstring from Unique>>.
 
-    type: InteractionType = attrs.field(hash=True, repr=True)
+    type: InteractionType
     """The type of the interaction."""
 
-    activity_instance_id: undefined.UndefinedOr[str] = attrs.field(hash=False, repr=True)
+    activity_instance_id: undefined.UndefinedOr[str] = undefined.UNDEFINED
     """The instance ID of the activity if one was launched or joined."""
 
-    response_message_id: undefined.UndefinedOr[snowflakes.Snowflake] = attrs.field(hash=False, repr=True)
+    response_message_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED
     """The ID of the message that was created by the interaction."""
 
-    response_message_loading: bool = attrs.field(hash=False, repr=True)
+    response_message_loading: bool = False
     """Whether the created message is in a loading state.
 
     Will always be [`False`][] if no message was created.
     """
 
-    response_message_ephemeral: bool = attrs.field(hash=False, repr=True)
+    response_message_ephemeral: bool = False
     """The ID of the message that was created by the interaction.
 
     Will always be [`False`][] if no message was created.
     """
 
 
-@attrs.define(unsafe_hash=False, kw_only=True, weakref_slot=False)
-class InteractionCallbackResource:
+class InteractionCallbackResource(structs.Model, kw_only=True):
     """An interaction callback resources."""
 
-    type: ResponseType = attrs.field()
+    type: ResponseType
     """The type of the interaction response."""
 
-    activity_instance: undefined.UndefinedOr[InteractionCallbackActivityInstance] = attrs.field()
+    activity_instance: undefined.UndefinedOr[InteractionCallbackActivityInstance] = undefined.UNDEFINED
     """The activity launched by this interaction.
 
     Will only be present if `type` is `LAUNCH_ACTIVITY`.
     """
 
-    message: undefined.UndefinedOr[messages.Message] = attrs.field()
+    message: undefined.UndefinedOr[messages.Message] = undefined.UNDEFINED
     """The message created by the interaction.
 
     Will only be present if `type` is `CHANNEL_MESSAGE_WITH_SOURCE` or `UPDATE_MESSAGE`.
     """
 
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class InteractionCallbackActivityInstance:
+class InteractionCallbackActivityInstance(structs.Model, kw_only=True):
     """An interaction callback activity instance."""
 
-    id: str = attrs.field(hash=True, repr=True)
+    id: str
     """The instance ID of the activity if one was launched or joined."""
 
 
@@ -267,36 +263,51 @@ The following are valid for this:
 """
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PartialInteraction(snowflakes.Unique, webhooks.ExecutableWebhook):
+class PartialInteraction(snowflakes.Unique, structs.AppAware, webhooks.ExecutableWebhook, kw_only=True):
     """The base model for all interaction models."""
 
-    app: traits.RESTAware = attrs.field(repr=False, eq=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = (
+        "id",
+        "type",
+        "version",
+        "user",
+        "member",
+        "guild_id",
+        "guild_locale",
+        "locale",
+        "authorizing_integration_owners",
+        "context",
+        "entitlements",
+        "attachment_size_limit",
+    )
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     # <<inherited docstring from Unique>>.
 
-    application_id: snowflakes.Snowflake = attrs.field(eq=False, repr=False)
+    application_id: snowflakes.Snowflake
     """ID of the application this interaction belongs to."""
 
-    type: InteractionType = attrs.field(eq=False, repr=True)
+    type: InteractionType
     """The type of interaction this is."""
 
-    token: str = attrs.field(eq=False, repr=False)
+    token: str
     """The interaction's token."""
 
-    version: int = attrs.field(eq=False, repr=True)
+    version: int
     """Version of the interaction system this interaction is under."""
 
-    app_permissions: permissions_.Permissions | None = attrs.field(eq=False, hash=False, repr=False)
+    app_permissions: permissions_.Permissions | None
     """Permissions the bot has in this interaction's channel if it's in a guild."""
 
-    user: users.User = attrs.field(eq=False, hash=False, repr=True)
+    # Discord only sends it inside the member for guild interactions, so it's filled from there.
+    # See https://github.com/discord/discord-api-docs/pull/2568
+    user: users.UserImpl = typing.cast("users.UserImpl", None)
     """The user who triggered this interaction."""
 
-    member: InteractionMember | None = attrs.field(eq=False, hash=False, repr=True)
+    member: InteractionMember | None = None
     """The member who triggered this interaction.
 
     This will be [`None`][] for interactions triggered in DMs.
@@ -306,16 +317,16 @@ class PartialInteraction(snowflakes.Unique, webhooks.ExecutableWebhook):
         contains the member's permissions in the current channel.
     """
 
-    channel: InteractionChannel = attrs.field(eq=False, repr=False)
+    channel: InteractionChannel
     """The channel this interaction was triggered in."""
 
-    guild_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    guild_id: snowflakes.Snowflake | None = None
     """ID of the guild this modal interaction event was triggered in.
 
     This will be [`None`][] for modal interactions triggered in DMs.
     """
 
-    guild_locale: str | locales.Locale | None = attrs.field(eq=False, hash=False, repr=True)
+    guild_locale: locales.Locale | None = None
     """The preferred language of the guild this component interaction was triggered in.
 
     This will be [`None`][] for component interactions triggered in DMs.
@@ -325,22 +336,26 @@ class PartialInteraction(snowflakes.Unique, webhooks.ExecutableWebhook):
         for the guild and will otherwise default to `en-US`.
     """
 
-    locale: str | locales.Locale = attrs.field(eq=False, hash=False, repr=True)
+    locale: locales.Locale
     """The selected language of the user who triggered this modal interaction."""
 
-    authorizing_integration_owners: typing.Mapping[applications.ApplicationIntegrationType, snowflakes.Snowflake] = (
-        attrs.field(eq=False, repr=True)
-    )
+    authorizing_integration_owners: typing.Mapping[applications.ApplicationIntegrationType, snowflakes.Snowflake]
     """A mapping of the [applications.ApplicationIntegrationType] to the related guild or user ID."""
 
-    context: applications.ApplicationContextType = attrs.field(eq=False, repr=True)
+    context: applications.ApplicationContextType
     """The interaction context."""
 
-    entitlements: typing.Sequence[monetization.Entitlement] = attrs.field(eq=False, hash=False, repr=True)
+    entitlements: typing.Sequence[monetization.Entitlement] = ()
     """For monetized apps, any entitlements for the invoking user, represents access to SKUs."""
 
-    attachment_size_limit: int = attrs.field(eq=False, hash=False, repr=True)
+    attachment_size_limit: int
     """The size limit of the attachments that can be uploaded."""
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.member is not None and typing.cast("users.UserImpl | None", self.user) is None:
+            msgspec.structs.force_setattr(self, "user", self.member.user)
 
     @property
     def channel_id(self) -> snowflakes.Snowflake:
@@ -395,33 +410,45 @@ class PartialInteraction(snowflakes.Unique, webhooks.ExecutableWebhook):
         return None
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PartialInteractionMetadata:
+class PartialInteractionMetadata(structs.Model, kw_only=True):
     """Metadata about the interaction, including the source of the interaction and relevant server and user IDs."""
 
-    interaction_id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    interaction_id: snowflakes.Snowflake = msgspec.field(name="id")
     """The ID for this message interaction."""
 
-    type: InteractionType | int = attrs.field(eq=False, repr=True)
+    type: InteractionType
     """The type of this message interaction."""
 
-    user: users.User = attrs.field(eq=False, repr=True)
+    user: users.UserImpl
     """The user who triggered the interaction."""
 
-    authorizing_integration_owners: typing.Mapping[applications.ApplicationIntegrationType, snowflakes.Snowflake] = (
-        attrs.field(eq=False, repr=True)
-    )
+    authorizing_integration_owners: typing.Mapping[applications.ApplicationIntegrationType, snowflakes.Snowflake]
     """A mapping of the [applications.ApplicationIntegrationType] to the related guild or user ID."""
 
-    original_response_message_id: snowflakes.Snowflake | None = attrs.field(hash=True, repr=True)
+    original_response_message_id: snowflakes.Snowflake | None = None
     """The ID of the original response message."""
 
+    def _eq_key(self) -> tuple[object, ...]:
+        return (self.interaction_id, self.original_response_message_id)
 
-class MessageResponseMixin(PartialInteraction, typing.Generic[_CommandResponseTypesT]):
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self._eq_key() == other._eq_key()
+
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash(self._eq_key())
+
+
+class MessageResponseMixin(PartialInteraction, typing.Generic[_CommandResponseTypesT], kw_only=True):
     """Mixin' class for all interaction types which can be responded to with a message."""
-
-    __slots__: typing.Sequence[str] = ()
 
     async def fetch_initial_response(self) -> messages.Message:
         """Fetch the initial response of this interaction.
@@ -752,10 +779,8 @@ class MessageResponseMixin(PartialInteraction, typing.Generic[_CommandResponseTy
         await self.app.rest.delete_interaction_response(self.application_id, self.token)
 
 
-class ModalResponseMixin(PartialInteraction):
+class ModalResponseMixin(PartialInteraction, kw_only=True):
     """Mixin' class for all interaction types which can be responded to with a modal."""
-
-    __slots__: typing.Sequence[str] = ()
 
     async def create_modal_response(
         self,
@@ -841,25 +866,25 @@ class InteractionChannel(channels.PartialChannel, kw_only=True):
     """The thread metadata, if the channel is a thread."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ResolvedOptionData:
+class ResolvedOptionData(structs.Model, kw_only=True):
     """Represents the resolved objects of entities referenced in a command's options."""
 
-    attachments: typing.Mapping[snowflakes.Snowflake, messages.Attachment] = attrs.field(repr=False)
+    __repr_fields__ = ()
+
+    attachments: typing.Mapping[snowflakes.Snowflake, messages.Attachment] = {}
     """Mapping of snowflake IDs to the attachment objects."""
 
-    channels: typing.Mapping[snowflakes.Snowflake, InteractionChannel] = attrs.field(repr=False)
+    channels: typing.Mapping[snowflakes.Snowflake, InteractionChannel] = {}
     """Mapping of snowflake IDs to the resolved option partial channel objects."""
 
-    members: typing.Mapping[snowflakes.Snowflake, InteractionMember] = attrs.field(repr=False)
+    members: typing.Mapping[snowflakes.Snowflake, InteractionMember] = {}
     """Mapping of snowflake IDs to the resolved option member objects."""
 
-    messages: typing.Mapping[snowflakes.Snowflake, messages.Message] = attrs.field(repr=False)
+    messages: typing.Mapping[snowflakes.Snowflake, messages.Message] = {}
     """Mapping of snowflake IDs to the resolved option partial message objects."""
 
-    roles: typing.Mapping[snowflakes.Snowflake, guilds.Role] = attrs.field(repr=False)
+    roles: typing.Mapping[snowflakes.Snowflake, guilds.Role] = {}
     """Mapping of snowflake IDs to the resolved option role objects."""
 
-    users: typing.Mapping[snowflakes.Snowflake, users.User] = attrs.field(repr=False)
+    users: typing.Mapping[snowflakes.Snowflake, users.UserImpl] = {}
     """Mapping of snowflake IDs to the resolved option user objects."""
