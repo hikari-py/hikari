@@ -32,6 +32,10 @@ __all__: typing.Sequence[str] = (
     "SnowflakeishSequence",
     "Unique",
     "calculate_shard_id",
+    "created_at",
+    "increment",
+    "internal_process_id",
+    "internal_worker_id",
 )
 
 import abc
@@ -47,35 +51,32 @@ if typing.TYPE_CHECKING:
     from hikari import traits
 
 
+class _SnowflakeMeta(type):
+    @typing_extensions.override
+    def __instancecheck__(cls, instance: object) -> bool:
+        return isinstance(instance, int) and not isinstance(instance, bool)
+
+
+if typing.TYPE_CHECKING:
+    _SnowflakeBase = int
+else:
+    _SnowflakeBase = object
+
+
 @typing.final
-class Snowflake(int):
+class Snowflake(_SnowflakeBase, metaclass=_SnowflakeMeta):
     """A concrete representation of a unique ID for an entity on Discord.
 
-    This object can be treated as a regular [`int`][] for most purposes.
+    At runtime this is a plain [`int`][]: `Snowflake(x)` returns `int(x)` and any non-bool [`int`][] is an
+    instance. Type checkers still see it as its own subtype of [`int`][]. Use
+    [`hikari.snowflakes.created_at`][] and friends for the parts of an ID.
     """
 
-    __slots__: typing.Sequence[str] = ()
+    # msgspec unwraps types carrying this like a `typing.NewType`, so it decodes snowflakes as ints in C.
+    __supertype__: typing.ClassVar[type[int]] = int
 
-    @property
-    def created_at(self) -> datetime.datetime:
-        """When the object was created."""
-        epoch = self >> 22
-        return time.discord_epoch_to_datetime(epoch)
-
-    @property
-    def internal_worker_id(self) -> int:
-        """ID of the worker that created this snowflake on Discord's systems."""
-        return (self & 0x3E0_000) >> 17
-
-    @property
-    def internal_process_id(self) -> int:
-        """ID of the process that created this snowflake on Discord's systems."""
-        return (self & 0x1F_000) >> 12
-
-    @property
-    def increment(self) -> int:
-        """Increment of Discord's system when this object was made."""
-        return self & 0xFFF
+    def __new__(cls, value: typing.SupportsInt | str | bytes, /) -> Snowflake:
+        return int(value)  # type: ignore[return-value]
 
     @classmethod
     def from_datetime(cls, timestamp: datetime.datetime) -> Snowflake:
@@ -100,6 +101,26 @@ class Snowflake(int):
         )
 
 
+def created_at(snowflake: Snowflakeish, /) -> datetime.datetime:
+    """When the object with this ID was created."""
+    return time.discord_epoch_to_datetime(int(snowflake) >> 22)
+
+
+def internal_worker_id(snowflake: Snowflakeish, /) -> int:
+    """ID of the worker that created this snowflake on Discord's systems."""
+    return (int(snowflake) & 0x3E0_000) >> 17
+
+
+def internal_process_id(snowflake: Snowflakeish, /) -> int:
+    """ID of the process that created this snowflake on Discord's systems."""
+    return (int(snowflake) & 0x1F_000) >> 12
+
+
+def increment(snowflake: Snowflakeish, /) -> int:
+    """Increment of Discord's system when this object was made."""
+    return int(snowflake) & 0xFFF
+
+
 class Unique(abc.ABC):
     """Mixin for a class that enforces uniqueness by a snowflake ID."""
 
@@ -113,7 +134,7 @@ class Unique(abc.ABC):
     @property
     def created_at(self) -> datetime.datetime:
         """When the object was created."""
-        return self.id.created_at
+        return created_at(self.id)
 
     @typing.final
     def __index__(self) -> int:

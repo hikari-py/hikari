@@ -123,7 +123,7 @@ class TestDecHook:
     def test_snowflake(self):
         value = structs.dec_hook(snowflakes.Snowflake, "123")
 
-        assert type(value) is snowflakes.Snowflake
+        assert type(value) is int
         assert value == 123
 
     def test_unknown_enum_value_becomes_pseudo_member(self):
@@ -142,7 +142,7 @@ class TestConvert:
         thing = structs.convert({"id": "1", "discord_name": "a", "color": 1}, _Thing, app=object())  # type: ignore[arg-type]
 
         assert thing.id == 1
-        assert type(thing.id) is snowflakes.Snowflake
+        assert type(thing.id) is int
         assert thing.name == "a"
         assert thing.color is _Color.RED
 

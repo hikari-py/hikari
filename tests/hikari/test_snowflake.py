@@ -24,6 +24,7 @@ import datetime
 import operator
 
 import mock
+import msgspec
 import pytest
 
 from hikari import snowflakes
@@ -41,17 +42,38 @@ def neko_snowflake(raw_id):
 
 
 class TestSnowflake:
+    def test_is_a_plain_int_at_runtime(self, neko_snowflake, raw_id):
+        assert type(neko_snowflake) is int
+        assert type(snowflakes.Snowflake(str(raw_id))) is int
+
+    def test_isinstance(self, raw_id):
+        assert isinstance(raw_id, snowflakes.Snowflake)
+        assert not isinstance(True, snowflakes.Snowflake)
+        assert not isinstance(str(raw_id), snowflakes.Snowflake)
+
+    def test_msgspec_decodes_it_as_int(self, raw_id):
+        # msgspec unwraps `__supertype__` like a NewType; undocumented, so pinned here.
+        class Model(msgspec.Struct):
+            id: snowflakes.Snowflake
+
+        decoded = msgspec.json.decode(f'{{"id": "{raw_id}"}}'.encode(), type=Model, strict=False)
+
+        assert type(decoded.id) is int
+        assert decoded.id == raw_id
+
     def test_created_at(self, neko_snowflake):
-        assert neko_snowflake.created_at == datetime.datetime(2019, 1, 22, 18, 41, 15, 283_000, tzinfo=datetime.UTC)
+        assert snowflakes.created_at(neko_snowflake) == datetime.datetime(
+            2019, 1, 22, 18, 41, 15, 283_000, tzinfo=datetime.UTC
+        )
 
     def test_increment(self, neko_snowflake):
-        assert neko_snowflake.increment == 40
+        assert snowflakes.increment(neko_snowflake) == 40
 
     def test_internal_process_id(self, neko_snowflake):
-        assert neko_snowflake.internal_process_id == 0
+        assert snowflakes.internal_process_id(neko_snowflake) == 0
 
     def test_internal_worker_id(self, neko_snowflake):
-        assert neko_snowflake.internal_worker_id == 2
+        assert snowflakes.internal_worker_id(neko_snowflake) == 2
 
     def test_hash(self, neko_snowflake, raw_id):
         assert hash(neko_snowflake) == hash(raw_id)
