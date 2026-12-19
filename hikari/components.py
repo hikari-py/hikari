@@ -289,7 +289,10 @@ class ContentScanFlag(enums.Flag):
 
 
 class PartialComponent(structs.Model, kw_only=True):
-    """Base class for all component entities."""
+    """Base class for all component entities.
+
+    Concrete components are tagged on `type`, so whole component trees decode in one pass.
+    """
 
     type: ComponentType
     """The type of component this is."""
@@ -301,8 +304,16 @@ class PartialComponent(structs.Model, kw_only=True):
 AllowedComponentsT = typing.TypeVar("AllowedComponentsT", bound="PartialComponent")
 
 
-class ActionRowComponent(PartialComponent, typing.Generic[AllowedComponentsT], kw_only=True):
+class ActionRowComponent(
+    PartialComponent,
+    typing.Generic[AllowedComponentsT],
+    kw_only=True,
+    tag_field="type",
+    tag=ComponentType.ACTION_ROW.value,
+):
     """Represents a row of components."""
+
+    type: ComponentType = structs.tag_type_field(ComponentType.ACTION_ROW)
 
     components: typing.Sequence[AllowedComponentsT]
     """Sequence of the components contained within this row."""
@@ -323,8 +334,10 @@ class ActionRowComponent(PartialComponent, typing.Generic[AllowedComponentsT], k
         return len(self.components)
 
 
-class ButtonComponent(PartialComponent, kw_only=True):
+class ButtonComponent(PartialComponent, kw_only=True, tag_field="type", tag=ComponentType.BUTTON.value):
     """Represents a button component."""
+
+    type: ComponentType = structs.tag_type_field(ComponentType.BUTTON)
 
     style: ButtonStyle
     """The button's style."""
@@ -453,22 +466,32 @@ class SelectMenuComponent(PartialComponent, kw_only=True):
         return hash((self.type, self.id, self.custom_id))
 
 
-class TextSelectMenuComponent(SelectMenuComponent, kw_only=True):
+class TextSelectMenuComponent(
+    SelectMenuComponent, kw_only=True, tag_field="type", tag=ComponentType.TEXT_SELECT_MENU.value
+):
     """Represents a text select menu component."""
+
+    type: ComponentType = structs.tag_type_field(ComponentType.TEXT_SELECT_MENU)
 
     options: typing.Sequence[SelectMenuOption] = msgspec.field(default=[])
     """Sequence of up to 25 of the options set for this menu."""
 
 
-class ChannelSelectMenuComponent(SelectMenuComponent, kw_only=True):
+class ChannelSelectMenuComponent(
+    SelectMenuComponent, kw_only=True, tag_field="type", tag=ComponentType.CHANNEL_SELECT_MENU.value
+):
     """Represents a channel select menu component."""
+
+    type: ComponentType = structs.tag_type_field(ComponentType.CHANNEL_SELECT_MENU)
 
     channel_types: typing.Sequence[channels.ChannelType] = msgspec.field(default=[])
     """The valid channel types for this menu."""
 
 
-class TextInputComponent(PartialComponent, kw_only=True):
+class TextInputComponent(PartialComponent, kw_only=True, tag_field="type", tag=ComponentType.TEXT_INPUT.value):
     """Represents a text input component."""
+
+    type: ComponentType = structs.tag_type_field(ComponentType.TEXT_INPUT)
 
     custom_id: str
     """Developer set custom ID used for identifying interactions with this modal."""
@@ -564,8 +587,10 @@ class MediaResource(structs.Model, files.Resource[files.AsyncReader], kw_only=Tr
         return self.resource.stream(executor=executor, head_only=head_only)
 
 
-class SectionComponent(PartialComponent, kw_only=True):
+class SectionComponent(PartialComponent, kw_only=True, tag_field="type", tag=ComponentType.SECTION.value):
     """Represents a section component."""
+
+    type: ComponentType = structs.tag_type_field(ComponentType.SECTION)
 
     components: typing.Sequence[SectionComponentTypesT]
     """The sections components."""
@@ -574,8 +599,10 @@ class SectionComponent(PartialComponent, kw_only=True):
     """The sections accessory."""
 
 
-class ThumbnailComponent(PartialComponent, kw_only=True):
+class ThumbnailComponent(PartialComponent, kw_only=True, tag_field="type", tag=ComponentType.THUMBNAIL.value):
     """Represents a thumbnail component."""
+
+    type: ComponentType = structs.tag_type_field(ComponentType.THUMBNAIL)
 
     media: MediaResource
     """The media for the thumbnail."""
@@ -587,15 +614,19 @@ class ThumbnailComponent(PartialComponent, kw_only=True):
     """Whether the thumbnail is marked as a spoiler."""
 
 
-class TextDisplayComponent(PartialComponent, kw_only=True):
+class TextDisplayComponent(PartialComponent, kw_only=True, tag_field="type", tag=ComponentType.TEXT_DISPLAY.value):
     """Represents a text display component."""
+
+    type: ComponentType = structs.tag_type_field(ComponentType.TEXT_DISPLAY)
 
     content: str
     """The content of the text display."""
 
 
-class MediaGalleryComponent(PartialComponent, kw_only=True):
+class MediaGalleryComponent(PartialComponent, kw_only=True, tag_field="type", tag=ComponentType.MEDIA_GALLERY.value):
     """Represents a media gallery component."""
+
+    type: ComponentType = structs.tag_type_field(ComponentType.MEDIA_GALLERY)
 
     items: typing.Sequence[MediaGalleryItem]
     """The media gallery's items."""
@@ -614,8 +645,10 @@ class MediaGalleryItem(structs.Model, kw_only=True):
     """Whether the gallery item is marked as a spoiler."""
 
 
-class SeparatorComponent(PartialComponent, kw_only=True):
+class SeparatorComponent(PartialComponent, kw_only=True, tag_field="type", tag=ComponentType.SEPARATOR.value):
     """Represents the separator component."""
+
+    type: ComponentType = structs.tag_type_field(ComponentType.SEPARATOR)
 
     spacing: SpacingType
     """The spacing for the separator."""
@@ -624,8 +657,10 @@ class SeparatorComponent(PartialComponent, kw_only=True):
     """If there is a divider for the separator."""
 
 
-class FileComponent(PartialComponent, kw_only=True):
+class FileComponent(PartialComponent, kw_only=True, tag_field="type", tag=ComponentType.FILE.value):
     """Represents a file component."""
+
+    type: ComponentType = structs.tag_type_field(ComponentType.FILE)
 
     file: MediaResource
     """The media for the file."""
@@ -640,8 +675,10 @@ class FileComponent(PartialComponent, kw_only=True):
     """The size of the file in bytes, if provided by Discord."""
 
 
-class ContainerComponent(PartialComponent, kw_only=True):
+class ContainerComponent(PartialComponent, kw_only=True, tag_field="type", tag=ComponentType.CONTAINER.value):
     """Represents a container component."""
+
+    type: ComponentType = structs.tag_type_field(ComponentType.CONTAINER)
 
     accent_color: colors.Color | None
     """The accent colour for the container."""

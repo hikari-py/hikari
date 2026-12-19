@@ -6422,7 +6422,7 @@ class TestEntityFactoryImpl:
     @pytest.fixture
     def select_menu_payload(self, custom_emoji_payload):
         return {
-            "type": 5,
+            "type": 3,
             "id": 9830741,
             "custom_id": "Not an ID",
             "options": [
@@ -6443,7 +6443,7 @@ class TestEntityFactoryImpl:
     def test__deserialize_text_select_menu(self, entity_factory_impl, select_menu_payload, custom_emoji_payload):
         menu = entity_factory_impl._deserialize_text_select_menu(select_menu_payload)
 
-        assert menu.type is component_models.ComponentType.USER_SELECT_MENU
+        assert menu.type is component_models.ComponentType.TEXT_SELECT_MENU
         assert menu.id == 9830741
         assert menu.custom_id == "Not an ID"
 
@@ -6815,6 +6815,124 @@ class TestEntityFactoryImpl:
         message_components = entity_factory_impl._deserialize_top_level_components([{"type": 9999}, {"type": -9999}])
 
         assert len(message_components) == 0
+
+    @staticmethod
+    def _fields(obj: object) -> object:
+        # Every field, unlike the equality of some components (e.g. buttons only compare their IDs).
+        if isinstance(obj, msgspec.Struct):
+            return (
+                type(obj),
+                [(name, TestEntityFactoryImpl._fields(getattr(obj, name))) for name in obj.__struct_fields__],
+            )
+        if isinstance(obj, list):
+            return [TestEntityFactoryImpl._fields(item) for item in obj]
+        return (type(obj), obj)
+
+    @pytest.fixture
+    def every_component_payload(
+        self,
+        button_payload,
+        text_display_payload,
+        thumbnail_payload,
+        media_gallery_payload,
+        separator_payload,
+        file_payload,
+    ):
+        unicode_button = {**button_payload, "emoji": {"name": "🦆"}}
+        option = {"label": "a", "value": "b", "emoji": {"name": "🦆"}, "default": True}
+        selects = [
+            {"type": 3, "id": 3, "custom_id": "text", "options": [option, {"label": "c", "value": "d"}]},
+            {"type": 5, "id": 5, "custom_id": "user", "min_values": 0},
+            {"type": 6, "id": 6, "custom_id": "role", "disabled": True},
+            {"type": 7, "id": 7, "custom_id": "mentionable", "placeholder": "here"},
+            {"type": 8, "id": 8, "custom_id": "channel", "channel_types": [0, 5]},
+        ]
+        rows = [{"type": 1, "id": 1, "components": [button_payload, unicode_button]}] + [
+            {"type": 1, "id": 10 + i, "components": [select]} for i, select in enumerate(selects)
+        ]
+        sections = [
+            {"type": 9, "id": 20, "accessory": button_payload, "components": [text_display_payload]},
+            {"type": 9, "id": 21, "accessory": thumbnail_payload, "components": [text_display_payload]},
+        ]
+        bare_media = {"url": "https://example.com/a.png", "loading_state": 0}
+        children = [
+            *rows,
+            *sections,
+            text_display_payload,
+            media_gallery_payload,
+            {"type": 12, "id": 22, "items": [{"media": bare_media}]},
+            separator_payload,
+            file_payload,
+        ]
+        return [*children, {"type": 17, "id": 30, "accent_color": 0, "components": children}]
+
+    def test__deserialize_top_level_components_matches_building_one_at_a_time(
+        self, entity_factory_impl, every_component_payload
+    ):
+        # Without the one-at-a-time mapping, so falling back would drop everything.
+        with mock.patch.object(entity_factory_impl, "_top_level_components_mapping", {}):
+            components = entity_factory_impl._deserialize_top_level_components(every_component_payload)
+
+        expected = [
+            entity_factory_impl._top_level_components_mapping[component_models.ComponentType(payload["type"])](payload)
+            for payload in every_component_payload
+        ]
+        assert self._fields(components) == self._fields(expected)
+        assert components[-1].accent_color is None
+        assert components[-4].items[0].media.loading_state is None
+
+    def test__deserialize_top_level_components_skips_nested_unknown_components(
+        self, entity_factory_impl, action_row_payload, text_display_payload
+    ):
+        unknown = {"type": 9999, "id": 1}
+        row = {**action_row_payload, "components": [*action_row_payload["components"], unknown]}
+        container = {"type": 17, "id": 2, "components": [unknown, row, text_display_payload]}
+
+        components = entity_factory_impl._deserialize_top_level_components([unknown, row, container])
+
+        expected_row = entity_factory_impl._deserialize_action_row_component(action_row_payload)
+        assert self._fields(components) == self._fields(
+            [
+                expected_row,
+                component_models.ContainerComponent(
+                    type=component_models.ComponentType.CONTAINER,
+                    id=2,
+                    accent_color=None,
+                    components=[
+                        expected_row,
+                        entity_factory_impl._deserialize_text_display_component(text_display_payload),
+                    ],
+                ),
+            ]
+        )
+
+    def test__deserialize_top_level_components_with_unknown_section_accessory(
+        self, entity_factory_impl, section_payload
+    ):
+        section_payload["accessory"] = {"type": 9999, "id": 1}
+
+        with pytest.raises(errors.UnrecognisedEntityError):
+            entity_factory_impl._deserialize_top_level_components([section_payload])
+
+    def test__deserialize_modal_components_skips_nested_unknown_components(
+        self, entity_factory_impl, text_input_payload
+    ):
+        payloads = [
+            {"type": 1, "id": 1, "components": [text_input_payload, {"type": 2, "id": 2, "style": 1}]},
+            {"type": 1, "id": 3, "components": [{"type": 9999, "id": 4}]},
+        ]
+
+        modal_components = entity_factory_impl._deserialize_modal_components(payloads)
+
+        assert self._fields(modal_components) == self._fields(
+            [
+                component_models.ModalActionRowComponent(
+                    type=component_models.ComponentType.ACTION_ROW,
+                    id=1,
+                    components=[entity_factory_impl._deserialize_text_input(text_input_payload)],
+                )
+            ]
+        )
 
     def test__deserialize_modal_components(self, entity_factory_impl, action_row_payload, text_input_payload):
         action_row_payload["components"] = [text_input_payload]

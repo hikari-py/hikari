@@ -419,6 +419,153 @@ class _TextSelectMenuWire(component_models.TextSelectMenuComponent, kw_only=True
         structs.retype(self, component_models.TextSelectMenuComponent)
 
 
+class _SelectMenuWire(component_models.SelectMenuComponent, kw_only=True):
+    # SelectMenuComponent covers the user, role and mentionable menus, so each gets a tagged wire class.
+    def __post_init__(self) -> None:
+        structs.retype(self, component_models.SelectMenuComponent)
+
+
+class _UserSelectMenuWire(
+    _SelectMenuWire, kw_only=True, tag_field="type", tag=component_models.ComponentType.USER_SELECT_MENU.value
+):
+    if not typing.TYPE_CHECKING:
+        type: component_models.ComponentType = structs.tag_type_field(component_models.ComponentType.USER_SELECT_MENU)
+
+
+class _RoleSelectMenuWire(
+    _SelectMenuWire, kw_only=True, tag_field="type", tag=component_models.ComponentType.ROLE_SELECT_MENU.value
+):
+    if not typing.TYPE_CHECKING:
+        type: component_models.ComponentType = structs.tag_type_field(component_models.ComponentType.ROLE_SELECT_MENU)
+
+
+class _MentionableSelectMenuWire(
+    _SelectMenuWire, kw_only=True, tag_field="type", tag=component_models.ComponentType.MENTIONABLE_SELECT_MENU.value
+):
+    if not typing.TYPE_CHECKING:
+        type: component_models.ComponentType = structs.tag_type_field(
+            component_models.ComponentType.MENTIONABLE_SELECT_MENU
+        )
+
+
+class _ContentScanWire(msgspec.Struct):
+    flags: component_models.ContentScanFlag | None = None
+
+
+class _MediaWire(component_models.MediaResource, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        resource: str = msgspec.field(name="url")
+        proxy_resource: str | None = msgspec.field(default=None, name="proxy_url")
+        width: undefined.UndefinedNoneOr[int] = undefined.UNDEFINED
+        height: undefined.UndefinedNoneOr[int] = undefined.UNDEFINED
+        content_type: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED
+        loading_state: undefined.UndefinedNoneOr[component_models.MediaLoadingType] = undefined.UNDEFINED
+        content_scan_flags: _ContentScanWire | None = msgspec.field(
+            default=undefined.UNDEFINED, name="content_scan_metadata"
+        )
+
+    def __post_init__(self) -> None:
+        wire: typing.Any = self
+        msgspec.structs.force_setattr(self, "resource", files.ensure_resource(wire.resource))
+        if wire.proxy_resource is not None:
+            msgspec.structs.force_setattr(self, "proxy_resource", files.ensure_resource(wire.proxy_resource))
+
+        # An unknown (0) loading state means none.
+        if wire.loading_state == 0:
+            msgspec.structs.force_setattr(self, "loading_state", None)
+
+        if (scan := wire.content_scan_flags) is not undefined.UNDEFINED:
+            flags = undefined.UNDEFINED if scan is None or scan.flags is None else scan.flags
+            msgspec.structs.force_setattr(self, "content_scan_flags", flags)
+
+        structs.retype(self, component_models.MediaResource)
+
+
+class _ThumbnailWire(component_models.ThumbnailComponent, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        media: _MediaWire
+
+    def __post_init__(self) -> None:
+        structs.retype(self, component_models.ThumbnailComponent)
+
+
+class _MediaGalleryItemWire(component_models.MediaGalleryItem, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        media: _MediaWire
+
+    def __post_init__(self) -> None:
+        structs.retype(self, component_models.MediaGalleryItem)
+
+
+class _MediaGalleryWire(component_models.MediaGalleryComponent, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        items: list[_MediaGalleryItemWire]
+
+    def __post_init__(self) -> None:
+        structs.retype(self, component_models.MediaGalleryComponent)
+
+
+class _FileWire(component_models.FileComponent, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        file: _MediaWire
+
+    def __post_init__(self) -> None:
+        structs.retype(self, component_models.FileComponent)
+
+
+class _SectionWire(component_models.SectionComponent, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        components: list[component_models.TextDisplayComponent]
+        accessory: _ButtonWire | _ThumbnailWire
+
+    def __post_init__(self) -> None:
+        structs.retype(self, component_models.SectionComponent)
+
+
+_MessageActionRowWire = component_models.ActionRowComponent[
+    _ButtonWire
+    | _TextSelectMenuWire
+    | _UserSelectMenuWire
+    | _RoleSelectMenuWire
+    | _MentionableSelectMenuWire
+    | component_models.ChannelSelectMenuComponent
+]
+_ContainerChildWire = (
+    _MessageActionRowWire
+    | component_models.TextDisplayComponent
+    | _SectionWire
+    | _MediaGalleryWire
+    | component_models.SeparatorComponent
+    | _FileWire
+)
+
+
+class _ContainerWire(component_models.ContainerComponent, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        id: int | None = None
+        accent_color: color_models.Color | None = None
+        components: list[_ContainerChildWire]
+
+    def __post_init__(self) -> None:
+        if not self.accent_color:
+            msgspec.structs.force_setattr(self, "accent_color", None)
+
+        structs.retype(self, component_models.ContainerComponent)
+
+
+# Component trees decode in one pass, dispatched on their `type` tags. A type missing from these (unknown, or not
+# allowed there) fails the whole tree, which the factory then builds one component at a time, skipping those.
+class _TopLevelComponentsWire(msgspec.Struct):
+    if typing.TYPE_CHECKING:
+        components: list[component_models.TopLevelComponentTypesT]
+    else:
+        components: list[_ContainerChildWire | _ContainerWire]
+
+
+class _ModalComponentsWire(msgspec.Struct):
+    components: list[component_models.ModalActionRowComponent]
+
+
 class _MessageApplicationWire(message_models.MessageApplication, kw_only=True):
     def __post_init__(self) -> None:
         if self.description == "":
@@ -2347,6 +2494,13 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def _deserialize_modal_components(
         self, payloads: data_binding.JSONArray
     ) -> typing.Sequence[component_models.ModalActionRowComponent]:
+        try:
+            return msgspec.convert(
+                {"components": payloads}, _ModalComponentsWire, dec_hook=structs.dec_hook, strict=False
+            ).components
+        except msgspec.ValidationError:
+            pass
+
         top_level_components: list[component_models.ModalActionRowComponent] = []
 
         for payload in payloads:
@@ -2381,6 +2535,13 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def _deserialize_top_level_components(
         self, payloads: data_binding.JSONArray
     ) -> typing.Sequence[component_models.TopLevelComponentTypesT]:
+        try:
+            return msgspec.convert(
+                {"components": payloads}, _TopLevelComponentsWire, dec_hook=structs.dec_hook, strict=False
+            ).components
+        except msgspec.ValidationError:
+            pass
+
         top_level_components: list[component_models.TopLevelComponentTypesT] = []
 
         for payload in payloads:
@@ -2414,45 +2575,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         return structs.convert(payload, component_models.TextInputComponent, self._app)
 
     def _deserialize_media(self, payload: data_binding.JSONObject) -> component_models.MediaResource:
-        height: undefined.UndefinedNoneOr[int] = undefined.UNDEFINED
-        if "height" in payload:
-            height = payload.get("height")
-
-        width: undefined.UndefinedNoneOr[int] = undefined.UNDEFINED
-        if "width" in payload:
-            width = payload.get("width")
-
-        content_type: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED
-        if "content_type" in payload:
-            content_type = payload.get("content_type")
-
-        loading_state: undefined.UndefinedNoneOr[component_models.MediaLoadingType] = undefined.UNDEFINED
-        if "loading_state" in payload:
-            if state := payload.get("loading_state"):
-                loading_state = component_models.MediaLoadingType(state)
-            else:
-                loading_state = None
-
-        flags: undefined.UndefinedOr[component_models.MediaResourceFlag] = undefined.UNDEFINED
-        if "flags" in payload:
-            flags = component_models.MediaResourceFlag(payload["flags"])
-
-        content_scan_flags: undefined.UndefinedOr[component_models.ContentScanFlag] = undefined.UNDEFINED
-        if content_scan_payload := payload.get("content_scan_metadata"):
-            content_scan_flags = component_models.ContentScanFlag(content_scan_payload["flags"])
-
-        return component_models.MediaResource(
-            resource=files.ensure_resource(payload["url"]),
-            proxy_resource=files.ensure_resource(payload["proxy_url"]) if "proxy_url" in payload else None,
-            height=height,
-            width=width,
-            content_type=content_type,
-            loading_state=loading_state,
-            placeholder=payload.get("placeholder", undefined.UNDEFINED),
-            placeholder_version=payload.get("placeholder_version", undefined.UNDEFINED),
-            flags=flags,
-            content_scan_flags=content_scan_flags,
-        )
+        return structs.convert(payload, _MediaWire, self._app)
 
     def _deserialize_action_row_component(
         self, payload: data_binding.JSONObject
@@ -2496,8 +2619,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         )
 
     def _deserialize_thumbnail_component(self, payload: data_binding.JSONObject) -> component_models.ThumbnailComponent:
-        payload = {**payload, "media": self._deserialize_media(payload["media"])}
-        return structs.convert(payload, component_models.ThumbnailComponent, self._app)
+        return structs.convert(payload, _ThumbnailWire, self._app)
 
     def _deserialize_text_display_component(
         self, payload: data_binding.JSONObject
@@ -2507,19 +2629,16 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def _deserialize_media_gallery_component(
         self, payload: data_binding.JSONObject
     ) -> component_models.MediaGalleryComponent:
-        items = [self._deserialize_media_gallery_item(item) for item in payload["items"]]
-        return structs.convert({**payload, "items": items}, component_models.MediaGalleryComponent, self._app)
+        return structs.convert(payload, _MediaGalleryWire, self._app)
 
     def _deserialize_media_gallery_item(self, payload: data_binding.JSONObject) -> component_models.MediaGalleryItem:
-        payload = {**payload, "media": self._deserialize_media(payload["media"])}
-        return structs.convert(payload, component_models.MediaGalleryItem, self._app)
+        return structs.convert(payload, _MediaGalleryItemWire, self._app)
 
     def _deserialize_separator_component(self, payload: data_binding.JSONObject) -> component_models.SeparatorComponent:
         return structs.convert(payload, component_models.SeparatorComponent, self._app)
 
     def _deserialize_file_component(self, payload: data_binding.JSONObject) -> component_models.FileComponent:
-        payload = {**payload, "file": self._deserialize_media(payload["file"])}
-        return structs.convert(payload, component_models.FileComponent, self._app)
+        return structs.convert(payload, _FileWire, self._app)
 
     def _deserialize_container_component(self, payload: data_binding.JSONObject) -> component_models.ContainerComponent:
         components: list[component_models.ContainerTypesT] = []

@@ -32,6 +32,7 @@ __all__: typing.Sequence[str] = (
     "current_context",
     "dec_hook",
     "retype",
+    "tag_type_field",
 )
 
 import abc
@@ -106,6 +107,11 @@ _CONTEXT: contextvars.ContextVar[DecodeContext] = contextvars.ContextVar("hikari
 
 APP_FIELD: typing.Final = msgspec.field(default=typing.cast("traits.RESTAware", None), name="__hikari_app__")
 """Field spec for `app`. Discord never sends this key, so payloads can't set it."""
+
+
+def tag_type_field(value: _T) -> _T:
+    """Field spec for `type` on Structs tagged on `type`: the tag owns the `type` key, the field defaults to `value`."""
+    return msgspec.field(default=value, name="__hikari_type__")
 
 
 class AppAware(Model, kw_only=True):
