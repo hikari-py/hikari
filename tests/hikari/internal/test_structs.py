@@ -30,7 +30,6 @@ import hikari
 from hikari import snowflakes
 from hikari import traits
 from hikari import undefined
-from hikari.internal import attrs_extensions
 from hikari.internal import enums
 from hikari.internal import structs
 
@@ -99,19 +98,6 @@ class TestModel:
     def test_abstract_members_are_still_enforced(self):
         with pytest.raises(TypeError, match="abstract"):
             _Abstract()  # type: ignore[abstract]
-
-    def test_no_model_uses_attrs_copier(self):
-        # A leftover attrs_extensions.with_copy decorator breaks copy.copy on Structs.
-        assert hikari  # every model module is imported through the package
-        offenders = [
-            cls
-            for cls in _all_subclasses(structs.Model)
-            if getattr(cls, "__copy__", None) is attrs_extensions.copy_attrs
-            or "__copy__" in cls.__dict__
-            and cls.__dict__["__copy__"].__module__ == attrs_extensions.__name__
-        ]
-
-        assert offenders == []
 
     def test_copy(self):
         thing = _Thing(id=snowflakes.Snowflake(1), name="a", app=object())  # type: ignore[arg-type]

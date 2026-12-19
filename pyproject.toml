@@ -33,7 +33,6 @@ description = "A sane Discord API for Python 3 built on asyncio and good intenti
 requires-python = ">=3.11.0,<3.16"
 dependencies = [
     "aiohttp~=3.14",
-    "attrs~=26.1",
     "colorlog~=6.10",
     "msgspec~=0.23",
     "multidict~=7.2",
@@ -171,10 +170,9 @@ reportMissingTypeStubs = "none"
 reportImportCycles = "none"                  # Doesn't account for TYPE_CHECKING
 reportIncompatibleMethodOverride = "none"    # This relies on ordering for keyword-only arguments
 reportOverlappingOverload = "none"           # Type-Vars in last overloads may interfere
-reportIncompatibleVariableOverride = "none"  # Cannot overwrite abstract properties using attrs
+reportIncompatibleVariableOverride = "none"  # Struct fields override abstract properties
 
-# Attrs validators will always be unknown
-# https://github.com/python-attrs/attrs/issues/795
+# Untyped optional dependencies (nacl) and some untyped containers leave members partially unknown
 reportUnknownMemberType = "warning"
 reportUntypedFunctionDecorator = "warning"
 reportOptionalMemberAccess = "warning"

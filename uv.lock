@@ -1247,7 +1247,6 @@ name = "hikari"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
-    { name = "attrs" },
     { name = "colorlog" },
     { name = "msgspec" },
     { name = "multidict" },
@@ -1326,7 +1325,6 @@ types = [
 requires-dist = [
     { name = "aiohttp", specifier = "~=3.14" },
     { name = "aiohttp", extras = ["speedups"], marker = "extra == 'speedups'" },
-    { name = "attrs", specifier = "~=26.1" },
     { name = "backports-zstd", marker = "python_full_version < '3.14' and extra == 'speedups'" },
     { name = "backports-zstd", marker = "python_full_version < '3.14' and extra == 'zstd'" },
     { name = "ciso8601", marker = "extra == 'speedups'", specifier = "~=2.3" },

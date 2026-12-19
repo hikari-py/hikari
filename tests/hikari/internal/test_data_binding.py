@@ -23,7 +23,6 @@ from __future__ import annotations
 import typing
 
 import aiohttp
-import attrs
 import mock
 import multidict
 import pytest
@@ -37,9 +36,13 @@ from hikari.internal import data_binding
 from hikari.internal import enums
 
 
-@attrs.define()
 class MyUnique(snowflakes.Unique):
-    id: snowflakes.Snowflake = attrs.field(converter=snowflakes.Snowflake)
+    def __init__(self, id: int | str) -> None:
+        self._id = snowflakes.Snowflake(id)
+
+    @property
+    def id(self) -> snowflakes.Snowflake:
+        return self._id
 
 
 class TestURLEncodedFormBuilder:

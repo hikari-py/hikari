@@ -138,7 +138,6 @@ plugins:
           inventories:
             - https://docs.python.org/3/objects.inv
             - https://docs.aiohttp.org/en/stable/objects.inv
-            - https://www.attrs.org/en/stable/objects.inv
             - https://multidict.readthedocs.io/en/stable/objects.inv
             - https://yarl.readthedocs.io/en/stable/objects.inv
           options:
