@@ -38,12 +38,30 @@ import typing
 
 import msgspec
 
+from hikari import auto_mod
+from hikari import channels
+from hikari import commands
+from hikari import components
+from hikari import embeds
+from hikari import emojis
 from hikari import guilds
+from hikari import monetization
 from hikari import permissions
+from hikari import polls
+from hikari import scheduled_events
+from hikari import sessions
 from hikari import snowflakes
+from hikari import stage_instances
+from hikari import stickers
+from hikari import templates
 from hikari import users
+from hikari import voices
+from hikari import webhooks
 from hikari.internal import enums
 from hikari.internal import structs
+
+_GUILD_CHANNEL = ["GuildChannelResponse"]
+_THREAD = ["ThreadResponse"]
 
 MODELS: dict[type, list[str]] = {
     users.UserImpl: ["UserResponse"],
@@ -52,9 +70,198 @@ MODELS: dict[type, list[str]] = {
     users.PrimaryGuild: ["UserPrimaryGuildResponse"],
     guilds.Member: ["GuildMemberResponse", "PrivateGuildMemberResponse"],
     # InteractionMember: left out, incoming interactions aren't HTTP responses so the spec has no schema for them
+    # GuildChannelResponse is one schema for every non-thread guild channel type
+    channels.GuildCategory: _GUILD_CHANNEL,
+    channels.GuildTextChannel: _GUILD_CHANNEL,
+    channels.GuildNewsChannel: _GUILD_CHANNEL,
+    channels.GuildVoiceChannel: _GUILD_CHANNEL,
+    channels.GuildStageChannel: _GUILD_CHANNEL,
+    channels.GuildForumChannel: _GUILD_CHANNEL,
+    channels.GuildMediaChannel: _GUILD_CHANNEL,
+    channels.GuildNewsThread: _THREAD,
+    channels.GuildPublicThread: _THREAD,
+    channels.GuildPrivateThread: _THREAD,
+    channels.DMChannel: ["PrivateChannelResponse"],
+    channels.GroupDMChannel: ["PrivateGroupChannelResponse"],
+    channels.ThreadMember: ["ThreadMemberResponse"],
+    channels.ThreadMetadata: ["ThreadMetadataResponse"],
+    channels.PermissionOverwrite: ["ChannelPermissionOverwriteResponse"],
+    channels.ForumTag: ["ForumTagResponse"],
+    channels.ChannelFollow: ["ChannelFollowerResponse"],
+    emojis.KnownCustomEmoji: ["EmojiResponse"],
+    stickers.GuildSticker: ["GuildStickerResponse"],
+    stickers.StandardSticker: ["StandardStickerResponse"],
+    stickers.StickerPack: ["StickerPackResponse"],
+    polls.Poll: ["PollResponse"],
+    polls.PollAnswer: ["PollAnswerResponse"],
+    polls.PollMedia: ["PollMediaResponse"],
+    polls.PollResult: ["PollResultsResponse"],
+    polls.PollAnswerCount: ["PollResultsEntryResponse"],
+    voices.VoiceState: ["VoiceStateResponse"],
+    voices.VoiceRegion: ["VoiceRegionResponse"],
+    stage_instances.StageInstance: ["StageInstanceResponse"],
+    sessions.GatewayBotInfo: ["GatewayBotResponse"],
+    sessions.SessionStartLimit: ["GatewayBotSessionStartLimitResponse"],
+    monetization.Entitlement: ["EntitlementResponse"],
+    # monetization.SKU: left out, the spec has no SKU schema
+    embeds.Embed: ["MessageEmbedResponse"],
+    embeds.EmbedField: ["MessageEmbedFieldResponse"],
+    embeds.EmbedFooter: ["MessageEmbedFooterResponse"],
+    embeds.EmbedImage: ["MessageEmbedImageResponse"],
+    embeds.EmbedVideo: ["MessageEmbedVideoResponse"],
+    embeds.EmbedProvider: ["MessageEmbedProviderResponse"],
+    embeds.EmbedAuthor: ["MessageEmbedAuthorResponse"],
+    templates.Template: ["GuildTemplateResponse"],
+    templates.TemplateGuild: ["GuildTemplateSnapshotResponse"],
+    templates.TemplateRole: ["GuildTemplateRoleResponse"],
+    webhooks.IncomingWebhook: ["GuildIncomingWebhookResponse"],
+    webhooks.ApplicationWebhook: ["ApplicationIncomingWebhookResponse"],
+    webhooks.ChannelFollowerWebhook: ["ChannelFollowerWebhookResponse"],
+    scheduled_events.ScheduledStageEvent: ["StageScheduledEventResponse"],
+    scheduled_events.ScheduledVoiceEvent: ["VoiceScheduledEventResponse"],
+    scheduled_events.ScheduledExternalEvent: ["ExternalScheduledEventResponse"],
+    scheduled_events.ScheduledEventUser: ["ScheduledEventUserResponse"],
+    scheduled_events.ScheduledEventRecurrenceRule: ["RecurrenceRuleResponse"],
+    scheduled_events.ScheduledEventRecurrenceNWeekday: ["ByNWeekdayResponse"],
+    auto_mod.AutoModRule: ["KeywordRuleResponse"],
+    # Actions and triggers are decoded from the action's/rule's metadata object
+    auto_mod.AutoModBlockMessage: ["BlockMessageActionMetadataResponse"],
+    auto_mod.AutoModSendAlertMessage: ["FlagToChannelActionMetadataResponse"],
+    auto_mod.AutoModTimeout: ["UserCommunicationDisabledActionMetadataResponse"],
+    auto_mod.KeywordTrigger: ["KeywordTriggerMetadataResponse"],
+    auto_mod.KeywordPresetTrigger: ["DefaultKeywordListTriggerMetadataResponse"],
+    auto_mod.MentionSpamTrigger: ["MentionSpamTriggerMetadataResponse"],
+    auto_mod.MemberProfileTrigger: ["KeywordTriggerMetadataResponse"],
+    commands.SlashCommand: ["ApplicationCommandResponse"],
+    commands.ContextMenuCommand: ["ApplicationCommandResponse"],
+    commands.CommandOption: [
+        "ApplicationCommandStringOptionResponse",
+        "ApplicationCommandIntegerOptionResponse",
+        "ApplicationCommandChannelOptionResponse",
+        "ApplicationCommandSubcommandOptionResponse",
+    ],
+    commands.CommandChoice: [
+        "ApplicationCommandOptionStringChoiceResponse",
+        "ApplicationCommandOptionIntegerChoiceResponse",
+        "ApplicationCommandOptionNumberChoiceResponse",
+    ],
+    commands.GuildCommandPermissions: ["CommandPermissionsResponse"],
+    commands.CommandPermission: ["CommandPermissionResponse"],
+    components.ActionRowComponent: ["ActionRowComponentResponse"],
+    components.ButtonComponent: ["ButtonComponentResponse"],
+    components.SelectMenuComponent: [
+        "UserSelectComponentResponse",
+        "RoleSelectComponentResponse",
+        "MentionableSelectComponentResponse",
+    ],
+    components.TextSelectMenuComponent: ["StringSelectComponentResponse"],
+    components.SelectMenuOption: ["StringSelectOptionResponse"],
+    components.ChannelSelectMenuComponent: ["ChannelSelectComponentResponse"],
+    components.TextInputComponent: ["TextInputComponentResponse"],
+    components.SectionComponent: ["SectionComponentResponse"],
+    components.ThumbnailComponent: ["ThumbnailComponentResponse"],
+    components.TextDisplayComponent: ["TextDisplayComponentResponse"],
+    components.MediaGalleryComponent: ["MediaGalleryComponentResponse"],
+    components.MediaGalleryItem: ["MediaGalleryItemResponse"],
+    components.SeparatorComponent: ["SeparatorComponentResponse"],
+    components.FileComponent: ["FileComponentResponse"],
+    components.ContainerComponent: ["ContainerComponentResponse"],
+    components.MediaResource: ["UnfurledMediaResponse"],
 }
 
-ALLOWLIST: dict[tuple[type, str], str] = {}
+_MASTER_RAISED = "master raised too; Discord always sends it"
+_CHANNEL_TYPE_FIELD = "the schema covers every channel type; master raised too, Discord sends it for this one"
+_TYPE_FROM_PARENT = "the factory adds the type from the parent object"
+_NULL_LOCALIZATIONS = "the factory turns null into {}, like master"
+_MEDIA_BY_HAND = "built by hand; absent keys become UNDEFINED, like master"
+_GUILD_CHANNELS = (
+    channels.GuildCategory,
+    channels.GuildTextChannel,
+    channels.GuildNewsChannel,
+    channels.GuildVoiceChannel,
+    channels.GuildStageChannel,
+    channels.GuildForumChannel,
+    channels.GuildMediaChannel,
+)
+_COMMANDS = (commands.SlashCommand, commands.ContextMenuCommand)
+
+ALLOWLIST: dict[tuple[type, str], str] = {
+    (users.AvatarDecoration, "sku_id"): _MASTER_RAISED,
+    **{(model, "permission_overwrites"): _CHANNEL_TYPE_FIELD for model in _GUILD_CHANNELS},
+    **{
+        (model, "topic"): _CHANNEL_TYPE_FIELD
+        for model in (
+            channels.GuildTextChannel,
+            channels.GuildNewsChannel,
+            channels.GuildForumChannel,
+            channels.GuildMediaChannel,
+        )
+    },
+    **{(model, "bitrate"): _CHANNEL_TYPE_FIELD for model in (channels.GuildVoiceChannel, channels.GuildStageChannel)},
+    **{
+        (model, "user_limit"): _CHANNEL_TYPE_FIELD for model in (channels.GuildVoiceChannel, channels.GuildStageChannel)
+    },
+    (channels.GuildStageChannel, "rtc_region"): _CHANNEL_TYPE_FIELD,
+    **{
+        (model, "default_sort_order"): "the factory turns null into 0, like master"
+        for model in (channels.GuildForumChannel, channels.GuildMediaChannel)
+    },
+    **{
+        (model, "parent_id"): "master asserted it was set; threads always have a parent"
+        for model in (channels.GuildNewsThread, channels.GuildPublicThread, channels.GuildPrivateThread)
+    },
+    (channels.DMChannel, "recipient"): "the factory fills it from recipients[0]",
+    (channels.ThreadMetadata, "archive_timestamp"): _MASTER_RAISED,
+    (voices.VoiceState, "guild_id"): "the factory fills it from the guild_id argument or raises, like master",
+    (voices.VoiceState, "self_stream"): "the factory turns null into False",
+    (embeds.Embed, "flags"): _MASTER_RAISED,
+    (embeds.EmbedImage, "url"): "the factory drops media without a URL, like master",
+    (embeds.EmbedVideo, "url"): "the factory drops media without a URL, like master",
+    (templates.Template, "creator"): _MASTER_RAISED,
+    (templates.Template, "is_dirty"): "the factory coerces it with bool(), like master",
+    (templates.TemplateGuild, "id"): "the factory fills it from the template's source_guild_id",
+    (templates.TemplateGuild, "icon_hash"): _MASTER_RAISED,
+    (webhooks.IncomingWebhook, "channel_id"): _MASTER_RAISED,
+    (webhooks.IncomingWebhook, "guild_id"): _MASTER_RAISED,
+    (webhooks.ChannelFollowerWebhook, "channel_id"): _MASTER_RAISED,
+    (webhooks.ChannelFollowerWebhook, "guild_id"): _MASTER_RAISED,
+    (webhooks.ApplicationWebhook, "application_id"): _MASTER_RAISED,
+    (scheduled_events.ScheduledStageEvent, "channel_id"): _MASTER_RAISED,
+    (scheduled_events.ScheduledVoiceEvent, "channel_id"): _MASTER_RAISED,
+    (scheduled_events.ScheduledExternalEvent, "scheduled_end_time"): _MASTER_RAISED,
+    (
+        scheduled_events.ScheduledExternalEvent,
+        "location",
+    ): "the factory takes it from entity_metadata; master raised too",
+    (scheduled_events.ScheduledEventUser, "user"): "the factory decodes it first; master raised too",
+    (auto_mod.AutoModRule, "trigger"): "built by hand from trigger_type and trigger_metadata",
+    **{
+        (model, "type"): _TYPE_FROM_PARENT
+        for model in (
+            auto_mod.AutoModBlockMessage,
+            auto_mod.AutoModSendAlertMessage,
+            auto_mod.AutoModTimeout,
+            auto_mod.KeywordTrigger,
+            auto_mod.KeywordPresetTrigger,
+            auto_mod.MentionSpamTrigger,
+            auto_mod.MemberProfileTrigger,
+        )
+    },
+    **{(model, "default_member_permissions"): "the factory turns null into 0, like master" for model in _COMMANDS},
+    **{(model, "guild_id"): "filled from the guild_id argument; master raised too without it" for model in _COMMANDS},
+    **{(model, "contexts"): "the factory turns null into [], like master" for model in _COMMANDS},
+    **{(model, "name_localizations"): _NULL_LOCALIZATIONS for model in (*_COMMANDS, commands.CommandOption)},
+    (commands.SlashCommand, "description_localizations"): _NULL_LOCALIZATIONS,
+    (commands.CommandOption, "description_localizations"): _NULL_LOCALIZATIONS,
+    (commands.CommandChoice, "name_localizations"): _NULL_LOCALIZATIONS,
+    (commands.GuildCommandPermissions, "command_id"): "the factory fills it from id",
+    (components.TextInputComponent, "value"): "master raised too; Discord sends it in modal submits",
+    (components.MediaResource, "resource"): "built by hand from url",
+    **{
+        (components.MediaResource, name): _MEDIA_BY_HAND
+        for name in ("width", "height", "content_type", "loading_state")
+    },
+}
 """(model, Discord field name) to the reason its findings are ignored."""
 
 FAIL_KINDS = frozenset(("stricter", "type"))
