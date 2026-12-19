@@ -30,6 +30,7 @@ import aiohttp.abc
 import aiohttp.web
 import aiohttp.web_runner
 import mock
+import msgspec
 import multidict
 
 from hikari import applications
@@ -646,7 +647,6 @@ class TestInteractionServer:
         mock_entity_factory: entity_factory_impl.EntityFactoryImpl,
         public_key: bytes,
         valid_edd25519: bytes,
-        valid_payload: bytes,
     ):
         mock_interaction_server._public_key = nacl.signing.VerifyKey(public_key)
         mock_file_1 = mock.Mock()
@@ -678,7 +678,7 @@ class TestInteractionServer:
 
         mock_listener.assert_awaited_once_with(mock_entity_factory.deserialize_interaction.return_value)
         mock_builder.build.assert_called_once_with(mock_entity_factory)
-        mock_entity_factory.deserialize_interaction.assert_called_once_with(valid_payload)
+        mock_entity_factory.deserialize_interaction.assert_called_once_with(msgspec.Raw(valid_edd25519[0]))
         assert result.content_type == "application/json"
         assert result.charset == "UTF-8"
         assert result.files == [mock_file_1, mock_file_2]
@@ -693,7 +693,6 @@ class TestInteractionServer:
         mock_entity_factory: entity_factory_impl.EntityFactoryImpl,
         public_key: bytes,
         valid_edd25519: bytes,
-        valid_payload: bytes,
     ):
         async def mock_generator_listener(event):
             nonlocal g_called, g_complete
@@ -735,7 +734,7 @@ class TestInteractionServer:
         result = await mock_interaction_server.on_interaction(*valid_edd25519)
 
         mock_builder.build.assert_called_once_with(mock_entity_factory)
-        mock_entity_factory.deserialize_interaction.assert_called_once_with(valid_payload)
+        mock_entity_factory.deserialize_interaction.assert_called_once_with(msgspec.Raw(valid_edd25519[0]))
         assert result.content_type == "application/json"
         assert result.charset == "UTF-8"
         assert result.files == [mock_file_1, mock_file_2]
@@ -860,6 +859,28 @@ class TestInteractionServer:
         assert result.files == ()
         assert result.headers is None
         assert result.payload == b"Missing required 'type' field in payload"
+        assert result.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_on_interaction_when_type_is_null(
+        self, mock_interaction_server: interaction_server_impl.InteractionServer
+    ):
+        mock_interaction_server._public_key = mock.Mock()
+
+        result = await mock_interaction_server.on_interaction(b'{"type": null}', b"signature", b"timestamp")
+
+        assert result.payload == b"Invalid JSON body"
+        assert result.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_on_interaction_when_body_is_not_an_object(
+        self, mock_interaction_server: interaction_server_impl.InteractionServer
+    ):
+        mock_interaction_server._public_key = mock.Mock()
+
+        result = await mock_interaction_server.on_interaction(b"[1, 2]", b"signature", b"timestamp")
+
+        assert result.payload == b"Invalid JSON body"
         assert result.status_code == 400
 
     @pytest.mark.asyncio

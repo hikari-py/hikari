@@ -71,6 +71,14 @@ if typing.TYPE_CHECKING:
 
 _LOGGER: typing.Final[logging.Logger] = logging.getLogger("hikari.interaction_server")
 
+
+class _InteractionType(msgspec.Struct):
+    type: int | msgspec.UnsetType = msgspec.UNSET
+
+
+# Reads only the type, so the entity factory can decode the body straight from the bytes.
+_INTERACTION_TYPE_DECODER: typing.Final = msgspec.json.Decoder(_InteractionType, strict=False)
+
 # Internal interaction and interaction response types.
 _PING_INTERACTION_TYPE: typing.Final[int] = 1
 _PONG_RESPONSE_TYPE: typing.Final[int] = 1
@@ -430,16 +438,14 @@ class InteractionServer(interaction_server.InteractionServer):
             return _Response(_BAD_REQUEST_STATUS, b"Invalid request signature")
 
         try:
-            payload = data_binding.default_json_loads(body)
-            assert isinstance(payload, dict)
-            interaction_type = int(payload["type"])
+            interaction_type = _INTERACTION_TYPE_DECODER.decode(body).type
 
-        except (msgspec.DecodeError, TypeError):
+        except msgspec.DecodeError:
             _LOGGER.exception("Received a request with an invalid JSON body")
             return _Response(_BAD_REQUEST_STATUS, b"Invalid JSON body")
 
-        except KeyError:
-            _LOGGER.exception("Missing 'type' field in received JSON payload")
+        if interaction_type is msgspec.UNSET:
+            _LOGGER.error("Missing 'type' field in received JSON payload")
             return _Response(_BAD_REQUEST_STATUS, b"Missing required 'type' field in payload")
 
         if interaction_type == _PING_INTERACTION_TYPE:
@@ -447,7 +453,7 @@ class InteractionServer(interaction_server.InteractionServer):
             return _PONG_RESPONSE
 
         try:
-            interaction = self._entity_factory.deserialize_interaction(payload)
+            interaction = self._entity_factory.deserialize_interaction(msgspec.Raw(body))
 
         except errors.UnrecognisedEntityError:
             _LOGGER.debug("Ignoring unknown interaction type %s", interaction_type)
@@ -457,7 +463,7 @@ class InteractionServer(interaction_server.InteractionServer):
             asyncio.get_running_loop().call_exception_handler(
                 {
                     "message": "Exception occurred during interaction deserialization",
-                    "payload": payload,
+                    "payload": data_binding.default_json_loads(body),
                     "exception": exc,
                 }
             )
