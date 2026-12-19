@@ -554,7 +554,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_guild_member_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_member: guild_models.Member | None = None,
     ) -> member_events.MemberUpdateEvent:

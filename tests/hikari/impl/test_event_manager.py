@@ -26,6 +26,7 @@ import contextlib
 import random
 
 import mock
+import msgspec
 import pytest
 
 from hikari import channels
@@ -1074,6 +1075,23 @@ class TestEventManagerImpl:
             shard, payload, old_member=old_member
         )
         event_manager_impl.dispatch.assert_called_once_with(event)
+
+    def test_on_guild_member_update_stateful_with_raw_payload(self, event_manager_impl, shard, event_factory):
+        payload = msgspec.Raw(b'{"user": {"id": "123", "username": "x"}, "guild_id": "456", "roles": []}')
+        old_member = object()
+        event = mock.Mock(member=mock.Mock())
+        event_factory.deserialize_guild_member_update_event.return_value = event
+        event_manager_impl._cache.get_member.return_value = old_member
+
+        event_manager_impl.on_guild_member_update(shard, payload)
+
+        event_manager_impl._cache.get_member.assert_called_once_with(456, 123)
+        event_factory.deserialize_guild_member_update_event.assert_called_once_with(
+            shard, payload, old_member=old_member
+        )
+
+    def test_on_guild_member_update_accepts_raw(self, event_manager_impl):
+        assert event_manager_impl.on_guild_member_update.__accepts_raw__ is True
 
     def test_on_guild_member_update_stateless(self, stateless_event_manager_impl, shard, event_factory):
         payload = {"user": {"id": 123}, "guild_id": 456}

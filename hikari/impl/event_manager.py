@@ -30,6 +30,8 @@ import logging
 import random
 import typing
 
+import msgspec
+
 from hikari import errors
 from hikari import intents as intents_
 from hikari import presences as presences_
@@ -53,12 +55,11 @@ from hikari.events import typing_events
 from hikari.events import user_events
 from hikari.events import voice_events
 from hikari.impl import event_manager_base
+from hikari.internal import structs
 from hikari.internal import time
 from hikari.internal import ux
 
 if typing.TYPE_CHECKING:
-    import msgspec
-
     from hikari import guilds
     from hikari import invites
     from hikari import voices
@@ -70,6 +71,18 @@ if typing.TYPE_CHECKING:
 
 
 _LOGGER: typing.Final[logging.Logger] = logging.getLogger("hikari.event_manager")
+
+
+class _UserId(msgspec.Struct):
+    id: snowflakes.Snowflake
+
+
+class _MemberIds(msgspec.Struct):
+    guild_id: snowflakes.Snowflake
+    user: _UserId
+
+
+_MEMBER_IDS_DECODER: typing.Final = msgspec.json.Decoder(_MemberIds, dec_hook=structs.dec_hook)
 
 
 def _fixed_size_nonce() -> str:
@@ -612,14 +625,22 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         event = self._event_factory.deserialize_guild_member_remove_event(shard, payload, old_member=old)
         self.dispatch(event)
 
-    @event_manager_base.filtered(member_events.MemberUpdateEvent, config.CacheComponents.MEMBERS)
-    def on_guild_member_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(member_events.MemberUpdateEvent, config.CacheComponents.MEMBERS, accepts_raw=True)
+    def on_guild_member_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-member-update for more info."""
         old: guilds.Member | None = None
         if self._cache:
-            old = self._cache.get_member(
-                snowflakes.Snowflake(payload["guild_id"]), snowflakes.Snowflake(payload["user"]["id"])
-            )
+            if isinstance(payload, msgspec.Raw):
+                ids = _MEMBER_IDS_DECODER.decode(payload)
+                guild_id, user_id = ids.guild_id, ids.user.id
+            else:
+                guild_id, user_id = (
+                    snowflakes.Snowflake(payload["guild_id"]),
+                    snowflakes.Snowflake(payload["user"]["id"]),
+                )
+            old = self._cache.get_member(guild_id, user_id)
 
         event = self._event_factory.deserialize_guild_member_update_event(shard, payload, old_member=old)
 
