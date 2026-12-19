@@ -50,6 +50,7 @@ KeyT = typing.TypeVar("KeyT", bound=typing.Hashable)
 """Type-hint A type hint used for the type of a mapping's key."""
 ValueT = typing.TypeVar("ValueT")
 """Type-hint A type hint used for the type of a mapping's value."""
+_T = typing.TypeVar("_T")
 
 _LONG_LONG_UNSIGNED: typing.Final[str] = sys.intern("Q")
 
@@ -142,6 +143,21 @@ class FreezableDict(ExtendedMutableMapping[KeyT, ValueT]):
     def __setitem__(self, key: KeyT, value: ValueT) -> None:
         self._data[key] = value
 
+    # Direct dict lookups instead of the collections.abc mixins, which go through __getitem__ and KeyError.
+    @typing_extensions.override
+    def __contains__(self, key: object) -> bool:
+        return key in self._data
+
+    @typing.overload
+    def get(self, key: KeyT, /) -> ValueT | None: ...
+
+    @typing.overload
+    def get(self, key: KeyT, /, default: ValueT | _T) -> ValueT | _T: ...
+
+    @typing_extensions.override
+    def get(self, key: KeyT, /, default: object = None) -> object:
+        return self._data.get(key, default)
+
 
 class LimitedCapacityCacheMap(ExtendedMutableMapping[KeyT, ValueT]):
     """Implementation of a capacity-limited most-recently-inserted mapping.
@@ -218,6 +234,20 @@ class LimitedCapacityCacheMap(ExtendedMutableMapping[KeyT, ValueT]):
     def __setitem__(self, key: KeyT, value: ValueT) -> None:
         self._data[key] = value
         self._garbage_collect()
+
+    @typing_extensions.override
+    def __contains__(self, key: object) -> bool:
+        return key in self._data
+
+    @typing.overload
+    def get(self, key: KeyT, /) -> ValueT | None: ...
+
+    @typing.overload
+    def get(self, key: KeyT, /, default: ValueT | _T) -> ValueT | _T: ...
+
+    @typing_extensions.override
+    def get(self, key: KeyT, /, default: object = None) -> object:
+        return self._data.get(key, default)
 
 
 # TODO: can this be immutable?
