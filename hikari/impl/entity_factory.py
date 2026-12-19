@@ -147,10 +147,6 @@ def _application_payload(payload: data_binding.JSONObject) -> data_binding.JSONO
     return reshaped
 
 
-def _guild_payload(payload: data_binding.JSONObject) -> data_binding.JSONObject:
-    return {**payload, "incidents_data": payload.get("incidents_data") or {}}
-
-
 def _from_millis(millis: int | None) -> datetime.datetime | None:
     return None if millis is None else time.unix_epoch_to_datetime(millis)
 
@@ -792,14 +788,92 @@ class _MessageApplicationWire(message_models.MessageApplication, kw_only=True):
         structs.retype(self, message_models.MessageApplication)
 
 
-class _MessageMemberWire(guild_models.Member, kw_only=True):
-    # Discord sends the user and guild ID next to the member, so the message fills them in.
-    if not typing.TYPE_CHECKING:
-        user: user_models.UserImpl | None = None
-
+class _NestedMemberWire(guild_models.Member, kw_only=True):
+    # Discord sends the guild ID next to the member, so the payload holding it calls `finish`.
     @typing_extensions.override
     def __post_init__(self) -> None:
         pass
+
+    def finish(self, guild_id: snowflakes.Snowflake) -> None:
+        """Fill in the guild ID and become a [`hikari.guilds.Member`][]. Only valid while decoding."""
+        msgspec.structs.force_setattr(self, "guild_id", guild_id)
+        structs.retype(self, guild_models.Member)
+        guild_models.Member.__post_init__(self)
+
+
+class _MessageMemberWire(_NestedMemberWire, kw_only=True):
+    # Discord sends the user next to the member too, so the message fills it in.
+    if not typing.TYPE_CHECKING:
+        user: user_models.UserImpl | None = None
+
+
+class _RoleTagsWire(msgspec.Struct, kw_only=True):
+    bot_id: snowflakes.Snowflake | None = None
+    integration_id: snowflakes.Snowflake | None = None
+    subscription_listing_id: snowflakes.Snowflake | None = None
+    # These are null when set, so only their presence matters.
+    premium_subscriber: msgspec.UnsetType | None = msgspec.UNSET
+    available_for_purchase: msgspec.UnsetType | None = msgspec.UNSET
+    guild_connections: msgspec.UnsetType | None = msgspec.UNSET
+
+
+class _RoleWire(guild_models.Role, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        # `app` isn't in the payload, so its slot takes the `tags` until `__post_init__`.
+        app: _RoleTagsWire | None = msgspec.field(default=None, name="tags")
+        colors: color_models.ColorGradient | None = None
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        wire: typing.Any = self
+        if wire.colors is None:
+            msgspec.structs.force_setattr(self, "colors", color_models.ColorGradient(primary_color=self.color))
+
+        if (tags := wire.app) is not None:
+            for key in ("bot_id", "integration_id", "subscription_listing_id"):
+                if (value := getattr(tags, key)) is not None:
+                    msgspec.structs.force_setattr(self, key, value)
+
+            msgspec.structs.force_setattr(self, "is_premium_subscriber_role", tags.premium_subscriber is None)
+            msgspec.structs.force_setattr(self, "is_available_for_purchase", tags.available_for_purchase is None)
+            msgspec.structs.force_setattr(self, "is_guild_linked_role", tags.guild_connections is None)
+            msgspec.structs.force_setattr(self, "app", None)
+
+        structs.retype(self, guild_models.Role)
+        guild_models.Role.__post_init__(self)
+
+
+class _VoiceStateWire(voice_models.VoiceState, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        guild_id: snowflakes.Snowflake | None = None
+        is_streaming: bool | None = msgspec.field(default=False, name="self_stream")
+        member: _NestedMemberWire | None = None
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        wire: typing.Any = self
+        # A guild ID passed in through the decode context takes precedence over the payload's.
+        context = structs.current_context()
+        guild_id = context.guild_id if context is not None and context.guild_id is not None else wire.guild_id
+        if guild_id is None:
+            msg = "guild_id"
+            raise KeyError(msg)
+
+        msgspec.structs.force_setattr(self, "guild_id", guild_id)
+        if wire.is_streaming is None:
+            msgspec.structs.force_setattr(self, "is_streaming", False)
+
+        if (member := wire.member) is not None:
+            member.finish(guild_id)
+
+        structs.retype(self, voice_models.VoiceState)
+        structs.AppAware.__post_init__(self)
+
+
+class _GuildCreateVoiceStateWire(_VoiceStateWire, kw_only=True):
+    # The member comes from the guild's members, so the payload's is skipped.
+    if not typing.TYPE_CHECKING:
+        member: guild_models.Member | None = msgspec.field(default=None, name="__hikari_member__")
 
 
 class _MessageSnapshotWire(msgspec.Struct, kw_only=True):
@@ -847,9 +921,7 @@ def _fix_message_wire(message: message_models.PartialMessage, *, partial: bool) 
     member = wire.member
     if member and guild_id is not None and author is not undefined.UNDEFINED:
         msgspec.structs.force_setattr(member, "user", author)
-        msgspec.structs.force_setattr(member, "guild_id", guild_id)
-        structs.retype(member, guild_models.Member)
-        guild_models.Member.__post_init__(member)
+        member.finish(guild_id)
     elif member or guild_id is None or author is undefined.UNDEFINED:
         msgspec.structs.force_setattr(message, "member", None)
     elif partial:
@@ -1289,6 +1361,47 @@ def _deserialize_guild_threads(
     return threads
 
 
+class _GatewayGuildWire(guild_models.GatewayGuild, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        incidents: guild_models.GuildIncidents | None = msgspec.field(default=None, name="incidents_data")
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        if typing.cast("guild_models.GuildIncidents | None", self.incidents) is None:
+            msgspec.structs.force_setattr(self, "incidents", guild_models.GuildIncidents())
+
+        structs.retype(self, guild_models.GatewayGuild)
+        structs.AppAware.__post_init__(self)
+
+
+class _RESTGuildWire(guild_models.RESTGuild, kw_only=True):
+    # The roles and emojis don't carry the guild ID, so it's filled in from the guild's.
+    if not typing.TYPE_CHECKING:
+        incidents: guild_models.GuildIncidents | None = msgspec.field(default=None, name="incidents_data")
+        emojis: list[emoji_models.KnownCustomEmoji]
+        stickers: list[sticker_models.GuildSticker]
+        roles: list[_RoleWire]
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        wire: typing.Any = self
+        if wire.incidents is None:
+            msgspec.structs.force_setattr(self, "incidents", guild_models.GuildIncidents())
+
+        for emoji in wire.emojis:
+            if emoji.guild_id is None:
+                msgspec.structs.force_setattr(emoji, "guild_id", self.id)
+
+        for role in wire.roles:
+            msgspec.structs.force_setattr(role, "guild_id", self.id)
+
+        msgspec.structs.force_setattr(self, "emojis", {emoji.id: emoji for emoji in wire.emojis})
+        msgspec.structs.force_setattr(self, "stickers", {sticker.id: sticker for sticker in wire.stickers})
+        msgspec.structs.force_setattr(self, "roles", {role.id: role for role in wire.roles})
+        structs.retype(self, guild_models.RESTGuild)
+        structs.AppAware.__post_init__(self)
+
+
 class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
     # The event manager leaves the collections in the payload as `msgspec.Raw`, the rest is decoded.
     __slots__: typing.Sequence[str] = (
@@ -1366,9 +1479,7 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
     @typing_extensions.override
     def guild(self) -> guild_models.GatewayGuild:
         if self._guild is undefined.UNDEFINED:
-            self._guild = structs.convert(
-                _guild_payload(self._payload), guild_models.GatewayGuild, self._entity_factory.app
-            )
+            self._guild = structs.convert(self._payload, _GatewayGuildWire, self._entity_factory.app)
 
         return self._guild
 
@@ -1405,10 +1516,8 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
     @typing_extensions.override
     def roles(self) -> typing.Mapping[snowflakes.Snowflake, guild_models.Role]:
         if self._roles is undefined.UNDEFINED:
-            self._roles = {
-                snowflakes.Snowflake(r["id"]): self._entity_factory.deserialize_role(r, guild_id=self.id)
-                for r in _load_array(self._payload["roles"])
-            }
+            roles = structs.convert(self._payload["roles"], list[_RoleWire], self._entity_factory.app, guild_id=self.id)
+            self._roles = {role.id: role for role in roles}
 
         return self._roles
 
@@ -1432,13 +1541,16 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
                 raise LookupError(msg)
 
             members = self.members()
+            voice_states = structs.convert(
+                self._payload["voice_states"],
+                list[_GuildCreateVoiceStateWire],
+                self._entity_factory.app,
+                guild_id=self.id,
+            )
             self._voice_states = {}
-
-            for voice_state_payload in _load_array(self._payload["voice_states"]):
-                member = members[snowflakes.Snowflake(voice_state_payload["user_id"])]
-                voice_state = self._entity_factory.deserialize_voice_state(
-                    voice_state_payload, guild_id=self.id, member=member
-                )
+            for voice_state in voice_states:
+                # Freshly decoded, so nothing else holds it yet.
+                msgspec.structs.force_setattr(voice_state, "member", members[voice_state.user_id])
                 self._voice_states[voice_state.user_id] = voice_state
 
         return self._voice_states
@@ -2173,7 +2285,9 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         return self._deserialize_guild_channel(payload, _GuildMediaChannelWire, guild_id)
 
     @typing_extensions.override
-    def deserialize_stage_instance(self, payload: data_binding.JSONObject) -> stage_instances.StageInstance:
+    def deserialize_stage_instance(
+        self, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> stage_instances.StageInstance:
         return structs.convert(payload, stage_instances.StageInstance, self._app)
 
     @typing_extensions.override
@@ -2414,9 +2528,9 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_role(
-        self, payload: data_binding.JSONObject, *, guild_id: snowflakes.Snowflake
+        self, payload: data_binding.JSONObject | msgspec.Raw, *, guild_id: snowflakes.Snowflake
     ) -> guild_models.Role:
-        return structs.convert(_role_payload(payload), guild_models.Role, self._app, guild_id=guild_id)
+        return structs.convert(payload, _RoleWire, self._app, guild_id=guild_id)
 
     @typing_extensions.override
     def deserialize_partial_integration(self, payload: data_binding.JSONObject) -> guild_models.PartialIntegration:
@@ -2460,14 +2574,8 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         return structs.convert(payload or {}, guild_models.GuildIncidents, self._app)
 
     @typing_extensions.override
-    def deserialize_rest_guild(self, payload: data_binding.JSONObject) -> guild_models.RESTGuild:
-        payload = {
-            **_guild_payload(payload),
-            "roles": {role["id"]: _role_payload(role) for role in payload["roles"]},
-            "emojis": _by_id(payload["emojis"]),
-            "stickers": _by_id(payload["stickers"]),
-        }
-        return structs.convert(payload, guild_models.RESTGuild, self._app, guild_id=snowflakes.Snowflake(payload["id"]))
+    def deserialize_rest_guild(self, payload: data_binding.JSONObject | msgspec.Raw) -> guild_models.RESTGuild:
+        return structs.convert(payload, _RESTGuildWire, self._app)
 
     @typing_extensions.override
     def deserialize_gateway_guild(
@@ -3084,7 +3192,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         return structs.convert(payload, user_models.UserImpl, self._app)
 
     @typing_extensions.override
-    def deserialize_my_user(self, payload: data_binding.JSONObject) -> user_models.OwnUser:
+    def deserialize_my_user(self, payload: data_binding.JSONObject | msgspec.Raw) -> user_models.OwnUser:
         return structs.convert(payload, user_models.OwnUser, self._app)
 
     ################
@@ -3094,20 +3202,18 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     @typing_extensions.override
     def deserialize_voice_state(
         self,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
         member: undefined.UndefinedOr[guild_models.Member] = undefined.UNDEFINED,
     ) -> voice_models.VoiceState:
-        if guild_id is undefined.UNDEFINED:
-            guild_id = snowflakes.Snowflake(payload["guild_id"])
-
         # The guild ID and member passed in take precedence over the payload's.
-        overridden_payload = {**payload, "guild_id": guild_id, "self_stream": payload.get("self_stream") or False}
+        state = structs.convert(payload, _VoiceStateWire, self._app, guild_id=guild_id or None)
         if member is not undefined.UNDEFINED:
-            overridden_payload["member"] = member
+            # Freshly decoded, so nothing else holds it yet.
+            msgspec.structs.force_setattr(state, "member", member)
 
-        return structs.convert(overridden_payload, voice_models.VoiceState, self._app, guild_id=guild_id)
+        return state
 
     @typing_extensions.override
     def deserialize_voice_region(self, payload: data_binding.JSONObject) -> voice_models.VoiceRegion:
@@ -3154,7 +3260,9 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     ##################
 
     @typing_extensions.override
-    def deserialize_entitlement(self, payload: data_binding.JSONObject) -> monetization_models.Entitlement:
+    def deserialize_entitlement(
+        self, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> monetization_models.Entitlement:
         return structs.convert(payload, monetization_models.Entitlement, self._app)
 
     @typing_extensions.override

@@ -1156,7 +1156,7 @@ class EntityFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_role(
-        self, payload: data_binding.JSONObject, *, guild_id: snowflakes.Snowflake
+        self, payload: data_binding.JSONObject | msgspec.Raw, *, guild_id: snowflakes.Snowflake
     ) -> guild_models.Role:
         """Parse a raw payload from Discord into a role object.
 
@@ -1281,7 +1281,7 @@ class EntityFactory(abc.ABC):
         """
 
     @abc.abstractmethod
-    def deserialize_rest_guild(self, payload: data_binding.JSONObject) -> guild_models.RESTGuild:
+    def deserialize_rest_guild(self, payload: data_binding.JSONObject | msgspec.Raw) -> guild_models.RESTGuild:
         """Parse a raw payload from Discord into a guild object.
 
         Parameters
@@ -1949,7 +1949,7 @@ class EntityFactory(abc.ABC):
         """
 
     @abc.abstractmethod
-    def deserialize_my_user(self, payload: data_binding.JSONObject) -> user_models.OwnUser:
+    def deserialize_my_user(self, payload: data_binding.JSONObject | msgspec.Raw) -> user_models.OwnUser:
         """Parse a raw payload from Discord into a user object.
 
         Parameters
@@ -1970,7 +1970,7 @@ class EntityFactory(abc.ABC):
     @abc.abstractmethod
     def deserialize_voice_state(
         self,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
         member: undefined.UndefinedOr[guild_models.Member] = undefined.UNDEFINED,
@@ -2102,7 +2102,7 @@ class EntityFactory(abc.ABC):
     ##################
 
     @abc.abstractmethod
-    def deserialize_entitlement(self, payload: data_binding.JSONObject) -> entitlement_models.Entitlement:
+    def deserialize_entitlement(self, payload: data_binding.JSONObject | msgspec.Raw) -> entitlement_models.Entitlement:
         """Parse a raw payload from Discord into an entitlement object.
 
         Parameters
@@ -2136,7 +2136,9 @@ class EntityFactory(abc.ABC):
     #########################
 
     @abc.abstractmethod
-    def deserialize_stage_instance(self, payload: data_binding.JSONObject) -> stage_instances.StageInstance:
+    def deserialize_stage_instance(
+        self, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> stage_instances.StageInstance:
         """Parse a raw payload from Discord into a guild stage instance object.
 
         Parameters

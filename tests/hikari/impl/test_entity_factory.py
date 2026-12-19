@@ -3793,6 +3793,15 @@ class TestEntityFactoryImpl:
         assert member.user is mock_user
         assert member.guild_id == 64234
 
+    def test_deserialize_role_from_raw(self, entity_factory_impl, guild_role_payload):
+        guild_id = snowflakes.Snowflake(76534453)
+        role = entity_factory_impl.deserialize_role(_maybe_raw(guild_role_payload, True), guild_id=guild_id)
+
+        assert role == entity_factory_impl.deserialize_role(guild_role_payload, guild_id=guild_id)
+        assert type(role) is guild_models.Role
+        assert role.guild_id == guild_id
+        assert role.app is entity_factory_impl.app
+
     def test_deserialize_role(self, entity_factory_impl, mock_app, guild_role_payload):
         guild_role = entity_factory_impl.deserialize_role(guild_role_payload, guild_id=snowflakes.Snowflake(76534453))
         assert guild_role.app is mock_app
@@ -4153,6 +4162,15 @@ class TestEntityFactoryImpl:
             "widget_enabled": True,
             "nsfw_level": 0,
         }
+
+    def test_deserialize_rest_guild_from_raw(self, entity_factory_impl, rest_guild_payload):
+        guild = entity_factory_impl.deserialize_rest_guild(_maybe_raw(rest_guild_payload, True))
+        from_dict = entity_factory_impl.deserialize_rest_guild(rest_guild_payload)
+
+        assert type(guild) is guild_models.RESTGuild
+        assert msgspec.structs.asdict(guild) == msgspec.structs.asdict(from_dict)
+        assert all(role.guild_id == guild.id for role in guild.roles.values())
+        assert all(emoji.guild_id == guild.id for emoji in guild.emojis.values())
 
     def test_deserialize_rest_guild(
         self,
@@ -8860,6 +8878,17 @@ class TestEntityFactoryImpl:
     ################
     # VOICE MODELS #
     ################
+
+    @pytest.mark.parametrize("guild_id", [undefined.UNDEFINED, snowflakes.Snowflake(43123)])
+    def test_deserialize_voice_state_from_raw(self, entity_factory_impl, voice_state_payload, guild_id):
+        voice_state = entity_factory_impl.deserialize_voice_state(
+            _maybe_raw(voice_state_payload, True), guild_id=guild_id
+        )
+
+        assert voice_state == entity_factory_impl.deserialize_voice_state(voice_state_payload, guild_id=guild_id)
+        assert type(voice_state) is voice_models.VoiceState
+        assert type(voice_state.member) is guild_models.Member
+        assert voice_state.guild_id == voice_state.member.guild_id == (guild_id or 929292929292992)
 
     def test_deserialize_voice_state_with_guild_id_in_payload(
         self, entity_factory_impl, mock_app, voice_state_payload, member_payload
