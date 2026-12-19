@@ -476,6 +476,20 @@ class TestGatewayGuildDefinition:
         assert guild_definition.channels() == {}
 
     @pytest.mark.parametrize("as_raw", [False, True])
+    def test_channels_keeps_recognised_channels_next_to_unrecognised_ones(
+        self, entity_factory_impl, guild_text_channel_payload, as_raw
+    ):
+        channels = [{"id": 1, "type": 1000}, guild_text_channel_payload]
+        guild_definition = entity_factory_impl.deserialize_gateway_guild(
+            {"id": "9494949", "channels": _maybe_raw(channels, as_raw)}, user_id=snowflakes.Snowflake(43123)
+        )
+
+        assert guild_definition.channels() == {
+            123: entity_factory_impl.deserialize_guild_text_channel(guild_text_channel_payload)
+        }
+        assert isinstance(guild_definition.channels()[123], channel_models.GuildTextChannel)
+
+    @pytest.mark.parametrize("as_raw", [False, True])
     def test_emojis(self, entity_factory_impl, known_custom_emoji_payload, as_raw):
         guild_definition = entity_factory_impl.deserialize_gateway_guild(
             {"id": "265828729970753537", "emojis": _maybe_raw([known_custom_emoji_payload], as_raw)},
@@ -832,6 +846,11 @@ class TestGatewayGuildDefinition:
                 user_id=snowflakes.Snowflake(43123443223),
             ),
         }
+        for thread_id, thread in guild_definition.threads().items():
+            assert thread.member is not None
+            assert type(thread.member) is channel_models.ThreadMember
+            assert thread.member.thread_id == thread_id
+            assert thread.member.user_id == 43123443223
 
     def test_threads_returns_cached_values(self, entity_factory_impl: entity_factory.EntityFactoryImpl):
         mock_thread = object()
@@ -2278,7 +2297,7 @@ class TestEntityFactoryImpl:
                 "bitrate": 64000,
                 "user_limit": 3,
                 "rtc_region": None,
-                "type": 6,
+                "type": 2,
                 "video_quality_mode": 1,
             }
         )
@@ -2294,7 +2313,7 @@ class TestEntityFactoryImpl:
                 "position": 2,
                 "bitrate": 64000,
                 "user_limit": 3,
-                "type": 6,
+                "type": 2,
                 "guild_id": "123123",
             }
         )
@@ -2356,7 +2375,7 @@ class TestEntityFactoryImpl:
                 "bitrate": 64000,
                 "user_limit": 3,
                 "rtc_region": None,
-                "type": 6,
+                "type": 13,
                 "last_message_id": None,
             }
         )
@@ -2374,7 +2393,7 @@ class TestEntityFactoryImpl:
                 "bitrate": 64000,
                 "user_limit": 3,
                 "rtc_region": "europe",
-                "type": 6,
+                "type": 13,
                 "guild_id": "123123",
             }
         )

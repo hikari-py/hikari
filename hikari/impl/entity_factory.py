@@ -75,9 +75,6 @@ if typing.TYPE_CHECKING:
     EntityT = typing.TypeVar("EntityT")
     UndefinedSnowflakeMapping = undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, EntityT]]
     PermissibleGuildChannelT = typing.TypeVar("PermissibleGuildChannelT", bound=channel_models.PermissibleGuildChannel)
-    ThreadOnlyChannelT = typing.TypeVar(
-        "ThreadOnlyChannelT", channel_models.GuildForumChannel, channel_models.GuildMediaChannel
-    )
     ThreadChannelT = typing.TypeVar("ThreadChannelT", bound=channel_models.GuildThreadChannel)
     InviteT = typing.TypeVar("InviteT", bound=invite_models.Invite)
     InteractionT = typing.TypeVar("InteractionT", bound=base_interactions.PartialInteraction)
@@ -566,6 +563,227 @@ class _ModalComponentsWire(msgspec.Struct):
     components: list[component_models.ModalActionRowComponent]
 
 
+# Guild channels and threads are tagged on `type` too, so channel lists decode in one pass.
+
+
+def _finish_guild_channel(
+    channel: channel_models.PermissibleGuildChannel, tp: type[channel_models.PermissibleGuildChannel]
+) -> None:
+    # Discord sends a list, the model maps each overwrite by its ID.
+    wire: typing.Any = channel
+    overwrites = {overwrite.id: overwrite for overwrite in wire.permission_overwrites}
+    msgspec.structs.force_setattr(channel, "permission_overwrites", overwrites)
+    structs.retype(channel, tp)
+    tp.__post_init__(channel)
+
+
+class _GuildCategoryWire(
+    channel_models.GuildCategory, kw_only=True, tag_field="type", tag=channel_models.ChannelType.GUILD_CATEGORY.value
+):
+    if not typing.TYPE_CHECKING:
+        type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_CATEGORY)
+        permission_overwrites: list[channel_models.PermissionOverwrite]
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _finish_guild_channel(self, channel_models.GuildCategory)
+
+
+class _GuildTextChannelWire(
+    channel_models.GuildTextChannel, kw_only=True, tag_field="type", tag=channel_models.ChannelType.GUILD_TEXT.value
+):
+    if not typing.TYPE_CHECKING:
+        type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_TEXT)
+        permission_overwrites: list[channel_models.PermissionOverwrite]
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _finish_guild_channel(self, channel_models.GuildTextChannel)
+
+
+class _GuildNewsChannelWire(
+    channel_models.GuildNewsChannel, kw_only=True, tag_field="type", tag=channel_models.ChannelType.GUILD_NEWS.value
+):
+    if not typing.TYPE_CHECKING:
+        type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_NEWS)
+        permission_overwrites: list[channel_models.PermissionOverwrite]
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _finish_guild_channel(self, channel_models.GuildNewsChannel)
+
+
+class _GuildVoiceChannelWire(
+    channel_models.GuildVoiceChannel, kw_only=True, tag_field="type", tag=channel_models.ChannelType.GUILD_VOICE.value
+):
+    if not typing.TYPE_CHECKING:
+        type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_VOICE)
+        permission_overwrites: list[channel_models.PermissionOverwrite]
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _finish_guild_channel(self, channel_models.GuildVoiceChannel)
+
+
+class _GuildStageChannelWire(
+    channel_models.GuildStageChannel, kw_only=True, tag_field="type", tag=channel_models.ChannelType.GUILD_STAGE.value
+):
+    if not typing.TYPE_CHECKING:
+        type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_STAGE)
+        permission_overwrites: list[channel_models.PermissionOverwrite]
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _finish_guild_channel(self, channel_models.GuildStageChannel)
+
+
+class _DefaultReactionWire(msgspec.Struct):
+    emoji_id: snowflakes.Snowflake | None = None
+    emoji_name: str | None = None
+
+
+class _ForumTagWire(msgspec.Struct):
+    id: snowflakes.Snowflake
+    name: str
+    moderated: bool = False
+    emoji_id: snowflakes.Snowflake | None = None
+    emoji_name: str | None = None
+
+    def build(self) -> channel_models.ForumTag:
+        emoji = int(self.emoji_id) if self.emoji_id else self.emoji_name or None
+        return channel_models.ForumTag(id=self.id, name=self.name, moderated=self.moderated, emoji=emoji)
+
+
+def _finish_thread_only_channel(
+    channel: channel_models.GuildForumChannel | channel_models.GuildMediaChannel,
+    tp: type[channel_models.GuildForumChannel | channel_models.GuildMediaChannel],
+) -> None:
+    wire: typing.Any = channel
+    # Discord may send None here for old channels, but they are just LATEST_ACTIVITY
+    if wire.default_sort_order is None:
+        msgspec.structs.force_setattr(channel, "default_sort_order", channel_models.ForumSortOrderType.LATEST_ACTIVITY)
+
+    # The ID's slot holds the whole default reaction until here.
+    reaction: _DefaultReactionWire | None = wire.default_reaction_emoji_id
+    emoji_id = reaction.emoji_id or None if reaction else None
+    emoji_name = emoji_models.UnicodeEmoji(reaction.emoji_name) if reaction and reaction.emoji_name else None
+    msgspec.structs.force_setattr(channel, "default_reaction_emoji_id", emoji_id)
+    msgspec.structs.force_setattr(channel, "default_reaction_emoji_name", emoji_name)
+    msgspec.structs.force_setattr(channel, "available_tags", [tag.build() for tag in wire.available_tags])
+    _finish_guild_channel(channel, tp)
+
+
+class _GuildForumChannelWire(
+    channel_models.GuildForumChannel, kw_only=True, tag_field="type", tag=channel_models.ChannelType.GUILD_FORUM.value
+):
+    if not typing.TYPE_CHECKING:
+        type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_FORUM)
+        permission_overwrites: list[channel_models.PermissionOverwrite]
+        default_sort_order: channel_models.ForumSortOrderType | None = None
+        default_reaction_emoji_id: _DefaultReactionWire | None = msgspec.field(
+            default=None, name="default_reaction_emoji"
+        )
+        available_tags: list[_ForumTagWire] = []
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _finish_thread_only_channel(self, channel_models.GuildForumChannel)
+
+
+class _GuildMediaChannelWire(
+    channel_models.GuildMediaChannel, kw_only=True, tag_field="type", tag=channel_models.ChannelType.GUILD_MEDIA.value
+):
+    if not typing.TYPE_CHECKING:
+        type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_MEDIA)
+        permission_overwrites: list[channel_models.PermissionOverwrite]
+        default_sort_order: channel_models.ForumSortOrderType | None = None
+        default_reaction_emoji_id: _DefaultReactionWire | None = msgspec.field(
+            default=None, name="default_reaction_emoji"
+        )
+        available_tags: list[_ForumTagWire] = []
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _finish_thread_only_channel(self, channel_models.GuildMediaChannel)
+
+
+class _ThreadMemberWire(channel_models.ThreadMember, kw_only=True):
+    # The thread fills in its ID; the user ID is missing in GUILD_CREATE, where the caller fills it in.
+    if not typing.TYPE_CHECKING:
+        thread_id: snowflakes.Snowflake | None = msgspec.field(default=None, name="id")
+        user_id: snowflakes.Snowflake | None = None
+
+
+def _finish_thread(thread: channel_models.GuildThreadChannel, tp: type[channel_models.GuildThreadChannel]) -> None:
+    if (member := thread.member) is not None:
+        msgspec.structs.force_setattr(member, "thread_id", thread.id)
+        structs.retype(member, channel_models.ThreadMember)
+
+    structs.retype(thread, tp)
+    tp.__post_init__(thread)
+
+
+class _GuildNewsThreadWire(
+    channel_models.GuildNewsThread,
+    kw_only=True,
+    tag_field="type",
+    tag=channel_models.ChannelType.GUILD_NEWS_THREAD.value,
+):
+    if not typing.TYPE_CHECKING:
+        type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_NEWS_THREAD)
+        member: _ThreadMemberWire | None = None
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _finish_thread(self, channel_models.GuildNewsThread)
+
+
+class _GuildPublicThreadWire(
+    channel_models.GuildPublicThread,
+    kw_only=True,
+    tag_field="type",
+    tag=channel_models.ChannelType.GUILD_PUBLIC_THREAD.value,
+):
+    if not typing.TYPE_CHECKING:
+        type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_PUBLIC_THREAD)
+        member: _ThreadMemberWire | None = None
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _finish_thread(self, channel_models.GuildPublicThread)
+
+
+class _GuildPrivateThreadWire(
+    channel_models.GuildPrivateThread,
+    kw_only=True,
+    tag_field="type",
+    tag=channel_models.ChannelType.GUILD_PRIVATE_THREAD.value,
+):
+    if not typing.TYPE_CHECKING:
+        type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_PRIVATE_THREAD)
+        member: _ThreadMemberWire | None = None
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _finish_thread(self, channel_models.GuildPrivateThread)
+
+
+if typing.TYPE_CHECKING:
+    _GUILD_CHANNEL_LIST: type[list[channel_models.PermissibleGuildChannel]]
+    _GUILD_THREAD_LIST: type[list[channel_models.GuildThreadChannel]]
+else:
+    _GUILD_CHANNEL_LIST = list[
+        _GuildCategoryWire
+        | _GuildTextChannelWire
+        | _GuildNewsChannelWire
+        | _GuildVoiceChannelWire
+        | _GuildStageChannelWire
+        | _GuildForumChannelWire
+        | _GuildMediaChannelWire
+    ]
+    _GUILD_THREAD_LIST = list[_GuildNewsThreadWire | _GuildPublicThreadWire | _GuildPrivateThreadWire]
+
+
 class _MessageApplicationWire(message_models.MessageApplication, kw_only=True):
     def __post_init__(self) -> None:
         if self.description == "":
@@ -1020,6 +1238,57 @@ class _InteractionType(msgspec.Struct):
 _INTERACTION_TYPE_DECODER: typing.Final = msgspec.json.Decoder(_InteractionType)
 
 
+def _deserialize_guild_channels(
+    factory: EntityFactoryImpl, payload: data_binding.JSONArray | msgspec.Raw, guild_id: snowflakes.Snowflake
+) -> list[channel_models.PermissibleGuildChannel]:
+    try:
+        return structs.convert(payload, _GUILD_CHANNEL_LIST, factory.app, guild_id=guild_id)
+    except msgspec.ValidationError:
+        pass
+
+    # An unknown channel type: deserialize them one at a time, skipping those (already logged).
+    channels: list[channel_models.PermissibleGuildChannel] = []
+    for channel_payload in _load_array(payload):
+        try:
+            channel = factory.deserialize_channel(channel_payload, guild_id=guild_id)
+        except errors.UnrecognisedEntityError:
+            continue
+
+        assert isinstance(channel, channel_models.PermissibleGuildChannel)
+        channels.append(channel)
+
+    return channels
+
+
+def _deserialize_guild_threads(
+    factory: EntityFactoryImpl,
+    payload: data_binding.JSONArray | msgspec.Raw,
+    guild_id: snowflakes.Snowflake,
+    user_id: snowflakes.Snowflake,
+) -> list[channel_models.GuildThreadChannel]:
+    try:
+        decoded = structs.convert(payload, _GUILD_THREAD_LIST, factory.app, guild_id=guild_id)
+    except msgspec.ValidationError:
+        pass
+    else:
+        # The thread members in GUILD_CREATE are the bot's, without its user ID.
+        for thread in decoded:
+            if thread.member is not None:
+                msgspec.structs.force_setattr(thread.member, "user_id", user_id)
+
+        return decoded
+
+    # An unknown thread type: deserialize them one at a time, skipping those (already logged).
+    threads: list[channel_models.GuildThreadChannel] = []
+    for thread_payload in _load_array(payload):
+        try:
+            threads.append(factory.deserialize_guild_thread(thread_payload, guild_id=guild_id, user_id=user_id))
+        except errors.UnrecognisedEntityError:
+            continue
+
+    return threads
+
+
 class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
     # The event manager leaves the collections in the payload as `msgspec.Raw`, the rest is decoded.
     __slots__: typing.Sequence[str] = (
@@ -1069,17 +1338,8 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
                 msg = "'channels' not in payload"
                 raise LookupError(msg)
 
-            self._channels = {}
-
-            for channel_payload in _load_array(self._payload["channels"]):
-                try:
-                    channel = self._entity_factory.deserialize_channel(channel_payload, guild_id=self.id)
-                except errors.UnrecognisedEntityError:
-                    # Ignore the channel, this has already been logged
-                    continue
-
-                assert isinstance(channel, channel_models.PermissibleGuildChannel)
-                self._channels[channel.id] = channel
+            channels = _deserialize_guild_channels(self._entity_factory, self._payload["channels"], self.id)
+            self._channels = {channel.id: channel for channel in channels}
 
         return self._channels
 
@@ -1159,18 +1419,8 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
                 msg = "'threads' not in payload"
                 raise LookupError(msg)
 
-            self._threads = {}
-
-            for thread_payload in _load_array(self._payload["threads"]):
-                try:
-                    thread = self._entity_factory.deserialize_guild_thread(
-                        thread_payload, guild_id=self.id, user_id=self._user_id
-                    )
-                except errors.UnrecognisedEntityError:
-                    # Ignore the channel, this has already been logged
-                    continue
-
-                self._threads[thread.id] = thread
+            threads = _deserialize_guild_threads(self._entity_factory, self._payload["threads"], self.id, self._user_id)
+            self._threads = {thread.id: thread for thread in threads}
 
         return self._threads
 
@@ -1758,40 +2008,13 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             {**payload, "nicks": nicknames, "recipients": recipients}, channel_models.GroupDMChannel, self._app
         )
 
-    def _deserialize_permissible_guild_channel(
+    def _deserialize_guild_channel(
         self,
         payload: data_binding.JSONObject,
-        model: type[PermissibleGuildChannelT],
+        wire: type[PermissibleGuildChannelT],
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake],
     ) -> PermissibleGuildChannelT:
-        # Discord sends a list, the model maps each overwrite by its ID.
-        overwrites = {overwrite["id"]: overwrite for overwrite in payload["permission_overwrites"]}
-        return structs.convert(
-            {**payload, "permission_overwrites": overwrites},
-            model,
-            self._app,
-            guild_id=None if guild_id is undefined.UNDEFINED else guild_id,
-        )
-
-    def _deserialize_thread_only_channel(
-        self,
-        payload: data_binding.JSONObject,
-        model: type[ThreadOnlyChannelT],
-        guild_id: undefined.UndefinedOr[snowflakes.Snowflake],
-    ) -> ThreadOnlyChannelT:
-        reaction_emoji: data_binding.JSONObject = payload.get("default_reaction_emoji") or {}
-        payload = {
-            **payload,
-            # Discord may send None here for old channels, but they are just LATEST_ACTIVITY
-            "default_sort_order": payload.get("default_sort_order") or 0,
-            "default_reaction_emoji_id": reaction_emoji.get("emoji_id") or None,
-            "default_reaction_emoji_name": reaction_emoji.get("emoji_name") or None,
-            "available_tags": [
-                {**tag, "emoji": int(tag["emoji_id"]) if tag["emoji_id"] else tag["emoji_name"] or None}
-                for tag in payload.get("available_tags", ())
-            ],
-        }
-        return self._deserialize_permissible_guild_channel(payload, model, guild_id)
+        return structs.convert(payload, wire, self._app, guild_id=None if guild_id is undefined.UNDEFINED else guild_id)
 
     @typing_extensions.override
     def deserialize_guild_category(
@@ -1800,7 +2023,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildCategory:
-        return self._deserialize_permissible_guild_channel(payload, channel_models.GuildCategory, guild_id)
+        return self._deserialize_guild_channel(payload, _GuildCategoryWire, guild_id)
 
     @typing_extensions.override
     def deserialize_guild_text_channel(
@@ -1809,7 +2032,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildTextChannel:
-        return self._deserialize_permissible_guild_channel(payload, channel_models.GuildTextChannel, guild_id)
+        return self._deserialize_guild_channel(payload, _GuildTextChannelWire, guild_id)
 
     @typing_extensions.override
     def deserialize_guild_news_channel(
@@ -1818,7 +2041,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildNewsChannel:
-        return self._deserialize_permissible_guild_channel(payload, channel_models.GuildNewsChannel, guild_id)
+        return self._deserialize_guild_channel(payload, _GuildNewsChannelWire, guild_id)
 
     @typing_extensions.override
     def deserialize_guild_voice_channel(
@@ -1827,7 +2050,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildVoiceChannel:
-        return self._deserialize_permissible_guild_channel(payload, channel_models.GuildVoiceChannel, guild_id)
+        return self._deserialize_guild_channel(payload, _GuildVoiceChannelWire, guild_id)
 
     @typing_extensions.override
     def deserialize_guild_stage_channel(
@@ -1836,7 +2059,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildStageChannel:
-        return self._deserialize_permissible_guild_channel(payload, channel_models.GuildStageChannel, guild_id)
+        return self._deserialize_guild_channel(payload, _GuildStageChannelWire, guild_id)
 
     @typing_extensions.override
     def deserialize_guild_forum_channel(
@@ -1845,7 +2068,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildForumChannel:
-        return self._deserialize_thread_only_channel(payload, channel_models.GuildForumChannel, guild_id)
+        return self._deserialize_guild_channel(payload, _GuildForumChannelWire, guild_id)
 
     @typing_extensions.override
     def serialize_forum_tag(self, tag: channel_models.ForumTag) -> data_binding.JSONObject:
@@ -1891,23 +2114,21 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def _deserialize_thread(
         self,
         payload: data_binding.JSONObject,
-        model: type[ThreadChannelT],
+        wire: type[ThreadChannelT],
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake],
         member: undefined.UndefinedNoneOr[channel_models.ThreadMember],
         user_id: undefined.UndefinedOr[snowflakes.Snowflake],
     ) -> ThreadChannelT:
-        # The thread member in the payload has neither the thread ID nor (in GUILD_CREATE) the user ID.
-        if member_payload := payload.get("member"):
-            member = self.deserialize_thread_member(
-                member_payload, thread_id=snowflakes.Snowflake(payload["id"]), user_id=user_id
-            )
-
-        if member is not undefined.UNDEFINED:
-            payload = {**payload, "member": member}
-
-        return structs.convert(
-            payload, model, self._app, guild_id=None if guild_id is undefined.UNDEFINED else guild_id
+        thread = structs.convert(
+            payload, wire, self._app, guild_id=None if guild_id is undefined.UNDEFINED else guild_id
         )
+        if thread.member is not None:
+            if user_id:
+                msgspec.structs.force_setattr(thread.member, "user_id", user_id)
+        elif member is not undefined.UNDEFINED:
+            msgspec.structs.force_setattr(thread, "member", member)
+
+        return thread
 
     @typing_extensions.override
     def deserialize_guild_news_thread(
@@ -1918,7 +2139,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         member: undefined.UndefinedNoneOr[channel_models.ThreadMember] = undefined.UNDEFINED,
         user_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildNewsThread:
-        return self._deserialize_thread(payload, channel_models.GuildNewsThread, guild_id, member, user_id)
+        return self._deserialize_thread(payload, _GuildNewsThreadWire, guild_id, member, user_id)
 
     @typing_extensions.override
     def deserialize_guild_public_thread(
@@ -1929,7 +2150,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         member: undefined.UndefinedNoneOr[channel_models.ThreadMember] = undefined.UNDEFINED,
         user_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildPublicThread:
-        return self._deserialize_thread(payload, channel_models.GuildPublicThread, guild_id, member, user_id)
+        return self._deserialize_thread(payload, _GuildPublicThreadWire, guild_id, member, user_id)
 
     @typing_extensions.override
     def deserialize_guild_private_thread(
@@ -1940,7 +2161,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         member: undefined.UndefinedNoneOr[channel_models.ThreadMember] = undefined.UNDEFINED,
         user_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildPrivateThread:
-        return self._deserialize_thread(payload, channel_models.GuildPrivateThread, guild_id, member, user_id)
+        return self._deserialize_thread(payload, _GuildPrivateThreadWire, guild_id, member, user_id)
 
     @typing_extensions.override
     def deserialize_guild_media_channel(
@@ -1949,7 +2170,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildMediaChannel:
-        return self._deserialize_thread_only_channel(payload, channel_models.GuildMediaChannel, guild_id)
+        return self._deserialize_guild_channel(payload, _GuildMediaChannelWire, guild_id)
 
     @typing_extensions.override
     def deserialize_stage_instance(self, payload: data_binding.JSONObject) -> stage_instances.StageInstance:
