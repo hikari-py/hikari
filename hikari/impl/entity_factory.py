@@ -749,78 +749,60 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def _deserialize_channel_overwrite_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.ChannelOverwriteEntryInfo:
-        return audit_log_models.ChannelOverwriteEntryInfo(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            type=channel_models.PermissionOverwriteType(int(payload["type"])),
-            role_name=payload.get("role_name"),
-        )
+        # Discord sends the overwrite type as a string here.
+        payload = {**payload, "type": int(payload["type"])}
+        return structs.convert(payload, audit_log_models.ChannelOverwriteEntryInfo, self._app)
 
     def _deserialize_channel_position_update_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.ChannelPositionUpdateEntryInfo:
-        return audit_log_models.ChannelPositionUpdateEntryInfo(app=self._app, count=int(payload["count"]))
+        return structs.convert(payload, audit_log_models.ChannelPositionUpdateEntryInfo, self._app)
 
     def _deserialize_message_pin_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.MessagePinEntryInfo:
-        return audit_log_models.MessagePinEntryInfo(
-            app=self._app,
-            channel_id=snowflakes.Snowflake(payload["channel_id"]),
-            message_id=snowflakes.Snowflake(payload["message_id"]),
-        )
+        return structs.convert(payload, audit_log_models.MessagePinEntryInfo, self._app)
 
     def _deserialize_member_prune_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.MemberPruneEntryInfo:
-        return audit_log_models.MemberPruneEntryInfo(
-            app=self._app,
-            delete_member_days=datetime.timedelta(days=int(payload["delete_member_days"])),
-            members_removed=int(payload["members_removed"]),
-        )
+        payload = {**payload, "delete_member_days": datetime.timedelta(days=int(payload["delete_member_days"]))}
+        return structs.convert(payload, audit_log_models.MemberPruneEntryInfo, self._app)
 
     def _deserialize_message_bulk_delete_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.MessageBulkDeleteEntryInfo:
-        return audit_log_models.MessageBulkDeleteEntryInfo(app=self._app, count=int(payload["count"]))
+        return structs.convert(payload, audit_log_models.MessageBulkDeleteEntryInfo, self._app)
 
     def _deserialize_message_delete_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.MessageDeleteEntryInfo:
-        return audit_log_models.MessageDeleteEntryInfo(
-            app=self._app, channel_id=snowflakes.Snowflake(payload["channel_id"]), count=int(payload["count"])
-        )
+        return structs.convert(payload, audit_log_models.MessageDeleteEntryInfo, self._app)
 
     def _deserialize_member_disconnect_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.MemberDisconnectEntryInfo:
-        return audit_log_models.MemberDisconnectEntryInfo(app=self._app, count=int(payload["count"]))
+        return structs.convert(payload, audit_log_models.MemberDisconnectEntryInfo, self._app)
 
     def _deserialize_member_move_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.MemberMoveEntryInfo:
-        return audit_log_models.MemberMoveEntryInfo(
-            app=self._app, channel_id=snowflakes.Snowflake(payload["channel_id"]), count=int(payload["count"])
-        )
+        return structs.convert(payload, audit_log_models.MemberMoveEntryInfo, self._app)
 
     def _deserialize_role_position_update_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.RolePositionUpdateEntryInfo:
-        return audit_log_models.RolePositionUpdateEntryInfo(app=self._app, count=int(payload["count"]))
+        return structs.convert(payload, audit_log_models.RolePositionUpdateEntryInfo, self._app)
 
     def _deserialize_voice_channel_status_create_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.VoiceChannelStatusCreateEntryInfo:
-        return audit_log_models.VoiceChannelStatusCreateEntryInfo(
-            app=self._app, channel_id=snowflakes.Snowflake(payload["channel_id"]), status=payload["status"]
-        )
+        return structs.convert(payload, audit_log_models.VoiceChannelStatusCreateEntryInfo, self._app)
 
     def _deserialize_voice_channel_status_delete_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.VoiceChannelStatusDeleteEntryInfo:
-        return audit_log_models.VoiceChannelStatusDeleteEntryInfo(
-            app=self._app, channel_id=snowflakes.Snowflake(payload["channel_id"])
-        )
+        return structs.convert(payload, audit_log_models.VoiceChannelStatusDeleteEntryInfo, self._app)
 
     @typing_extensions.override
     def deserialize_audit_log_entry(
@@ -837,9 +819,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         changes: list[audit_log_models.AuditLogChange] = []
         if (change_payloads := payload.get("changes")) is not None:
             for change_payload in change_payloads:
-                key: audit_log_models.AuditLogChangeKey | str = audit_log_models.AuditLogChangeKey(
-                    change_payload["key"]
-                )
+                key = audit_log_models.AuditLogChangeKey(change_payload["key"])
 
                 new_value = change_payload.get("new_value")
                 old_value = change_payload.get("old_value")
@@ -847,7 +827,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
                     new_value = value_converter(new_value) if new_value is not None else None
                     old_value = value_converter(old_value) if old_value is not None else None
 
-                elif not isinstance(key, audit_log_models.AuditLogChangeKey):  # pyright: ignore [reportUnnecessaryIsInstance]
+                elif key not in audit_log_models.AuditLogChangeKey:
                     _LOGGER.debug("Unknown audit log change key found %r", key)
 
                 changes.append(audit_log_models.AuditLogChange(key=key, new_value=new_value, old_value=old_value))
@@ -860,7 +840,6 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if (raw_user_id := payload["user_id"]) is not None:
             user_id = snowflakes.Snowflake(raw_user_id)
 
-        action_type: audit_log_models.AuditLogEventType | int
         action_type = audit_log_models.AuditLogEventType(payload["action_type"])
 
         options: audit_log_models.BaseAuditLogEntryInfo | None = None

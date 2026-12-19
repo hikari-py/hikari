@@ -1729,10 +1729,12 @@ class TestEntityFactoryImpl:
         # Unset fields
         audit_log_entry_payload["changes"][0]["key"] = "unknown"
 
-        entry = entity_factory_impl.deserialize_audit_log_entry(
-            audit_log_entry_payload, guild_id=snowflakes.Snowflake(123312)
-        )
+        with mock.patch.object(entity_factory, "_LOGGER") as logger:
+            entry = entity_factory_impl.deserialize_audit_log_entry(
+                audit_log_entry_payload, guild_id=snowflakes.Snowflake(123312)
+            )
 
+        logger.debug.assert_called_once_with("Unknown audit log change key found %r", "unknown")
         assert len(entry.changes) == 1
         change = entry.changes[0]
         assert change.key == "unknown"

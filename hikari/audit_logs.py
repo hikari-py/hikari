@@ -42,26 +42,23 @@ __all__: typing.Sequence[str] = (
     "VoiceChannelStatusDeleteEntryInfo",
 )
 
+import datetime
 import typing
 
-import attrs
-
+from hikari import auto_mod
 from hikari import channels
+from hikari import guilds
 from hikari import snowflakes
-from hikari.internal import attrs_extensions
+from hikari import traits
+from hikari import users as users_
+from hikari import webhooks as webhooks_
 from hikari.internal import collections
 from hikari.internal import enums
+from hikari.internal import structs
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    import datetime
-
-    from hikari import auto_mod
-    from hikari import guilds
     from hikari import messages
-    from hikari import traits
-    from hikari import users as users_
-    from hikari import webhooks as webhooks_
 
 
 @typing.final
@@ -285,18 +282,16 @@ class AuditLogChangeKey(str, enums.Enum):
     """Alias for [`hikari.audit_logs.AuditLogChangeKey.COLORS`][]."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class AuditLogChange:
+class AuditLogChange(structs.Model, kw_only=True):
     """Represents a change made to an audit log entry's target entity."""
 
-    new_value: typing.Any | None = attrs.field(repr=True)
+    new_value: typing.Any | None
     """The new value of the key, if something was added or changed."""
 
-    old_value: typing.Any | None = attrs.field(repr=True)
+    old_value: typing.Any | None
     """The old value of the key, if something was removed or changed."""
 
-    key: AuditLogChangeKey | str = attrs.field(repr=True)
+    key: AuditLogChangeKey
     """The name of the audit log change's key."""
 
 
@@ -515,54 +510,47 @@ class AuditLogEventType(int, enums.Enum):
     """Indicates that a voice channel status was deleted by a user."""
 
 
-@attrs.define(kw_only=True, weakref_slot=False)
-class BaseAuditLogEntryInfo:
+class BaseAuditLogEntryInfo(structs.AppAware, kw_only=True):
     """A base object that all audit log entry info objects will inherit from."""
 
-    app: traits.RESTAware = attrs.field(repr=False, eq=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True})
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ChannelOverwriteEntryInfo(BaseAuditLogEntryInfo, snowflakes.Unique):
+class ChannelOverwriteEntryInfo(BaseAuditLogEntryInfo, snowflakes.Unique, kw_only=True):
     """Represents the extra information for overwrite related audit log entries.
 
     Will be attached to the overwrite create, update and delete audit log
     entries.
     """
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    type: channels.PermissionOverwriteType | int = attrs.field(repr=True)
+    type: channels.PermissionOverwriteType
     """The type of entity this overwrite targets."""
 
-    role_name: str | None = attrs.field(repr=True)
+    role_name: str | None = None
     """The name of the role this overwrite targets, if it targets a role."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class ChannelPositionUpdateEntryInfo(BaseAuditLogEntryInfo):
+class ChannelPositionUpdateEntryInfo(BaseAuditLogEntryInfo, kw_only=True):
     """Extra information for channel position update audit log entries."""
 
-    count: int = attrs.field(repr=True)
+    count: int
     """The number of channel position updates."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class MessagePinEntryInfo(BaseAuditLogEntryInfo):
+class MessagePinEntryInfo(BaseAuditLogEntryInfo, kw_only=True):
     """The extra information for message pin related audit log entries.
 
     Will be attached to the message pin and message unpin audit log entries.
     """
 
-    channel_id: snowflakes.Snowflake = attrs.field(repr=True)
+    channel_id: snowflakes.Snowflake
     """The ID of the text based channel where a pinned message is being targeted."""
 
-    message_id: snowflakes.Snowflake = attrs.field(repr=True)
+    message_id: snowflakes.Snowflake
     """The ID of the message that's being pinned or unpinned."""
 
     async def fetch_channel(self) -> channels.TextableChannel:
@@ -617,33 +605,27 @@ class MessagePinEntryInfo(BaseAuditLogEntryInfo):
         return await self.app.rest.fetch_message(self.channel_id, self.message_id)
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class MemberPruneEntryInfo(BaseAuditLogEntryInfo):
+class MemberPruneEntryInfo(BaseAuditLogEntryInfo, kw_only=True):
     """Extra information attached to guild prune log entries."""
 
-    delete_member_days: datetime.timedelta = attrs.field(repr=True)
+    delete_member_days: datetime.timedelta
     """The timedelta of how many days members were pruned for inactivity based on."""
 
-    members_removed: int = attrs.field(repr=True)
+    members_removed: int
     """The number of members who were removed by this prune."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class MessageBulkDeleteEntryInfo(BaseAuditLogEntryInfo):
+class MessageBulkDeleteEntryInfo(BaseAuditLogEntryInfo, kw_only=True):
     """Extra information for the message bulk delete audit entry."""
 
-    count: int = attrs.field(repr=True)
+    count: int
     """The amount of messages that were deleted."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class MessageDeleteEntryInfo(MessageBulkDeleteEntryInfo):
+class MessageDeleteEntryInfo(MessageBulkDeleteEntryInfo, kw_only=True):
     """Extra information attached to the message delete audit entry."""
 
-    channel_id: snowflakes.Snowflake = attrs.field(repr=True)
+    channel_id: snowflakes.Snowflake
     """The ID of guild text based channel where these message(s) were deleted."""
 
     async def fetch_channel(self) -> channels.TextableGuildChannel:
@@ -673,21 +655,17 @@ class MessageDeleteEntryInfo(MessageBulkDeleteEntryInfo):
         return channel
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class MemberDisconnectEntryInfo(BaseAuditLogEntryInfo):
+class MemberDisconnectEntryInfo(BaseAuditLogEntryInfo, kw_only=True):
     """Extra information for the voice chat member disconnect entry."""
 
-    count: int = attrs.field(repr=True)
+    count: int
     """The amount of members who were disconnected from voice in this entry."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class MemberMoveEntryInfo(MemberDisconnectEntryInfo):
+class MemberMoveEntryInfo(MemberDisconnectEntryInfo, kw_only=True):
     """Extra information for the voice chat based member move entry."""
 
-    channel_id: snowflakes.Snowflake = attrs.field(repr=True)
+    channel_id: snowflakes.Snowflake
     """The channel that the member(s) have been moved to."""
 
     async def fetch_channel(self) -> channels.GuildVoiceChannel:
@@ -717,65 +695,57 @@ class MemberMoveEntryInfo(MemberDisconnectEntryInfo):
         return channel
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class RolePositionUpdateEntryInfo(BaseAuditLogEntryInfo):
+class RolePositionUpdateEntryInfo(BaseAuditLogEntryInfo, kw_only=True):
     """Extra information for role position update audit log entries."""
 
-    count: int = attrs.field(repr=True)
+    count: int
     """The number of role position updates."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class VoiceChannelStatusDeleteEntryInfo(BaseAuditLogEntryInfo):
+class VoiceChannelStatusDeleteEntryInfo(BaseAuditLogEntryInfo, kw_only=True):
     """Extra information for the voice channel status delete entry."""
 
-    channel_id: snowflakes.Snowflake = attrs.field(repr=True)
+    channel_id: snowflakes.Snowflake
     """The channel the voice channel status was deleted from."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, weakref_slot=False)
-class VoiceChannelStatusCreateEntryInfo(VoiceChannelStatusDeleteEntryInfo):
+class VoiceChannelStatusCreateEntryInfo(VoiceChannelStatusDeleteEntryInfo, kw_only=True):
     """Extra information for the voice channel status create entry."""
 
-    status: str = attrs.field(repr=True)
+    status: str
     """The new voice channel status."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class AuditLogEntry(snowflakes.Unique):
+class AuditLogEntry(snowflakes.Unique, structs.AppAware, kw_only=True):
     """Represents an entry in a guild's audit log."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__ = ("id", "guild_id", "target_id", "user_id", "action_type")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    guild_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
+    guild_id: snowflakes.Snowflake
     """ID of the guild this audit log entry is for."""
 
-    target_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    target_id: snowflakes.Snowflake | None
     """The ID of the entity affected by this change, if applicable."""
 
-    changes: typing.Sequence[AuditLogChange] = attrs.field(eq=False, hash=False, repr=False)
+    changes: typing.Sequence[AuditLogChange] = ()
     """A sequence of the changes made to [`hikari.audit_logs.AuditLogEntry.target_id`][]."""
 
-    user_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    user_id: snowflakes.Snowflake | None
     """The ID of the user who made this change."""
 
-    action_type: AuditLogEventType | int = attrs.field(eq=False, hash=False, repr=True)
+    action_type: AuditLogEventType
     """The type of action this entry represents."""
 
-    options: BaseAuditLogEntryInfo | None = attrs.field(eq=False, hash=False, repr=False)
+    options: BaseAuditLogEntryInfo | None = None
     """Extra information about this entry. Only be provided for certain `event_type`."""
 
-    reason: str | None = attrs.field(eq=False, hash=False, repr=False)
+    reason: str | None = None
     """The reason for this change, if set (between 0-512 characters)."""
 
     async def fetch_user(self) -> users_.User | None:
@@ -803,27 +773,27 @@ class AuditLogEntry(snowflakes.Unique):
         return await self.app.rest.fetch_user(self.user_id)
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
-class AuditLog(typing.Sequence[AuditLogEntry]):
+class AuditLog(structs.Model, typing.Sequence[AuditLogEntry], kw_only=True):
     """Represents a guilds audit log's page."""
 
-    auto_mod_rules: typing.Mapping[snowflakes.Snowflake, auto_mod.AutoModRule] = attrs.field(repr=False)
+    __repr_fields__ = ()
+
+    auto_mod_rules: typing.Mapping[snowflakes.Snowflake, auto_mod.AutoModRule]
     """A mapping of auto-moderation rule objects referenced in this audit log."""
 
-    entries: typing.Mapping[snowflakes.Snowflake, AuditLogEntry] = attrs.field(repr=False)
+    entries: typing.Mapping[snowflakes.Snowflake, AuditLogEntry]
     """A mapping of snowflake IDs to the audit log's entries."""
 
-    integrations: typing.Mapping[snowflakes.Snowflake, guilds.PartialIntegration] = attrs.field(repr=False)
+    integrations: typing.Mapping[snowflakes.Snowflake, guilds.PartialIntegration]
     """A mapping of the partial objects of integrations found in this audit log."""
 
-    threads: typing.Mapping[snowflakes.Snowflake, channels.GuildThreadChannel] = attrs.field(repr=False)
+    threads: typing.Mapping[snowflakes.Snowflake, channels.GuildThreadChannel]
     """A mapping of the objects of threads found in this audit log."""
 
-    users: typing.Mapping[snowflakes.Snowflake, users_.User] = attrs.field(repr=False)
+    users: typing.Mapping[snowflakes.Snowflake, users_.User]
     """A mapping of the objects of users found in this audit log."""
 
-    webhooks: typing.Mapping[snowflakes.Snowflake, webhooks_.PartialWebhook] = attrs.field(repr=False)
+    webhooks: typing.Mapping[snowflakes.Snowflake, webhooks_.PartialWebhook]
     """A mapping of the objects of webhooks found in this audit log."""
 
     @typing.overload
