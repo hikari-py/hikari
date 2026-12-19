@@ -64,13 +64,7 @@ class TestStickerData:
 
         data = cache.GuildStickerData.build_from_entity(mock_sticker, user=mock_user)
 
-        assert data.id is mock_sticker.id
-        assert data.name is mock_sticker.name
-        assert data.format_type is mock_sticker.format_type
-        assert data.description is mock_sticker.description
-        assert data.guild_id is mock_sticker.guild_id
-        assert data.is_available is mock_sticker.is_available
-        assert data.tag is mock_sticker.tag
+        assert data.sticker is mock_sticker
         assert data.user is mock_user
 
     def test_from_entity_when_user_not_passed(self) -> None:

@@ -241,13 +241,15 @@ class CacheImpl(cache.MutableCache):
         if emoji_data.user:
             self._garbage_collect_user(emoji_data.user, decrement=1)
 
-        guild_record = self._guild_entries.get(emoji_data.guild_id)
+        # Only guild emojis get cached.
+        guild_id = typing.cast("snowflakes.Snowflake", emoji_data.emoji.guild_id)
+        guild_record = self._guild_entries.get(guild_id)
         if guild_record and guild_record.emojis:
             guild_record.emojis.remove(emoji_id)
 
             if not guild_record.emojis:
                 guild_record.emojis = None
-                self._remove_guild_record_if_empty(emoji_data.guild_id, guild_record)
+                self._remove_guild_record_if_empty(guild_id, guild_record)
 
         return self._build_emoji(emoji_data)
 
@@ -406,13 +408,13 @@ class CacheImpl(cache.MutableCache):
         if sticker_data.user:
             self._garbage_collect_user(sticker_data.user, decrement=1)
 
-        guild_record = self._guild_entries.get(sticker_data.guild_id)
+        guild_record = self._guild_entries.get(sticker_data.sticker.guild_id)
         if guild_record and guild_record.stickers:
             guild_record.stickers.remove(sticker_id)
 
             if not guild_record.stickers:
                 guild_record.stickers = None
-                self._remove_guild_record_if_empty(sticker_data.guild_id, guild_record)
+                self._remove_guild_record_if_empty(sticker_data.sticker.guild_id, guild_record)
 
         return self._build_sticker(sticker_data)
 

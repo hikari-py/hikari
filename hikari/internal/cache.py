@@ -425,19 +425,12 @@ class MemberData(BaseData[guilds.Member]):
         return self.member
 
 
-@dataclasses.dataclass(slots=True, kw_only=True, repr=False)
+@dataclasses.dataclass(slots=True, repr=False)
 class KnownCustomEmojiData(BaseData[emojis.KnownCustomEmoji]):
     """A data model for storing known custom emoji data in an in-memory cache."""
 
-    id: snowflakes.Snowflake
-    name: str
-    is_animated: bool
-    guild_id: snowflakes.Snowflake
-    role_ids: tuple[snowflakes.Snowflake, ...]
+    emoji: emojis.KnownCustomEmoji
     user: RefCell[users_.User] | None
-    is_colons_required: bool
-    is_managed: bool
-    is_available: bool
 
     @classmethod
     @typing_extensions.override
@@ -450,48 +443,23 @@ class KnownCustomEmojiData(BaseData[emojis.KnownCustomEmoji]):
         # We ensure that all emojis that will get cached are guild based
         assert emoji.guild_id is not None
 
-        return cls(
-            id=emoji.id,
-            name=emoji.name,
-            is_animated=emoji.is_animated,
-            guild_id=emoji.guild_id,
-            is_colons_required=emoji.is_colons_required,
-            is_managed=emoji.is_managed,
-            is_available=emoji.is_available,
-            user=user,
-            # role_ids is a special case as it may be a mutable sequence so we want to ensure it's
-            # immutable when cached.
-            role_ids=tuple(emoji.role_ids),
-        )
+        return cls(emoji, user)
 
     @typing_extensions.override
     def build_entity(self, app: traits.RESTAware, /) -> emojis.KnownCustomEmoji:
-        return emojis.KnownCustomEmoji(
-            id=self.id,
-            name=self.name,
-            is_animated=self.is_animated,
-            guild_id=self.guild_id,
-            role_ids=self.role_ids,
-            is_colons_required=self.is_colons_required,
-            is_managed=self.is_managed,
-            is_available=self.is_available,
-            app=app,
-            # The user cache shares this cell, and only ever holds full users for emojis.
-            user=typing.cast("users_.UserImpl", self.user.object) if self.user else None,
-        )
+        # The user cache shares this cell, and only ever holds full users for emojis.
+        user = typing.cast("users_.UserImpl", self.user.object) if self.user else None
+        if self.emoji.user is not user or self.emoji.app is not app:
+            self.emoji = self.emoji.replace(app=app, user=user)
+
+        return self.emoji
 
 
-@dataclasses.dataclass(slots=True, kw_only=True, repr=False)
+@dataclasses.dataclass(slots=True, repr=False)
 class GuildStickerData(BaseData[stickers_.GuildSticker]):
     """A data model for storing sticker data in an in-memory cache."""
 
-    id: snowflakes.Snowflake
-    name: str
-    description: str | None
-    tag: str
-    format_type: stickers_.StickerFormatType | None
-    is_available: bool
-    guild_id: snowflakes.Snowflake
+    sticker: stickers_.GuildSticker
     user: RefCell[users_.User] | None
 
     @classmethod
@@ -502,30 +470,16 @@ class GuildStickerData(BaseData[stickers_.GuildSticker]):
         if not user and sticker.user:
             user = RefCell(sticker.user)
 
-        return cls(
-            id=sticker.id,
-            name=sticker.name,
-            description=sticker.description,
-            guild_id=sticker.guild_id,
-            tag=sticker.tag,
-            is_available=sticker.is_available,
-            format_type=sticker.format_type,
-            user=user,
-        )
+        return cls(sticker, user)
 
     @typing_extensions.override
-    def build_entity(self, app: traits.RESTAware, /) -> stickers_.GuildSticker:
-        return stickers_.GuildSticker(
-            id=self.id,
-            name=self.name,
-            description=self.description,
-            guild_id=self.guild_id,
-            tag=self.tag,
-            is_available=self.is_available,
-            format_type=self.format_type,
-            # The user cache shares this cell, and only ever holds full users for stickers.
-            user=typing.cast("users_.UserImpl", self.user.object) if self.user else None,
-        )
+    def build_entity(self, _: traits.RESTAware, /) -> stickers_.GuildSticker:
+        # The user cache shares this cell, and only ever holds full users for stickers.
+        user = typing.cast("users_.UserImpl", self.user.object) if self.user else None
+        if self.sticker.user is not user:
+            self.sticker = self.sticker.replace(user=user)
+
+        return self.sticker
 
 
 _PARTIAL_MESSAGE_UPDATE_FIELDS: typing.Final[typing.Sequence[str]] = (

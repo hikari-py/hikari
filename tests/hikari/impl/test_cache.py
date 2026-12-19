@@ -139,17 +139,19 @@ class TestCacheImpl:
 
     def test__build_emoji(self, cache_impl):
         mock_user = mock.MagicMock(users.User)
-        emoji_data = cache_utilities.KnownCustomEmojiData(
+        emoji_model = emojis.KnownCustomEmoji(
+            app=mock.Mock(),
             id=snowflakes.Snowflake(1233534234),
             name="OKOKOKOKOK",
             is_animated=True,
             guild_id=snowflakes.Snowflake(65234123),
             role_ids=(snowflakes.Snowflake(1235123), snowflakes.Snowflake(763245234)),
-            user=cache_utilities.RefCell(mock_user),
+            user=mock.MagicMock(users.User),
             is_colons_required=False,
             is_managed=False,
             is_available=True,
         )
+        emoji_data = cache_utilities.KnownCustomEmojiData(emoji_model, cache_utilities.RefCell(mock_user))
 
         emoji = cache_impl._build_emoji(emoji_data)
 
@@ -165,17 +167,19 @@ class TestCacheImpl:
         assert emoji.is_available is True
 
     def test__build_emoji_with_no_user(self, cache_impl):
-        emoji_data = cache_utilities.KnownCustomEmojiData(
+        emoji_model = emojis.KnownCustomEmoji(
+            app=mock.Mock(),
             id=snowflakes.Snowflake(1233534234),
             name="OKOKOKOKOK",
             is_animated=True,
             guild_id=snowflakes.Snowflake(65234123),
             role_ids=(snowflakes.Snowflake(1235123), snowflakes.Snowflake(763245234)),
-            user=None,
+            user=mock.MagicMock(users.User),
             is_colons_required=False,
             is_managed=False,
             is_available=True,
         )
+        emoji_data = cache_utilities.KnownCustomEmojiData(emoji_model, None)
         cache_impl._build_user = mock.Mock()
 
         emoji = cache_impl._build_emoji(emoji_data)
@@ -307,7 +311,7 @@ class TestCacheImpl:
     def test_delete_emoji(self, cache_impl):
         mock_user = object()
         mock_emoji_data = mock.Mock(
-            cache_utilities.KnownCustomEmojiData, user=mock_user, guild_id=snowflakes.Snowflake(123333)
+            cache_utilities.KnownCustomEmojiData, user=mock_user, emoji=mock.Mock(guild_id=snowflakes.Snowflake(123333))
         )
         mock_other_emoji_data = mock.Mock(cache_utilities.KnownCustomEmojiData)
         mock_emoji = mock.Mock(emojis.KnownCustomEmoji)
@@ -332,7 +336,7 @@ class TestCacheImpl:
 
     def test_delete_emoji_without_user(self, cache_impl):
         mock_emoji_data = mock.Mock(
-            cache_utilities.KnownCustomEmojiData, user=None, guild_id=snowflakes.Snowflake(123333)
+            cache_utilities.KnownCustomEmojiData, user=None, emoji=mock.Mock(guild_id=snowflakes.Snowflake(123333))
         )
         mock_other_emoji_data = mock.Mock(cache_utilities.KnownCustomEmojiData)
         mock_emoji = mock.Mock(emojis.KnownCustomEmoji)
@@ -484,16 +488,8 @@ class TestCacheImpl:
         emoji_data = cache_impl._emoji_entries[snowflakes.Snowflake(5123123)]
         cache_impl._set_user.assert_called_once_with(mock_user)
         cache_impl._increment_ref_count.assert_called_once_with(mock_reffed_user)
-        assert emoji_data.id == snowflakes.Snowflake(5123123)
-        assert emoji_data.name == "A name"
-        assert emoji_data.is_animated is False
-        assert emoji_data.guild_id == snowflakes.Snowflake(65234)
-        assert emoji_data.role_ids == (snowflakes.Snowflake(213212), snowflakes.Snowflake(6873245))
-        assert isinstance(emoji_data.role_ids, tuple)
+        assert emoji_data.emoji is emoji
         assert emoji_data.user is mock_reffed_user
-        assert emoji_data.is_colons_required is True
-        assert emoji_data.is_managed is True
-        assert emoji_data.is_available is False
 
     def test_set_emoji_with_pre_cached_emoji(self, cache_impl):
         mock_user = mock.Mock(users.User, id=snowflakes.Snowflake(654234))
@@ -538,16 +534,17 @@ class TestCacheImpl:
 
     def test__build_sticker(self, cache_impl):
         mock_user = mock.MagicMock(users.User)
-        sticker_data = cache_utilities.GuildStickerData(
+        sticker_model = stickers.GuildSticker(
             id=snowflakes.Snowflake(1233534234),
             name="OKOKOKOKOK",
             description="hi",
             guild_id=snowflakes.Snowflake(65234123),
             tag="lol",
             format_type=1,
-            user=cache_utilities.RefCell(mock_user),
+            user=mock.MagicMock(users.User),
             is_available=True,
         )
+        sticker_data = cache_utilities.GuildStickerData(sticker_model, cache_utilities.RefCell(mock_user))
 
         sticker = cache_impl._build_sticker(sticker_data)
 
@@ -562,16 +559,17 @@ class TestCacheImpl:
         assert sticker.description == "hi"
 
     def test__build_sticker_with_no_user(self, cache_impl):
-        sticker_data = cache_utilities.GuildStickerData(
+        sticker_model = stickers.GuildSticker(
             id=snowflakes.Snowflake(1233534234),
             name="OKOKOKOKOK",
             description="hi",
             guild_id=snowflakes.Snowflake(65234123),
             tag="lol",
             format_type=1,
-            user=None,
+            user=mock.MagicMock(users.User),
             is_available=True,
         )
+        sticker_data = cache_utilities.GuildStickerData(sticker_model, None)
         cache_impl._build_user = mock.Mock()
 
         sticker = cache_impl._build_sticker(sticker_data)
@@ -703,7 +701,7 @@ class TestCacheImpl:
     def test_delete_sticker(self, cache_impl):
         mock_user = object()
         mock_sticker_data = mock.Mock(
-            cache_utilities.GuildStickerData, user=mock_user, guild_id=snowflakes.Snowflake(123333)
+            cache_utilities.GuildStickerData, user=mock_user, sticker=mock.Mock(guild_id=snowflakes.Snowflake(123333))
         )
         mock_other_sticker_data = mock.Mock(cache_utilities.GuildStickerData)
         mock_sticker = mock.Mock(stickers.GuildSticker)
@@ -728,7 +726,7 @@ class TestCacheImpl:
 
     def test_delete_sticker_without_user(self, cache_impl):
         mock_sticker_data = mock.Mock(
-            cache_utilities.GuildStickerData, user=None, guild_id=snowflakes.Snowflake(123333)
+            cache_utilities.GuildStickerData, user=None, sticker=mock.Mock(guild_id=snowflakes.Snowflake(123333))
         )
         mock_other_sticker_data = mock.Mock(cache_utilities.GuildStickerData)
         mock_sticker = mock.Mock(stickers.GuildSticker)
@@ -753,7 +751,7 @@ class TestCacheImpl:
 
     def test_delete_sticker_removes_empty_guild_record(self, cache_impl):
         mock_sticker_data = mock.Mock(
-            cache_utilities.GuildStickerData, user=None, guild_id=snowflakes.Snowflake(123333)
+            cache_utilities.GuildStickerData, user=None, sticker=mock.Mock(guild_id=snowflakes.Snowflake(123333))
         )
         sticker_ids = collections.SnowflakeSet()
         sticker_ids.add(snowflakes.Snowflake(12354123))
@@ -898,14 +896,8 @@ class TestCacheImpl:
         sticker_data = cache_impl._sticker_entries[snowflakes.Snowflake(5123123)]
         cache_impl._set_user.assert_called_once_with(mock_user)
         cache_impl._increment_ref_count.assert_called_once_with(mock_reffed_user)
-        assert sticker_data.id == snowflakes.Snowflake(5123123)
-        assert sticker_data.name == "A name"
-        assert sticker_data.guild_id == snowflakes.Snowflake(65234)
+        assert sticker_data.sticker is sticker
         assert sticker_data.user is mock_reffed_user
-        assert sticker_data.is_available is False
-        assert sticker_data.format_type == 1
-        assert sticker_data.tag == "lul"
-        assert sticker_data.description == "Jax cute"
 
     def test_set_sticker_with_pre_cached_sticker(self, cache_impl):
         mock_user = mock.Mock(users.User, id=snowflakes.Snowflake(654234))
