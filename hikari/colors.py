@@ -34,6 +34,8 @@ from hikari.internal import typing_extensions
 if typing.TYPE_CHECKING:
     from hikari import colours
 
+_HEX_DIGITS: typing.Final[frozenset[str]] = frozenset(string.hexdigits)
+
 
 def _to_rgb_int(value: str, name: str) -> int:
     # Heavy validation that is user-friendly and doesn't allow exploiting overflows, etc easily.
@@ -342,7 +344,7 @@ class Color(int):
         elif hex_code.startswith(("0x", "0X")):
             hex_code = hex_code[2:]
 
-        if not all(c in string.hexdigits for c in hex_code):
+        if not _HEX_DIGITS.issuperset(hex_code):
             msg = "Color code must be hexadecimal"
             raise ValueError(msg)
 
@@ -352,7 +354,8 @@ class Color(int):
             return cls.from_rgb(r, g, b)
 
         if len(hex_code) == 6:
-            return cls.from_rgb(int(hex_code[:2], 16), int(hex_code[2:4], 16), int(hex_code[4:6], 16))
+            # Six validated hex digits are always within 0x0-0xFFFFFF.
+            return cls(int(hex_code, 16))
 
         msg = "Color code is invalid length. Must be 3 or 6 digits"
         raise ValueError(msg)
