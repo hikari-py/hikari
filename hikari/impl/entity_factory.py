@@ -231,7 +231,6 @@ class _MemberPresencePayload(msgspec.Struct, kw_only=True):
             guild_id = self.guild_id
 
         return presence_models.MemberPresence(
-            app=factory.app,
             user_id=self.user.id,
             guild_id=guild_id,
             visible_status=self.status,
@@ -819,8 +818,8 @@ class _RoleTagsWire(msgspec.Struct, kw_only=True):
 
 class _RoleWire(guild_models.Role, kw_only=True):
     if not typing.TYPE_CHECKING:
-        # `app` isn't in the payload, so its slot takes the `tags` until `__post_init__`.
-        app: _RoleTagsWire | None = msgspec.field(default=None, name="tags")
+        # `bot_id` only comes inside `tags`, so its slot takes the `tags` until `__post_init__`.
+        bot_id: _RoleTagsWire | None = msgspec.field(default=None, name="tags")
         colors: color_models.ColorGradient | None = None
 
     @typing_extensions.override
@@ -829,15 +828,15 @@ class _RoleWire(guild_models.Role, kw_only=True):
         if wire.colors is None:
             msgspec.structs.force_setattr(self, "colors", color_models.ColorGradient(primary_color=self.color))
 
-        if (tags := wire.app) is not None:
-            for key in ("bot_id", "integration_id", "subscription_listing_id"):
+        if (tags := wire.bot_id) is not None:
+            msgspec.structs.force_setattr(self, "bot_id", tags.bot_id)
+            for key in ("integration_id", "subscription_listing_id"):
                 if (value := getattr(tags, key)) is not None:
                     msgspec.structs.force_setattr(self, key, value)
 
             msgspec.structs.force_setattr(self, "is_premium_subscriber_role", tags.premium_subscriber is None)
             msgspec.structs.force_setattr(self, "is_available_for_purchase", tags.available_for_purchase is None)
             msgspec.structs.force_setattr(self, "is_guild_linked_role", tags.guild_connections is None)
-            msgspec.structs.force_setattr(self, "app", None)
 
         structs.retype(self, guild_models.Role)
         guild_models.Role.__post_init__(self)
@@ -849,7 +848,6 @@ class _VoiceStateWire(voice_models.VoiceState, kw_only=True):
         is_streaming: bool | None = msgspec.field(default=False, name="self_stream")
         member: _NestedMemberWire | None = None
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         wire: typing.Any = self
         # A guild ID passed in through the decode context takes precedence over the payload's.
@@ -867,7 +865,6 @@ class _VoiceStateWire(voice_models.VoiceState, kw_only=True):
             member.finish(guild_id)
 
         structs.retype(self, voice_models.VoiceState)
-        structs.AppAware.__post_init__(self)
 
 
 class _GuildCreateVoiceStateWire(_VoiceStateWire, kw_only=True):
@@ -953,23 +950,21 @@ def _fix_message_wire(message: message_models.PartialMessage, *, partial: bool) 
         message, "message_snapshots", [snapshot.build(builders) for snapshot in snapshots] if snapshots else []
     )
 
-    # Old messages still send `stickers` instead of `sticker_items`, decoded into the borrowed `app` slot.
+    # Old messages still send `stickers` instead of `sticker_items`.
     if wire.stickers is None:
-        stickers: typing.Any = wire.app if wire.app is not None else undefined.UNDEFINED if partial else []
+        legacy = wire._legacy_stickers  # noqa: SLF001 - our own decoding slot
+        stickers: typing.Any = legacy if legacy is not None else undefined.UNDEFINED if partial else []
         msgspec.structs.force_setattr(message, "stickers", stickers)
 
-    msgspec.structs.force_setattr(message, "app", None)
+    msgspec.structs.force_setattr(message, "_legacy_stickers", None)
 
     if metadata := wire.interaction_metadata:
         msgspec.structs.force_setattr(message, "interaction_metadata", builders.interaction_metadata(metadata))
 
-    structs.AppAware.__post_init__(message)
-
 
 class _PartialMessageWire(message_models.PartialMessage, kw_only=True):
     if not typing.TYPE_CHECKING:
-        # `app` isn't in the payload, so its slot takes the legacy `stickers` key until `__post_init__`.
-        app: list[sticker_models.PartialSticker] | None = msgspec.field(default=None, name="stickers")
+        _legacy_stickers: list[sticker_models.PartialSticker] | None = msgspec.field(default=None, name="stickers")
         stickers: list[sticker_models.PartialSticker] | None = msgspec.field(default=None, name="sticker_items")
         member: _MessageMemberWire | None = undefined.UNDEFINED
         user_mentions: list[user_models.UserImpl] | None = msgspec.field(default=None, name="mentions")
@@ -987,7 +982,6 @@ class _PartialMessageWire(message_models.PartialMessage, kw_only=True):
         components: list[typing.Any] | None = None
         interaction_metadata: typing.Any = None
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         _fix_message_wire(self, partial=True)
         structs.retype(self, message_models.PartialMessage)
@@ -995,8 +989,7 @@ class _PartialMessageWire(message_models.PartialMessage, kw_only=True):
 
 class _MessageWire(message_models.Message, kw_only=True):
     if not typing.TYPE_CHECKING:
-        # `app` isn't in the payload, so its slot takes the legacy `stickers` key until `__post_init__`.
-        app: list[sticker_models.PartialSticker] | None = msgspec.field(default=None, name="stickers")
+        _legacy_stickers: list[sticker_models.PartialSticker] | None = msgspec.field(default=None, name="stickers")
         stickers: list[sticker_models.PartialSticker] | None = msgspec.field(default=None, name="sticker_items")
         member: _MessageMemberWire | None = None
         user_mentions: list[user_models.UserImpl] | None = msgspec.field(default=None, name="mentions")
@@ -1015,7 +1008,6 @@ class _MessageWire(message_models.Message, kw_only=True):
         # Threads are dispatched on their type
         thread: typing.Any = None
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         _fix_message_wire(self, partial=False)
         wire: typing.Any = self
@@ -1365,13 +1357,11 @@ class _GatewayGuildWire(guild_models.GatewayGuild, kw_only=True):
     if not typing.TYPE_CHECKING:
         incidents: guild_models.GuildIncidents | None = msgspec.field(default=None, name="incidents_data")
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         if typing.cast("guild_models.GuildIncidents | None", self.incidents) is None:
             msgspec.structs.force_setattr(self, "incidents", guild_models.GuildIncidents())
 
         structs.retype(self, guild_models.GatewayGuild)
-        structs.AppAware.__post_init__(self)
 
 
 class _RESTGuildWire(guild_models.RESTGuild, kw_only=True):
@@ -1382,7 +1372,6 @@ class _RESTGuildWire(guild_models.RESTGuild, kw_only=True):
         stickers: list[sticker_models.GuildSticker]
         roles: list[_RoleWire]
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         wire: typing.Any = self
         if wire.incidents is None:
@@ -1399,7 +1388,6 @@ class _RESTGuildWire(guild_models.RESTGuild, kw_only=True):
         msgspec.structs.force_setattr(self, "stickers", {sticker.id: sticker for sticker in wire.stickers})
         msgspec.structs.force_setattr(self, "roles", {role.id: role for role in wire.roles})
         structs.retype(self, guild_models.RESTGuild)
-        structs.AppAware.__post_init__(self)
 
 
 class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
@@ -1889,9 +1877,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     ) -> typing.Mapping[snowflakes.Snowflake, guild_models.PartialRole]:
         roles: dict[snowflakes.Snowflake, guild_models.PartialRole] = {}
         for role_payload in payload:
-            role = guild_models.PartialRole(
-                app=self._app, id=snowflakes.Snowflake(role_payload["id"]), name=role_payload["name"]
-            )
+            role = guild_models.PartialRole(id=snowflakes.Snowflake(role_payload["id"]), name=role_payload["name"])
             roles[role.id] = role
 
         return roles
@@ -2010,7 +1996,6 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
                 raise errors.UnrecognisedEntityError(msg)
 
         return audit_log_models.AuditLogEntry(
-            app=self._app,
             id=entry_id,
             target_id=target_id,
             changes=changes,
@@ -2608,7 +2593,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     @typing_extensions.override
     def deserialize_vanity_url(self, payload: data_binding.JSONObject) -> invite_models.VanityURL:
         # Built by hand to keep the null code of guilds without a vanity URL, which InviteCode types as str.
-        return invite_models.VanityURL(app=self._app, code=payload["code"], uses=int(payload["uses"]))
+        return invite_models.VanityURL(code=payload["code"], uses=int(payload["uses"]))
 
     def _deserialize_invite(self, payload: data_binding.JSONObject, tp: type[InviteT]) -> InviteT:
         payload = {**payload, "roles": [_role_payload(role) for role in payload.get("roles") or ()]}
@@ -2729,17 +2714,17 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def deserialize_command_interaction(
         self, payload: data_binding.JSONObject
     ) -> command_interactions.CommandInteraction:
-        return self._convert_wire(payload, _CommandInteractionWire)
+        return self._convert_interaction(payload, _CommandInteractionWire)
 
     @typing_extensions.override
     def deserialize_autocomplete_interaction(
         self, payload: data_binding.JSONObject
     ) -> command_interactions.AutocompleteInteraction:
-        return self._convert_wire(payload, _AutocompleteInteractionWire)
+        return self._convert_interaction(payload, _AutocompleteInteractionWire)
 
     @typing_extensions.override
     def deserialize_modal_interaction(self, payload: data_binding.JSONObject) -> modal_interactions.ModalInteraction:
-        return self._convert_wire(payload, _ModalInteractionWire)
+        return self._convert_interaction(payload, _ModalInteractionWire)
 
     @typing_extensions.override
     def deserialize_interaction(
@@ -2748,7 +2733,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if isinstance(payload, msgspec.Raw):
             # The wire classes are a tagged union, so the type is dispatched while decoding.
             try:
-                return self._convert_wire(
+                return self._convert_interaction(
                     payload, typing.cast("type[base_interactions.PartialInteraction]", _INTERACTION_WIRES)
                 )
             except msgspec.ValidationError:
@@ -2815,7 +2800,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def deserialize_component_interaction(
         self, payload: data_binding.JSONObject
     ) -> component_interactions.ComponentInteraction:
-        return self._convert_wire(payload, _ComponentInteractionWire)
+        return self._convert_interaction(payload, _ComponentInteractionWire)
 
     @typing_extensions.override
     def deserialize_sticker_pack(self, payload: data_binding.JSONObject) -> sticker_models.StickerPack:
@@ -3037,6 +3022,13 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             return structs.convert(payload, tp, self._app, guild_id=guild_id)
         finally:
             _BUILDERS.reset(token)
+
+    def _convert_interaction(
+        self, payload: data_binding.JSONObject | msgspec.Raw, tp: type[InteractionT]
+    ) -> InteractionT:
+        interaction = self._convert_wire(payload, tp)
+        msgspec.structs.force_setattr(interaction, "app", self._app)
+        return interaction
 
     def _deserialize_interaction_metadata(
         self, payload: data_binding.JSONObject
@@ -3387,7 +3379,6 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             raise errors.UnrecognisedEntityError(unrecognized_entity_message)
 
         return auto_mod_models.AutoModRule(
-            app=self._app,
             id=snowflakes.Snowflake(payload["id"]),
             guild_id=snowflakes.Snowflake(payload["guild_id"]),
             name=payload["name"],

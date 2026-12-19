@@ -76,7 +76,6 @@ if typing.TYPE_CHECKING:
     from hikari import applications
     from hikari import channels as channels_
     from hikari import scheduled_events as scheduled_events_
-    from hikari import traits
     from hikari import users as users_
 
 ChannelT = typing.TypeVar("ChannelT", bound="channels_.PermissibleGuildChannel")
@@ -289,13 +288,8 @@ class BaseData(abc.ABC, typing.Generic[ValueT]):
     __slots__: typing.Sequence[str] = ()
 
     @abc.abstractmethod
-    def build_entity(self, app: traits.RESTAware, /) -> ValueT:
+    def build_entity(self) -> ValueT:
         """Build an entity object from this data object.
-
-        Parameters
-        ----------
-        app
-            The hikari application the built object should be bound to.
 
         Returns
         -------
@@ -375,7 +369,7 @@ class InviteData(BaseData[invites.InviteWithMetadata]):
     created_at: datetime.datetime
 
     @typing_extensions.override
-    def build_entity(self, app: traits.RESTAware, /) -> invites.InviteWithMetadata:
+    def build_entity(self) -> invites.InviteWithMetadata:
         return invites.InviteWithMetadata(
             code=self.code,
             type=self.type,
@@ -396,7 +390,6 @@ class InviteData(BaseData[invites.InviteWithMetadata]):
             approximate_active_member_count=None,
             channel=None,
             guild=None,
-            app=app,
             inviter=typing.cast("users_.UserImpl", self.inviter.object) if self.inviter else None,
             target_user=typing.cast("users_.UserImpl", self.target_user.object) if self.target_user else None,
             expires_at=self.created_at + self.max_age if self.max_age else None,
@@ -455,7 +448,7 @@ class MemberData(BaseData[guilds.Member]):
         return cls(member, user or RefCell(member.user))
 
     @typing_extensions.override
-    def build_entity(self, _: traits.RESTAware, /) -> guilds.Member:
+    def build_entity(self) -> guilds.Member:
         # The user cache shares this cell, and only ever holds full users for members.
         user = typing.cast("users_.UserImpl", self.user.object)
         if self.member.user is not user:
@@ -486,11 +479,11 @@ class KnownCustomEmojiData(BaseData[emojis.KnownCustomEmoji]):
         return cls(emoji, user)
 
     @typing_extensions.override
-    def build_entity(self, app: traits.RESTAware, /) -> emojis.KnownCustomEmoji:
+    def build_entity(self) -> emojis.KnownCustomEmoji:
         # The user cache shares this cell, and only ever holds full users for emojis.
         user = typing.cast("users_.UserImpl", self.user.object) if self.user else None
-        if self.emoji.user is not user or self.emoji.app is not app:
-            self.emoji = self.emoji.replace(app=app, user=user)
+        if self.emoji.user is not user:
+            self.emoji = self.emoji.replace(user=user)
 
         return self.emoji
 
@@ -514,7 +507,7 @@ class GuildStickerData(BaseData[stickers_.GuildSticker]):
         return cls(sticker, user)
 
     @typing_extensions.override
-    def build_entity(self, _: traits.RESTAware, /) -> stickers_.GuildSticker:
+    def build_entity(self) -> stickers_.GuildSticker:
         # The user cache shares this cell, and only ever holds full users for stickers.
         user = typing.cast("users_.UserImpl", self.user.object) if self.user else None
         if self.sticker.user is not user:
@@ -600,13 +593,13 @@ class MessageData(BaseData[messages.Message]):
         )
 
     @typing_extensions.override
-    def build_entity(self, app: traits.RESTAware, /) -> messages.Message:
+    def build_entity(self) -> messages.Message:
         # The user cache shares these cells, and only ever holds full users for messages.
         message = self.message
         author = typing.cast("users_.UserImpl", self.author.object)
         actor = typing.cast("users_.UserImpl", self.actor.object) if self.actor else None
-        member = self.member.object.build_entity(app) if self.member else None
-        referenced_message = self.referenced_message.object.build_entity(app) if self.referenced_message else None
+        member = self.member.object.build_entity() if self.member else None
+        referenced_message = self.referenced_message.object.build_entity() if self.referenced_message else None
 
         mention_cells = self.user_mentions
         user_mentions = message.user_mentions
@@ -621,7 +614,6 @@ class MessageData(BaseData[messages.Message]):
 
         if (
             mentions_changed
-            or message.app is not app
             or message.author is not author
             or message.actor is not actor
             or message.member is not member
@@ -635,7 +627,6 @@ class MessageData(BaseData[messages.Message]):
                 )
 
             message = self.message = message.replace(
-                app=app,
                 author=author,
                 actor=actor,
                 member=member,
@@ -677,10 +668,10 @@ class VoiceStateData(BaseData[voices.VoiceState]):
     member: RefCell[MemberData] | None
 
     @typing_extensions.override
-    def build_entity(self, app: traits.RESTAware, /) -> voices.VoiceState:
-        member = self.member.object.build_entity(app) if self.member else None
-        if self.voice_state.member is not member or self.voice_state.app is not app:
-            self.voice_state = self.voice_state.replace(app=app, member=member)
+    def build_entity(self) -> voices.VoiceState:
+        member = self.member.object.build_entity() if self.member else None
+        if self.voice_state.member is not member:
+            self.voice_state = self.voice_state.replace(member=member)
 
         return self.voice_state
 

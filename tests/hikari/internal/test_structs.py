@@ -38,11 +38,10 @@ class _Color(int, enums.Enum):
     RED = 1
 
 
-class _Thing(structs.AppAware, kw_only=True):
+class _Thing(structs.Model, kw_only=True):
     __repr_fields__ = ("id", "name")
 
     id: snowflakes.Snowflake
-    app: traits.RESTAware = structs.APP_FIELD
     name: str = msgspec.field(name="discord_name")
     color: _Color = _Color.RED
     note: undefined.UndefinedOr[str] = undefined.UNDEFINED
@@ -100,23 +99,20 @@ class TestModel:
             _Abstract()  # type: ignore[abstract]
 
     def test_copy(self):
-        thing = _Thing(id=snowflakes.Snowflake(1), name="a", app=object())  # type: ignore[arg-type]
+        thing = _Thing(id=snowflakes.Snowflake(1), name="a")
 
         copied = copy.copy(thing)
 
         assert copied == thing
-        assert copied.app is thing.app
 
-    def test_deepcopy_shares_app(self):
-        app = object()
-        holder = _Holder(thing=_Thing(id=snowflakes.Snowflake(1), name="a", app=app), things=[])  # type: ignore[arg-type]
+    def test_deepcopy(self):
+        holder = _Holder(thing=_Thing(id=snowflakes.Snowflake(1), name="a"), things=[])
 
         copied = copy.deepcopy(holder)
 
         assert copied == holder
         assert copied.things is not holder.things
         assert copied.thing is not holder.thing
-        assert copied.thing.app is app
 
 
 class TestDecHook:
@@ -151,26 +147,6 @@ class TestConvert:
 
         assert thing.note is undefined.UNDEFINED
 
-    def test_fills_app_in_nested_models(self):
-        app = object()
-        payload = {"thing": {"id": "1", "discord_name": "a"}, "things": [{"id": "2", "discord_name": "b"}]}
-
-        holder = structs.convert(payload, _Holder, app=app)  # type: ignore[arg-type]
-
-        assert holder.thing.app is app
-        assert holder.things[0].app is app
-
-    def test_app_key_in_payload_is_ignored(self):
-        app = object()
-
-        thing = structs.convert({"id": "1", "discord_name": "a", "app": "evil"}, _Thing, app=app)  # type: ignore[arg-type]
-
-        assert thing.app is app
-
-    def test_internal_app_key_in_payload_is_rejected(self):
-        with pytest.raises(msgspec.ValidationError):
-            structs.convert({"id": "1", "discord_name": "a", "__hikari_app__": "evil"}, _Thing, app=object())  # type: ignore[arg-type]
-
     def test_context_is_reset_afterwards(self):
         structs.convert({"id": "1", "discord_name": "a"}, _Thing, app=object())  # type: ignore[arg-type]
 
@@ -189,9 +165,3 @@ class TestConvert:
         holder = structs.convert(payload, _Holder, app=app)  # type: ignore[arg-type]
 
         assert holder.thing.id == 1
-        assert holder.thing.app is app
-
-    def test_manual_construction_keeps_given_app(self):
-        app = object()
-
-        assert _Thing(id=snowflakes.Snowflake(1), name="a", app=app).app is app  # type: ignore[arg-type]

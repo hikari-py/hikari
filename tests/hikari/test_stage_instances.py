@@ -36,7 +36,6 @@ class TestStageInstance:
     @pytest.fixture
     def stage_instance(self, mock_app):
         return stage_instances.StageInstance(
-            app=mock_app,
             id=snowflakes.Snowflake(123),
             channel_id=snowflakes.Snowflake(6969),
             guild_id=snowflakes.Snowflake(420),
@@ -48,9 +47,6 @@ class TestStageInstance:
 
     def test_id_property(self, stage_instance):
         assert stage_instance.id == 123
-
-    def test_app_property(self, stage_instance, mock_app):
-        assert stage_instance.app is mock_app
 
     def test_channel_id_property(self, stage_instance):
         assert stage_instance.channel_id == 6969

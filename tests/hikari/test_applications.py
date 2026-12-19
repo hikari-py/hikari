@@ -43,9 +43,6 @@ class TestTeamMember:
         user.banner_hash = "a_test2"
         return applications.TeamMember(membership_state=4, permissions=["*"], team_id=34123, user=user)
 
-    def test_app_property(self, model):
-        assert model.app is model.user.app
-
     def test_avatar_decoration_property(self, model):
         assert model.avatar_decoration is model.user.avatar_decoration
 
@@ -99,11 +96,11 @@ class TestTeam:
     @pytest.fixture
     def model(self):
         return applications.Team(
-            id=snowflakes.Snowflake(123), app=mock.Mock(), name="test", icon_hash="ahashicon", members={}, owner_id=0
+            id=snowflakes.Snowflake(123), name="test", icon_hash="ahashicon", members={}, owner_id=0
         )
 
     def test_str_operator(self):
-        team = applications.Team(id=696969, app=object(), name="test", icon_hash="", members={}, owner_id=0)
+        team = applications.Team(id=696969, name="test", icon_hash="", members={}, owner_id=0)
         assert str(team) == "Team test (696969)"
 
     def test_make_icon_url_format_set_to_deprecated_ext_argument_if_provided(self, model):
@@ -141,7 +138,6 @@ class TestApplication:
     @pytest.fixture
     def model(self):
         return applications.Application(
-            app=mock.Mock(),
             id=snowflakes.Snowflake(123),
             name="app",
             description=None,

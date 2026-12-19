@@ -210,7 +210,7 @@ class TestGatewayBot:
         assert bot._proxy_settings is proxy_settings
         assert bot._capabilities is capabilities
         assert bot._cache is cache.return_value
-        cache.assert_called_once_with(bot, cache_settings)
+        cache.assert_called_once_with(cache_settings)
         assert bot._event_manager is event_manager.return_value
         event_manager.assert_called_once_with(
             entity_factory.return_value,
@@ -265,7 +265,7 @@ class TestGatewayBot:
         http_settings.assert_called_once_with()
         assert bot._proxy_settings is proxy_settings.return_value
         proxy_settings.assert_called_once_with()
-        cache.assert_called_once_with(bot, cache_settings.return_value)
+        cache.assert_called_once_with(cache_settings.return_value)
         cache_settings.assert_called_once_with()
 
     def test_init_strips_token(self, token):

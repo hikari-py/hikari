@@ -26,18 +26,18 @@ __all__: typing.Sequence[str] = ("OwnUserUpdateEvent",)
 
 import typing
 
+from hikari import traits
 from hikari import users
 from hikari.api import shard as gateway_shard
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import typing_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import traits
 
 
 class OwnUserUpdateEvent(shard_events.ShardEvent, base_events.EventModel, kw_only=True):
     """Event fired when the account user is updated."""
+
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
 
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
@@ -50,9 +50,3 @@ class OwnUserUpdateEvent(shard_events.ShardEvent, base_events.EventModel, kw_onl
 
     user: users.OwnUser
     """This application user."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.user.app

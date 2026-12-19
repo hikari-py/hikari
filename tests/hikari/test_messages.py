@@ -119,7 +119,6 @@ class TestMessageApplication:
 @pytest.fixture
 def message():
     return messages.Message(
-        app=None,
         id=snowflakes.Snowflake(1234),
         channel_id=snowflakes.Snowflake(5678),
         guild_id=snowflakes.Snowflake(910112),
@@ -163,14 +162,13 @@ class TestMessage:
         assert message.make_link(123) == "https://discord.com/channels/123/456/789"
 
     def test_make_link_when_guild_is_none(self, message):
-        message = message.replace(app=mock.Mock(), id=789, channel_id=456)
+        message = message.replace(id=789, channel_id=456)
         assert message.make_link(None) == "https://discord.com/channels/@me/456/789"
 
 
 @pytest.fixture
 def message_reference():
     return messages.MessageReference(
-        app=None,
         guild_id=snowflakes.Snowflake(123),
         channel_id=snowflakes.Snowflake(456),
         id=snowflakes.Snowflake(789),
@@ -192,195 +190,3 @@ class TestMessageReference:
         message_reference = message_reference.replace(id=None)
         assert message_reference.message_link is None
         assert message_reference.channel_link == "https://discord.com/channels/123/456"
-
-
-@pytest.mark.asyncio
-class TestAsyncMessage:
-    async def test_fetch_channel(self, message):
-        message = message.replace(app=mock.AsyncMock(), channel_id=123)
-        await message.fetch_channel()
-        message.app.rest.fetch_channel.assert_awaited_once_with(123)
-
-    async def test_edit(self, message):
-        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
-        embed = object()
-        embeds = [object(), object()]
-        component = object()
-        components = object(), object()
-        attachment = object()
-        roles = [object()]
-        await message.edit(
-            content="test content",
-            embed=embed,
-            embeds=embeds,
-            attachment=attachment,
-            attachments=[attachment, attachment],
-            component=component,
-            components=components,
-            mentions_everyone=True,
-            mentions_reply=False,
-            user_mentions=False,
-            role_mentions=roles,
-            flags=messages.MessageFlag.URGENT,
-        )
-        message.app.rest.edit_message.assert_awaited_once_with(
-            message=123,
-            channel=456,
-            content="test content",
-            embed=embed,
-            embeds=embeds,
-            attachment=attachment,
-            attachments=[attachment, attachment],
-            component=component,
-            components=components,
-            mentions_everyone=True,
-            mentions_reply=False,
-            user_mentions=False,
-            role_mentions=roles,
-            flags=messages.MessageFlag.URGENT,
-        )
-
-    async def test_respond(self, message):
-        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
-        embed = object()
-        embeds = [object(), object()]
-        poll = object()
-        roles = [object()]
-        attachment = object()
-        attachments = [object()]
-        component = object()
-        components = object(), object()
-        reference_messsage = object()
-        await message.respond(
-            content="test content",
-            embed=embed,
-            embeds=embeds,
-            poll=poll,
-            attachment=attachment,
-            attachments=attachments,
-            component=component,
-            components=components,
-            sticker=123,
-            stickers=[543, 6542],
-            nonce="nonce",
-            tts=True,
-            reply=reference_messsage,
-            reply_must_exist=False,
-            mentions_everyone=True,
-            user_mentions=False,
-            role_mentions=roles,
-            mentions_reply=True,
-            flags=321123,
-        )
-        message.app.rest.create_message.assert_awaited_once_with(
-            channel=456,
-            content="test content",
-            embed=embed,
-            embeds=embeds,
-            poll=poll,
-            attachment=attachment,
-            attachments=attachments,
-            component=component,
-            components=components,
-            sticker=123,
-            stickers=[543, 6542],
-            nonce="nonce",
-            tts=True,
-            reply=reference_messsage,
-            reply_must_exist=False,
-            mentions_everyone=True,
-            user_mentions=False,
-            role_mentions=roles,
-            mentions_reply=True,
-            flags=321123,
-        )
-
-    async def test_respond_when_reply_is_True(self, message):
-        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
-        await message.respond(reply=True)
-        message.app.rest.create_message.assert_awaited_once_with(
-            channel=456,
-            content=undefined.UNDEFINED,
-            embed=undefined.UNDEFINED,
-            embeds=undefined.UNDEFINED,
-            poll=undefined.UNDEFINED,
-            attachment=undefined.UNDEFINED,
-            attachments=undefined.UNDEFINED,
-            component=undefined.UNDEFINED,
-            components=undefined.UNDEFINED,
-            sticker=undefined.UNDEFINED,
-            stickers=undefined.UNDEFINED,
-            nonce=undefined.UNDEFINED,
-            tts=undefined.UNDEFINED,
-            reply=message,
-            reply_must_exist=undefined.UNDEFINED,
-            mentions_everyone=undefined.UNDEFINED,
-            user_mentions=undefined.UNDEFINED,
-            role_mentions=undefined.UNDEFINED,
-            mentions_reply=undefined.UNDEFINED,
-            flags=undefined.UNDEFINED,
-        )
-
-    async def test_respond_when_reply_is_False(self, message):
-        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
-        await message.respond(reply=False)
-        message.app.rest.create_message.assert_awaited_once_with(
-            channel=456,
-            content=undefined.UNDEFINED,
-            embed=undefined.UNDEFINED,
-            embeds=undefined.UNDEFINED,
-            poll=undefined.UNDEFINED,
-            attachment=undefined.UNDEFINED,
-            attachments=undefined.UNDEFINED,
-            component=undefined.UNDEFINED,
-            components=undefined.UNDEFINED,
-            sticker=undefined.UNDEFINED,
-            stickers=undefined.UNDEFINED,
-            nonce=undefined.UNDEFINED,
-            tts=undefined.UNDEFINED,
-            reply=undefined.UNDEFINED,
-            reply_must_exist=undefined.UNDEFINED,
-            mentions_everyone=undefined.UNDEFINED,
-            user_mentions=undefined.UNDEFINED,
-            role_mentions=undefined.UNDEFINED,
-            mentions_reply=undefined.UNDEFINED,
-            flags=undefined.UNDEFINED,
-        )
-
-    async def test_delete(self, message):
-        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
-        await message.delete()
-        message.app.rest.delete_message.assert_awaited_once_with(456, 123)
-
-    async def test_add_reaction(self, message):
-        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
-        await message.add_reaction("👌", 123123)
-        message.app.rest.add_reaction.assert_awaited_once_with(channel=456, message=123, emoji="👌", emoji_id=123123)
-
-    async def test_remove_reaction(self, message):
-        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
-        await message.remove_reaction("👌", 341231)
-        message.app.rest.delete_my_reaction.assert_awaited_once_with(
-            channel=456, message=123, emoji="👌", emoji_id=341231
-        )
-
-    async def test_remove_reaction_with_user(self, message):
-        message = message.replace(app=mock.AsyncMock())
-        user = object()
-        message = message.replace(id=123, channel_id=456)
-        await message.remove_reaction("👌", 31231, user=user)
-        message.app.rest.delete_reaction.assert_awaited_once_with(
-            channel=456, message=123, emoji="👌", emoji_id=31231, user=user
-        )
-
-    async def test_remove_all_reactions(self, message):
-        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
-        await message.remove_all_reactions()
-        message.app.rest.delete_all_reactions.assert_awaited_once_with(channel=456, message=123)
-
-    async def test_remove_all_reactions_with_emoji(self, message):
-        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
-        await message.remove_all_reactions("👌", emoji_id=65655)
-        message.app.rest.delete_all_reactions_for_emoji.assert_awaited_once_with(
-            channel=456, message=123, emoji="👌", emoji_id=65655
-        )

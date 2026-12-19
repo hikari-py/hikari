@@ -33,7 +33,6 @@ import msgspec
 from hikari import colors
 from hikari import locales
 from hikari import snowflakes
-from hikari import traits
 from hikari import undefined
 from hikari import urls
 from hikari.internal import enums
@@ -47,12 +46,7 @@ if not typing.TYPE_CHECKING:
 if typing.TYPE_CHECKING:
     import typing_extensions  # noqa: TC004
 
-    from hikari import channels
-    from hikari import embeds as embeds_
     from hikari import files
-    from hikari import guilds
-    from hikari import messages
-    from hikari.api import special_endpoints
 
 
 @typing.final
@@ -282,16 +276,10 @@ class PartialUser(snowflakes.Unique, abc.ABC):
     This is used for endpoints and events that only expose partial user
     information.
 
-    For full user info, consider calling the [`hikari.users.PartialUser.fetch_self`][] method to perform an
-    API call.
+    For full user info, fetch the user with [`hikari.api.rest.RESTClient.fetch_user`][].
     """
 
     __slots__: typing.Sequence[str] = ()
-
-    @property
-    @abc.abstractmethod
-    def app(self) -> traits.RESTAware:
-        """Client application that models may use for procedures."""
 
     @property
     @abc.abstractmethod
@@ -383,235 +371,6 @@ class PartialUser(snowflakes.Unique, abc.ABC):
     def primary_guild(self) -> undefined.UndefinedNoneOr[PrimaryGuild]:
         """The users primary guild tag."""
 
-    async def fetch_dm_channel(self) -> channels.DMChannel:
-        """Fetch the DM channel for this user.
-
-        Returns
-        -------
-        hikari.channels.DMChannel
-            The requested channel.
-
-        Raises
-        ------
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.NotFoundError
-            If the user is not found.
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.create_dm_channel(self.id)
-
-    async def fetch_self(self) -> User:
-        """Get this user's up-to-date object by performing an API call.
-
-        Returns
-        -------
-        hikari.users.User
-            The requested user object.
-
-        Raises
-        ------
-        hikari.errors.NotFoundError
-            If the user is not found.
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.fetch_user(user=self.id)
-
-    async def send(
-        self,
-        content: undefined.UndefinedOr[typing.Any] = undefined.UNDEFINED,
-        *,
-        attachment: undefined.UndefinedOr[files.Resourceish] = undefined.UNDEFINED,
-        attachments: undefined.UndefinedOr[typing.Sequence[files.Resourceish]] = undefined.UNDEFINED,
-        component: undefined.UndefinedOr[special_endpoints.ComponentBuilder] = undefined.UNDEFINED,
-        components: undefined.UndefinedOr[typing.Sequence[special_endpoints.ComponentBuilder]] = undefined.UNDEFINED,
-        embed: undefined.UndefinedOr[embeds_.EmbedBuilder | embeds_.Embed] = undefined.UNDEFINED,
-        embeds: undefined.UndefinedOr[typing.Sequence[embeds_.EmbedBuilder | embeds_.Embed]] = undefined.UNDEFINED,
-        nonce: undefined.UndefinedOr[str] = undefined.UNDEFINED,
-        tts: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        reply: undefined.UndefinedOr[snowflakes.SnowflakeishOr[messages.PartialMessage]] = undefined.UNDEFINED,
-        reply_must_exist: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        mentions_reply: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        user_mentions: undefined.UndefinedOr[snowflakes.SnowflakeishSequence[PartialUser] | bool] = undefined.UNDEFINED,
-        role_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
-        ] = undefined.UNDEFINED,
-        flags: undefined.UndefinedType | int | messages.MessageFlag = undefined.UNDEFINED,
-    ) -> messages.Message:
-        """Send a message to this user in DM's.
-
-        Parameters
-        ----------
-        content
-            If provided, the message contents. If
-            [`hikari.undefined.UNDEFINED`][], then nothing will be sent
-            in the content. Any other value here will be cast to a
-            [`str`][].
-
-            If this is a [`hikari.embeds.EmbedBuilder`][] or [`hikari.embeds.Embed`][] and no `embed` nor `embeds` kwarg
-            is provided, then this will instead update the embed. This allows
-            for simpler syntax when sending an embed alone.
-
-            Likewise, if this is a [`hikari.files.Resource`][], then the
-            content is instead treated as an attachment if no `attachment` and
-            no `attachments` kwargs are provided.
-        attachment
-            If provided, the message attachment. This can be a resource,
-            or string of a path on your computer or a URL.
-
-            Attachments can be passed as many different things, to aid in
-            convenience.
-
-            - If a [`pathlib.PurePath`][] or [`str`][] to a valid URL, the
-                resource at the given URL will be streamed to Discord when
-                sending the message. Subclasses of
-                [`hikari.files.WebResource`][] such as
-                [`hikari.files.URL`][],
-                [`hikari.messages.Attachment`][],
-                [`hikari.emojis.Emoji`][],
-                [`hikari.embeds.EmbedResource`][], etc will also be uploaded this way.
-                This will use bit-inception, so only a small percentage of the
-                resource will remain in memory at any one time, thus aiding in
-                scalability.
-            - If a [`hikari.files.Bytes`][] is passed, or a [`str`][]
-                that contains a valid data URI is passed, then this is uploaded
-                with a randomized file name if not provided.
-            - If a [`hikari.files.File`][], [`pathlib.PurePath`][] or
-                [`str`][] that is an absolute or relative path to a file
-                on your file system is passed, then this resource is uploaded
-                as an attachment using non-blocking code internally and streamed
-                using bit-inception where possible. This depends on the
-                type of [`concurrent.futures.Executor`][] that is being used for
-                the application (default is a thread pool which supports this
-                behaviour).
-        attachments
-            If provided, the message attachments. These can be resources, or
-            strings consisting of paths on your computer or URLs.
-        component
-            If provided, builder object of the component to include in this message.
-        components
-            If provided, a sequence of the component builder objects to include
-            in this message.
-        embed
-            If provided, the message embed.
-        embeds
-            If provided, the message embeds.
-        tts
-            If provided, whether the message will be read out by a screen
-            reader using Discord's TTS (text-to-speech) system.
-        nonce
-            An arbitrary identifier to associate with the message. This
-            can be used to identify it later in received events. If provided,
-            this must be less than 32 bytes. If not provided, then
-            a null value is placed on the message instead. All users can
-            see this value.
-        reply
-            If provided, the message to reply to.
-        reply_must_exist
-            If provided, whether to error if the message being replied to does
-            not exist instead of sending as a normal (non-reply) message.
-
-            This will not do anything if not being used with `reply`.
-        mentions_everyone
-            If provided, whether the message should parse @everyone/@here
-            mentions.
-        mentions_reply
-            If provided, whether to mention the author of the message
-            that is being replied to.
-
-            This will not do anything if not being used with `reply`.
-        user_mentions
-            If provided, and [`True`][], all user mentions will be detected.
-            If provided, and [`False`][], all user mentions will be ignored
-            if appearing in the message body.
-            Alternatively this may be a collection of
-            [`hikari.snowflakes.Snowflake`][], or
-            [`hikari.users.PartialUser`][] derivatives to enforce mentioning
-            specific users.
-        role_mentions
-            If provided, and [`True`][], all role mentions will be detected.
-            If provided, and [`False`][], all role mentions will be ignored
-            if appearing in the message body.
-            Alternatively this may be a collection of
-            [`hikari.snowflakes.Snowflake`][], or
-            [`hikari.guilds.PartialRole`][] derivatives to enforce mentioning
-            specific roles.
-        flags
-            If provided, optional flags to set on the message. If
-            [`hikari.undefined.UNDEFINED`][], then nothing is changed.
-
-            Note that some flags may not be able to be set. Currently the only
-            flags that can be set are [`hikari.messages.MessageFlag.NONE`][]
-            and [`hikari.messages.MessageFlag.SUPPRESS_EMBEDS`][].
-
-        Returns
-        -------
-        hikari.messages.Message
-            The created message.
-
-        Raises
-        ------
-        ValueError
-            If more than 100 unique objects/entities are passed for
-            `role_mentions` or `user_mentions`.
-        TypeError
-            If both `attachment` and `attachments` are specified.
-        hikari.errors.BadRequestError
-            This may be raised in several discrete situations, such as messages
-            being empty with no attachments or embeds; messages with more than
-            2000 characters in them, embeds that exceed one of the many embed
-            limits; too many attachments; attachments that are too large;
-            invalid image URLs in embeds; `reply` not found or not in the same
-            channel; too many components.
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.ForbiddenError
-            If you are missing the [`hikari.permissions.Permissions.SEND_MESSAGES`][] in
-            the channel or the person you are trying to message has the DM's disabled.
-        hikari.errors.NotFoundError
-            If the user is not found.
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        channel_id = None
-        if isinstance(self.app, traits.CacheAware):
-            channel_id = self.app.cache.get_dm_channel_id(self.id)
-
-        if channel_id is None:
-            channel_id = (await self.fetch_dm_channel()).id
-
-        return await self.app.rest.create_message(
-            channel=channel_id,
-            content=content,
-            attachment=attachment,
-            attachments=attachments,
-            component=component,
-            components=components,
-            embed=embed,
-            embeds=embeds,
-            nonce=nonce,
-            tts=tts,
-            reply=reply,
-            reply_must_exist=reply_must_exist,
-            mentions_everyone=mentions_everyone,
-            user_mentions=user_mentions,
-            role_mentions=role_mentions,
-            mentions_reply=mentions_reply,
-            flags=flags,
-        )
-
 
 class User(PartialUser, abc.ABC):
     """Interface for any user-like object.
@@ -620,12 +379,6 @@ class User(PartialUser, abc.ABC):
     """
 
     __slots__: typing.Sequence[str] = ()
-
-    @property
-    @abc.abstractmethod
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        """Client application that models may use for procedures."""
 
     @property
     @abc.abstractmethod
@@ -860,7 +613,7 @@ class User(PartialUser, abc.ABC):
         )
 
 
-class PartialUserImpl(PartialUser, structs.AppAware, kw_only=True):
+class PartialUserImpl(PartialUser, structs.Model, kw_only=True):
     """Implementation for partial information about a user.
 
     This is pretty much the same as a normal user, but information may not be
@@ -880,9 +633,6 @@ class PartialUserImpl(PartialUser, structs.AppAware, kw_only=True):
 
     id: snowflakes.Snowflake
     """The ID of this user."""
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     discriminator: undefined.UndefinedOr[str] = undefined.UNDEFINED
     """Four-digit discriminator for the user if unmigrated.
@@ -1034,55 +784,3 @@ class OwnUser(UserImpl, kw_only=True):
 
     This will always be [`None`][] for bots.
     """
-
-    @typing_extensions.override
-    async def fetch_self(self) -> OwnUser:
-        """Get this user's up-to-date object.
-
-        Returns
-        -------
-        hikari.users.OwnUser
-            The requested user object.
-
-        Raises
-        ------
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.fetch_my_user()
-
-    @typing_extensions.override
-    async def fetch_dm_channel(self) -> typing.NoReturn:
-        msg = "Unable to fetch your own DM channel"
-        raise TypeError(msg)
-
-    @typing_extensions.override
-    async def send(
-        self,
-        content: undefined.UndefinedOr[typing.Any] = undefined.UNDEFINED,
-        *,
-        attachment: undefined.UndefinedOr[files.Resourceish] = undefined.UNDEFINED,
-        attachments: undefined.UndefinedOr[typing.Sequence[files.Resourceish]] = undefined.UNDEFINED,
-        component: undefined.UndefinedOr[special_endpoints.ComponentBuilder] = undefined.UNDEFINED,
-        components: undefined.UndefinedOr[typing.Sequence[special_endpoints.ComponentBuilder]] = undefined.UNDEFINED,
-        embed: undefined.UndefinedOr[embeds_.EmbedBuilder | embeds_.Embed] = undefined.UNDEFINED,
-        embeds: undefined.UndefinedOr[typing.Sequence[embeds_.EmbedBuilder | embeds_.Embed]] = undefined.UNDEFINED,
-        nonce: undefined.UndefinedOr[str] = undefined.UNDEFINED,
-        tts: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        reply: undefined.UndefinedOr[snowflakes.SnowflakeishOr[messages.PartialMessage]] = undefined.UNDEFINED,
-        reply_must_exist: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        mentions_reply: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        user_mentions: undefined.UndefinedOr[snowflakes.SnowflakeishSequence[PartialUser] | bool] = undefined.UNDEFINED,
-        role_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
-        ] = undefined.UNDEFINED,
-        flags: undefined.UndefinedType | int | messages.MessageFlag = undefined.UNDEFINED,
-    ) -> typing.NoReturn:
-        msg = "Unable to send a DM to yourself"
-        raise TypeError(msg)

@@ -57,18 +57,14 @@ class StubModel(snowflakes.Unique):
 
 class TestCacheImpl:
     @pytest.fixture
-    def app_impl(self):
-        return mock.Mock()
-
-    @pytest.fixture
-    def cache_impl(self, app_impl):
+    def cache_impl(self):
         return hikari_test_helpers.mock_class_namespace(cache_impl_.CacheImpl, slots_=False)(
-            app=app_impl, settings=config.CacheSettings()
+            settings=config.CacheSettings()
         )
 
-    def test__init___(self, app_impl):
+    def test__init___(self):
         with mock.patch.object(cache_impl_.CacheImpl, "_create_cache") as create_cache:
-            cache_impl_.CacheImpl(app_impl, config.CacheSettings())
+            cache_impl_.CacheImpl(config.CacheSettings())
 
         create_cache.assert_called_once_with()
 
@@ -140,7 +136,6 @@ class TestCacheImpl:
     def test__build_emoji(self, cache_impl):
         mock_user = mock.MagicMock(users.User)
         emoji_model = emojis.KnownCustomEmoji(
-            app=mock.Mock(),
             id=snowflakes.Snowflake(1233534234),
             name="OKOKOKOKOK",
             is_animated=True,
@@ -155,7 +150,6 @@ class TestCacheImpl:
 
         emoji = cache_impl._build_emoji(emoji_data)
 
-        assert emoji.app is cache_impl._app
         assert emoji.id == snowflakes.Snowflake(1233534234)
         assert emoji.name == "OKOKOKOKOK"
         assert emoji.guild_id == snowflakes.Snowflake(65234123)
@@ -168,7 +162,6 @@ class TestCacheImpl:
 
     def test__build_emoji_with_no_user(self, cache_impl):
         emoji_model = emojis.KnownCustomEmoji(
-            app=mock.Mock(),
             id=snowflakes.Snowflake(1233534234),
             name="OKOKOKOKOK",
             is_animated=True,
@@ -465,7 +458,6 @@ class TestCacheImpl:
         mock_user = mock.Mock(users.User, id=snowflakes.Snowflake(654234))
         mock_reffed_user = cache_utilities.RefCell(mock_user)
         emoji = emojis.KnownCustomEmoji(
-            app=cache_impl._app,
             id=snowflakes.Snowflake(5123123),
             name="A name",
             guild_id=snowflakes.Snowflake(65234),
@@ -494,7 +486,6 @@ class TestCacheImpl:
     def test_set_emoji_with_pre_cached_emoji(self, cache_impl):
         mock_user = mock.Mock(users.User, id=snowflakes.Snowflake(654234))
         emoji = emojis.KnownCustomEmoji(
-            app=cache_impl._app,
             id=snowflakes.Snowflake(5123123),
             name="A name",
             guild_id=snowflakes.Snowflake(65234),
@@ -1259,7 +1250,6 @@ class TestCacheImpl:
     def test_update_guild_keeps_gateway_only_fields(self, cache_impl):
         def make_guild(name: str = "guild", **kwargs: object) -> guilds.GatewayGuild:
             return guilds.GatewayGuild(
-                app=cache_impl._app,
                 id=snowflakes.Snowflake(123),
                 name=name,
                 features=[],
@@ -1348,7 +1338,6 @@ class TestCacheImpl:
 
         invite = cache_impl._build_invite(invite_data)
 
-        assert invite.app is cache_impl._app
         assert invite.code == "okokok"
         assert invite.guild is None
         assert invite.guild_id == snowflakes.Snowflake(965234)
@@ -2570,7 +2559,6 @@ class TestCacheImpl:
         mock_member = mock.Mock(guilds.Member, user=mock.Mock(users.User, id=snowflakes.Snowflake(7512312)))
         mock_member_data = mock.Mock(cache_utilities.MemberData, build_entity=mock.Mock(return_value=mock_member))
         voice_state = voices.VoiceState(
-            app=cache_impl._app,
             channel_id=snowflakes.Snowflake(4651234123),
             guild_id=snowflakes.Snowflake(54123123),
             user_id=snowflakes.Snowflake(7512312),
@@ -2590,7 +2578,6 @@ class TestCacheImpl:
         current_voice_state = cache_impl._build_voice_state(voice_state_data)
 
         mock_member_data.build_entity.assert_called_once()
-        assert current_voice_state.app is cache_impl._app
         assert current_voice_state.channel_id == snowflakes.Snowflake(4651234123)
         assert current_voice_state.guild_id == snowflakes.Snowflake(54123123)
         assert current_voice_state.is_guild_deafened is True
@@ -2811,7 +2798,6 @@ class TestCacheImpl:
         mock_member = object()
         mock_reffed_member = cache_utilities.RefCell(mock.Mock(member=mock_member))
         voice_state = voices.VoiceState(
-            app=None,
             channel_id=snowflakes.Snowflake(239211023123),
             guild_id=snowflakes.Snowflake(43123123),
             is_guild_muted=True,
@@ -2856,7 +2842,6 @@ class TestCacheImpl:
             guild_flags=guilds.GuildMemberFlags.NONE,
         )
         voice_state = voices.VoiceState(
-            app=cache_impl._app,
             channel_id=snowflakes.Snowflake(239211023123),
             guild_id=snowflakes.Snowflake(43123123),
             is_guild_muted=False,
@@ -2929,7 +2914,6 @@ class TestCacheImpl:
         mock_interaction_metadata = mock.Mock()
 
         message = messages.Message(
-            app=mock.Mock(),
             id=snowflakes.Snowflake(32123123),
             channel_id=snowflakes.Snowflake(3123123123),
             guild_id=snowflakes.Snowflake(5555555),
@@ -3018,7 +3002,6 @@ class TestCacheImpl:
 
     def test__build_message_with_null_fields(self, cache_impl):
         message = messages.Message(
-            app=mock.Mock(),
             id=snowflakes.Snowflake(32123123),
             channel_id=snowflakes.Snowflake(3123123123),
             guild_id=snowflakes.Snowflake(5555555),
@@ -3065,7 +3048,6 @@ class TestCacheImpl:
 
         result = cache_impl._build_message(cache_utilities.RefCell(message_data))
 
-        assert result.app is cache_impl._app
         assert result.channel_type is None
         assert result.actor is None
         assert result.member is None
@@ -3109,7 +3091,6 @@ class TestCacheImpl:
 
     @staticmethod
     def _make_message(
-        app,
         *,
         message_id,
         author,
@@ -3121,7 +3102,6 @@ class TestCacheImpl:
         referenced_message=None,
     ):
         return messages.Message(
-            app=app,
             id=snowflakes.Snowflake(message_id),
             channel_id=snowflakes.Snowflake(3123123123),
             guild_id=guild_id,
@@ -3160,9 +3140,7 @@ class TestCacheImpl:
 
     @staticmethod
     def _make_user(user_id=645234123, *, username="sharedname"):
-        return users.UserImpl(
-            id=snowflakes.Snowflake(user_id), discriminator="0", username=username, avatar_hash=None, app=None
-        )
+        return users.UserImpl(id=snowflakes.Snowflake(user_id), discriminator="0", username=username, avatar_hash=None)
 
     @staticmethod
     def _make_presence(user_id, emoji, *, guild_id=snowflakes.Snowflake(5555555)):
@@ -3173,7 +3151,6 @@ class TestCacheImpl:
             emoji=emoji,
         )
         return presences.MemberPresence(
-            app=None,
             user_id=snowflakes.Snowflake(user_id),
             guild_id=guild_id,
             visible_status=presences.Status.ONLINE,
@@ -3203,9 +3180,7 @@ class TestCacheImpl:
         cached_member = self._make_member(self._make_user())
         cache_impl.set_member(cached_member)
         author = self._make_user()
-        message = self._make_message(
-            cache_impl._app, message_id=32123132, author=author, member=self._make_member(author)
-        )
+        message = self._make_message(message_id=32123132, author=author, member=self._make_member(author))
 
         cache_impl.set_message(message)
 
@@ -3217,7 +3192,6 @@ class TestCacheImpl:
         cached_member = self._make_member(self._make_user(), guild_id=snowflakes.Snowflake(43123123))
         cache_impl.set_member(cached_member)
         voice_state = voices.VoiceState(
-            app=None,
             channel_id=snowflakes.Snowflake(239211023123),
             guild_id=snowflakes.Snowflake(43123123),
             is_guild_muted=False,
@@ -3238,10 +3212,8 @@ class TestCacheImpl:
         assert voice_state.member is cached_member
 
     def test_set_message_does_not_keep_uncached_referenced_message(self, cache_impl):
-        referenced = self._make_message(cache_impl._app, message_id=1, author=self._make_user(1))
-        message = self._make_message(
-            cache_impl._app, message_id=2, author=self._make_user(2), referenced_message=referenced
-        )
+        referenced = self._make_message(message_id=1, author=self._make_user(1))
+        message = self._make_message(message_id=2, author=self._make_user(2), referenced_message=referenced)
 
         cache_impl.set_message(message)
 
@@ -3282,7 +3254,6 @@ class TestCacheImpl:
         inline_member = self._make_member(standalone_author, guild_id=guild_id)
         cached_member = self._make_member(cached_member_user, guild_id=guild_id)
         message_1 = self._make_message(
-            cache_impl._app,
             message_id=32123100,
             author=standalone_author,
             guild_id=guild_id,
@@ -3292,12 +3263,7 @@ class TestCacheImpl:
             user_mentions={mentioned_user.id: mentioned_user},
         )
         message_2 = self._make_message(
-            cache_impl._app,
-            message_id=32123101,
-            author=cached_member_user,
-            guild_id=guild_id,
-            member=cached_member,
-            content="second",
+            message_id=32123101, author=cached_member_user, guild_id=guild_id, member=cached_member, content="second"
         )
 
         cache_impl.set_member(cached_member)
@@ -3365,13 +3331,10 @@ class TestCacheImpl:
 
         cached_member = self._make_member(cached_member_user, guild_id=guild_id)
         msg_1 = self._make_message(
-            cache_impl._app, message_id=32123201, author=cached_member_user, guild_id=guild_id, member=cached_member
+            message_id=32123201, author=cached_member_user, guild_id=guild_id, member=cached_member
         )
-        msg_2 = self._make_message(
-            cache_impl._app, message_id=32123202, author=user_2, guild_id=guild_id, referenced_message=msg_1
-        )
+        msg_2 = self._make_message(message_id=32123202, author=user_2, guild_id=guild_id, referenced_message=msg_1)
         msg_3 = self._make_message(
-            cache_impl._app,
             message_id=32123203,
             author=user_3,
             guild_id=guild_id,
@@ -3428,8 +3391,8 @@ class TestCacheImpl:
         assert cache_impl.get_user(cached_member_user.id) is None
         assert user_1_cell.ref_count == 0
 
-    def test_clear_messages_with_reply_chain_parent_in_referenced_messages(self, app_impl):
-        cache_impl = cache_impl_.CacheImpl(app=app_impl, settings=config.CacheSettings(max_messages=1))
+    def test_clear_messages_with_reply_chain_parent_in_referenced_messages(self):
+        cache_impl = cache_impl_.CacheImpl(settings=config.CacheSettings(max_messages=1))
         guild_id = snowflakes.Snowflake(5555555)
         cached_member_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
         user_2 = mock.MagicMock(users.User, id=snowflakes.Snowflake(222))
@@ -3438,13 +3401,10 @@ class TestCacheImpl:
 
         cached_member = self._make_member(cached_member_user, guild_id=guild_id)
         msg_1 = self._make_message(
-            app_impl, message_id=32123301, author=cached_member_user, guild_id=guild_id, member=cached_member
+            message_id=32123301, author=cached_member_user, guild_id=guild_id, member=cached_member
         )
-        msg_2 = self._make_message(
-            app_impl, message_id=32123302, author=user_2, guild_id=guild_id, referenced_message=msg_1
-        )
+        msg_2 = self._make_message(message_id=32123302, author=user_2, guild_id=guild_id, referenced_message=msg_1)
         msg_3 = self._make_message(
-            app_impl,
             message_id=32123303,
             author=user_3,
             guild_id=guild_id,
@@ -3571,7 +3531,6 @@ class TestCacheImpl:
         cache_impl._increment_ref_count = mock.Mock()
 
         message = self._make_message(
-            cache_impl._app,
             message_id=32123120,
             author=mock_author,
             actor=mock_actor,
@@ -3611,7 +3570,7 @@ class TestCacheImpl:
         getattr(cache_impl, target_mapping)[snowflakes.Snowflake(32123121)] = existing_ref
         cache_impl._set_user = mock.Mock(return_value=cache_utilities.RefCell(mock_author))
         cache_impl._increment_ref_count = mock.Mock()
-        message = self._make_message(cache_impl._app, message_id=32123121, author=mock_author, content="updated")
+        message = self._make_message(message_id=32123121, author=mock_author, content="updated")
 
         cache_impl.set_message(message)
 
@@ -3623,7 +3582,7 @@ class TestCacheImpl:
     def test_get_message_after_author_update_returns_new_author(self, cache_impl):
         old_author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
         new_author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
-        message = self._make_message(cache_impl._app, message_id=32123130, author=old_author)
+        message = self._make_message(message_id=32123130, author=old_author)
         cache_impl.set_message(message)
         assert cache_impl.get_message(message.id) is message
 
@@ -3637,7 +3596,7 @@ class TestCacheImpl:
     def test_get_message_after_member_update_returns_new_member(self, cache_impl):
         user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
         member = self._make_member(user)
-        message = self._make_message(cache_impl._app, message_id=32123131, author=user, member=member)
+        message = self._make_message(message_id=32123131, author=user, member=member)
         cache_impl.set_message(message)
         new_member = member.replace(nickname="new nick")
 
@@ -3649,7 +3608,7 @@ class TestCacheImpl:
         guild_id = snowflakes.Snowflake(5555555)
         mock_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
         member = self._make_member(mock_user, guild_id=guild_id)
-        message = self._make_message(cache_impl._app, message_id=32123125, author=mock_user, guild_id=guild_id)
+        message = self._make_message(message_id=32123125, author=mock_user, guild_id=guild_id)
 
         cache_impl.set_member(member)
         assert cache_impl._user_entries[mock_user.id].ref_count == 1
@@ -3664,14 +3623,14 @@ class TestCacheImpl:
         cache_impl.delete_member(guild_id, mock_user.id)
         assert cache_impl.get_user(mock_user.id) is None
 
-    def test_message_eviction_retains_cached_member_user(self, app_impl):
-        cache_impl = cache_impl_.CacheImpl(app=app_impl, settings=config.CacheSettings(max_messages=1))
+    def test_message_eviction_retains_cached_member_user(self):
+        cache_impl = cache_impl_.CacheImpl(settings=config.CacheSettings(max_messages=1))
         guild_id = snowflakes.Snowflake(5555555)
         mock_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
         mock_other_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(222))
         member = self._make_member(mock_user, guild_id=guild_id)
-        message_1 = self._make_message(app_impl, message_id=32123126, author=mock_user, guild_id=guild_id)
-        message_2 = self._make_message(app_impl, message_id=32123127, author=mock_other_user, guild_id=guild_id)
+        message_1 = self._make_message(message_id=32123126, author=mock_user, guild_id=guild_id)
+        message_2 = self._make_message(message_id=32123127, author=mock_other_user, guild_id=guild_id)
 
         cache_impl.set_member(member)
         cache_impl.set_message(message_1)
@@ -3687,7 +3646,6 @@ class TestCacheImpl:
         mock_author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
         mock_actor = mock.MagicMock(users.User, id=snowflakes.Snowflake(222))
         message = messages.Message(
-            app=cache_impl._app,
             id=snowflakes.Snowflake(32123123),
             channel_id=snowflakes.Snowflake(3123123123),
             guild_id=snowflakes.Snowflake(5555555),
@@ -3741,7 +3699,6 @@ class TestCacheImpl:
     def test_set_and_delete_message_without_actor(self, cache_impl):
         mock_author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
         message = messages.Message(
-            app=cache_impl._app,
             id=snowflakes.Snowflake(32123124),
             channel_id=snowflakes.Snowflake(3123123123),
             guild_id=snowflakes.Snowflake(5555555),
@@ -3803,10 +3760,9 @@ class TestCacheImpl:
     def test_update_message_for_partial_message(self, cache_impl):
         mock_author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
         mock_mentioned_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(333))
-        cache_impl.set_message(self._make_message(cache_impl._app, message_id=45312312, author=mock_author))
+        cache_impl.set_message(self._make_message(message_id=45312312, author=mock_author))
         edited_timestamp = datetime.datetime(2020, 8, 30, 7, 10, 9, 550233, tzinfo=datetime.UTC)
         update = messages.PartialMessage(
-            app=cache_impl._app,
             id=snowflakes.Snowflake(45312312),
             channel_id=snowflakes.Snowflake(3123123123),
             content="edited",

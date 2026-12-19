@@ -79,6 +79,7 @@ class TestGuildAvailableEvent:
     @pytest.fixture
     def event(self):
         return guild_events.GuildAvailableEvent(
+            app=mock.Mock(),
             shard=object(),
             guild=mock.Mock(guilds.Guild),
             emojis={},
@@ -91,9 +92,6 @@ class TestGuildAvailableEvent:
             threads={},
         )
 
-    def test_app_property(self, event):
-        assert event.app is event.guild.app
-
     def test_guild_id_property(self, event):
         event.guild.id = 123
         assert event.guild_id == 123
@@ -103,6 +101,7 @@ class TestGuildUpdateEvent:
     @pytest.fixture
     def event(self):
         return guild_events.GuildUpdateEvent(
+            app=mock.Mock(),
             shard=object(),
             guild=mock.Mock(guilds.Guild),
             old_guild=mock.Mock(guilds.Guild),
@@ -110,9 +109,6 @@ class TestGuildUpdateEvent:
             stickers={},
             roles={},
         )
-
-    def test_app_property(self, event):
-        assert event.app is event.guild.app
 
     def test_guild_id_property(self, event):
         event.guild.id = 123
@@ -128,22 +124,17 @@ class TestBanEvent:
     def event(self):
         return hikari_test_helpers.mock_class_namespace(guild_events.BanEvent)()
 
-    def test_app_property(self, event):
-        assert event.app is event.user.app
-
 
 class TestPresenceUpdateEvent:
     @pytest.fixture
     def event(self):
         return guild_events.PresenceUpdateEvent(
+            app=mock.Mock(),
             shard=object(),
             presence=mock.Mock(presences.MemberPresence),
             old_presence=mock.Mock(presences.MemberPresence),
             user=mock.Mock(),
         )
-
-    def test_app_property(self, event):
-        assert event.app is event.presence.app
 
     def test_user_id_property(self, event):
         event.presence.user_id = 123
@@ -184,10 +175,7 @@ class TestGuildStickersUpdateEvent:
 class TestAuditLogEntryCreateEvent:
     @pytest.fixture
     def event(self):
-        return guild_events.AuditLogEntryCreateEvent(shard=mock.Mock(), entry=mock.Mock())
-
-    def test_app_property(self, event):
-        assert event.app is event.entry.app
+        return guild_events.AuditLogEntryCreateEvent(app=mock.Mock(), shard=mock.Mock(), entry=mock.Mock())
 
     def test_guild_id_property(self, event):
         assert event.guild_id is event.entry.guild_id

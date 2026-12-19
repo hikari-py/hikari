@@ -40,7 +40,6 @@ from hikari import traits
 from hikari.api import shard as gateway_shard
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import typing_extensions
 
 
 @base_events.requires_intents(intents.Intents.AUTO_MODERATION_CONFIGURATION, intents.Intents.AUTO_MODERATION_EXECUTION)
@@ -54,22 +53,22 @@ class AutoModEvent(shard_events.ShardEvent, abc.ABC):
 class AutoModRuleCreateEvent(AutoModEvent, base_events.EventModel, kw_only=True):
     """Event that's fired when an auto-moderation rule is created."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
     rule: auto_mod.AutoModRule
     """Object of the auto-moderation rule which was created."""
 
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from BaseEvent>>.
-        return self.rule.app
-
 
 @base_events.requires_intents(intents.Intents.AUTO_MODERATION_CONFIGURATION)
 class AutoModRuleUpdateEvent(AutoModEvent, base_events.EventModel, kw_only=True):
     """Event that's fired when an auto-moderation rule is updated."""
+
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
 
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
@@ -77,28 +76,19 @@ class AutoModRuleUpdateEvent(AutoModEvent, base_events.EventModel, kw_only=True)
     rule: auto_mod.AutoModRule
     """Object of the auto-moderation rule which was updated."""
 
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from BaseEvent>>.
-        return self.rule.app
-
 
 @base_events.requires_intents(intents.Intents.AUTO_MODERATION_CONFIGURATION)
 class AutoModRuleDeleteEvent(AutoModEvent, base_events.EventModel, kw_only=True):
     """Event that's fired when an auto-moderation rule is deleted."""
+
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
 
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
     rule: auto_mod.AutoModRule
     """Object of the auto-moderation rule which was deleted."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from BaseEvent>>.
-        return self.rule.app
 
 
 @base_events.requires_intents(intents.Intents.AUTO_MODERATION_EXECUTION)

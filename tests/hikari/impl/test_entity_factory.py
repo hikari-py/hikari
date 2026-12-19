@@ -565,7 +565,6 @@ class TestGatewayGuildDefinition:
         )
 
         guild = guild_definition.guild()
-        assert guild.app is mock_app
         assert guild.id == 265828729970753537
         assert guild.name == "L33t guild"
         assert guild.icon_hash == "1a2b3c4d"
@@ -1094,7 +1093,6 @@ class TestEntityFactoryImpl:
     ):
         application = entity_factory_impl.deserialize_application(application_payload)
 
-        assert application.app is mock_app
         assert application.id == 209333111222
         assert application.name == "Dream Sweet in Sea Major"
         assert application.description == "I am an application"
@@ -1165,7 +1163,6 @@ class TestEntityFactoryImpl:
             application_models.ApplicationEventWebhookType.APPLICATION_AUTHORIZED
         ]
         assert application.guild_id == 4949494949
-        assert application.guild.app is mock_app
         assert application.guild.id == 4949494949
         assert application.guild.name == "Hikari Support"
         assert application.guild.icon_hash == "supporticon"
@@ -1711,7 +1708,6 @@ class TestEntityFactoryImpl:
             audit_log_entry_payload, guild_id=snowflakes.Snowflake(123321)
         )
 
-        assert entry.app is mock_app
         assert entry.id == 694026906592477214
         assert entry.target_id == 115590097100865541
         assert entry.user_id == 560984860634644482
@@ -1728,13 +1724,11 @@ class TestEntityFactoryImpl:
 
         assert len(change.new_value) == 1
         role = change.new_value[568651298858074123]
-        role.app is mock_app
         role.id == 568651298858074123
         role.name == "Casual"
 
         assert len(change.old_value) == 1
         role = change.old_value[123123123312312]
-        role.app is mock_app
         role.id == 123123123312312
         role.name == "aRole"
 
@@ -1947,7 +1941,6 @@ class TestEntityFactoryImpl:
 
     def test_deserialize_channel_follow(self, entity_factory_impl, mock_app):
         follow = entity_factory_impl.deserialize_channel_follow({"channel_id": "41231", "webhook_id": "939393"})
-        assert follow.app is mock_app
         assert follow.channel_id == 41231
         assert follow.webhook_id == 939393
 
@@ -1981,7 +1974,6 @@ class TestEntityFactoryImpl:
 
     def test_deserialize_partial_channel(self, entity_factory_impl, mock_app, partial_channel_payload):
         partial_channel = entity_factory_impl.deserialize_partial_channel(partial_channel_payload)
-        assert partial_channel.app is mock_app
         assert partial_channel.id == 561884984214814750
         assert partial_channel.name == "general"
         assert partial_channel.type == channel_models.ChannelType.GUILD_TEXT
@@ -1996,7 +1988,6 @@ class TestEntityFactoryImpl:
 
     def test_deserialize_dm_channel(self, entity_factory_impl, mock_app, dm_channel_payload, user_payload):
         dm_channel = entity_factory_impl.deserialize_dm(dm_channel_payload)
-        assert dm_channel.app is mock_app
         assert dm_channel.id == 123
         assert dm_channel.name is None
         assert dm_channel.last_message_id == 456
@@ -2031,7 +2022,6 @@ class TestEntityFactoryImpl:
 
     def test_deserialize_group_dm_channel(self, entity_factory_impl, mock_app, group_dm_channel_payload, user_payload):
         group_dm = entity_factory_impl.deserialize_group_dm(group_dm_channel_payload)
-        assert group_dm.app is mock_app
         assert group_dm.id == 123
         assert group_dm.name == "Secret Developer Group"
         assert group_dm.icon_hash == "123asdf123adsf"
@@ -2084,7 +2074,6 @@ class TestEntityFactoryImpl:
         self, entity_factory_impl, mock_app, guild_category_payload, permission_overwrite_payload
     ):
         guild_category = entity_factory_impl.deserialize_guild_category(guild_category_payload)
-        assert guild_category.app is mock_app
         assert guild_category.id == 123
         assert guild_category.name == "Test"
         assert guild_category.type == channel_models.ChannelType.GUILD_CATEGORY
@@ -2133,7 +2122,6 @@ class TestEntityFactoryImpl:
         self, entity_factory_impl, mock_app, guild_text_channel_payload, permission_overwrite_payload
     ):
         guild_text_channel = entity_factory_impl.deserialize_guild_text_channel(guild_text_channel_payload)
-        assert guild_text_channel.app is mock_app
         assert guild_text_channel.id == 123
         assert guild_text_channel.name == "general"
         assert guild_text_channel.type == channel_models.ChannelType.GUILD_TEXT
@@ -2204,7 +2192,6 @@ class TestEntityFactoryImpl:
         self, entity_factory_impl, mock_app, guild_news_channel_payload, permission_overwrite_payload
     ):
         news_channel = entity_factory_impl.deserialize_guild_news_channel(guild_news_channel_payload)
-        assert news_channel.app is mock_app
         assert news_channel.id == 7777
         assert news_channel.name == "Important Announcements"
         assert news_channel.type == channel_models.ChannelType.GUILD_NEWS
@@ -2439,7 +2426,6 @@ class TestEntityFactoryImpl:
         self, entity_factory_impl, mock_app, guild_forum_channel_payload, permission_overwrite_payload
     ):
         forum_channel = entity_factory_impl.deserialize_guild_forum_channel(guild_forum_channel_payload)
-        assert forum_channel.app is mock_app
         assert forum_channel.id == 961367432532987974
         assert forum_channel.name == "testing_forum_channel"
         assert forum_channel.topic == "A fun place to discuss fun stuff!"
@@ -2524,7 +2510,6 @@ class TestEntityFactoryImpl:
         guild_forum_channel_payload["type"] = 16
 
         media_channel = entity_factory_impl.deserialize_guild_media_channel(guild_forum_channel_payload)
-        assert media_channel.app is mock_app
         assert media_channel.id == 961367432532987974
         assert media_channel.name == "testing_forum_channel"
         assert media_channel.topic == "A fun place to discuss fun stuff!"
@@ -2721,7 +2706,6 @@ class TestEntityFactoryImpl:
         thread = entity_factory_impl.deserialize_guild_news_thread(guild_news_thread_payload)
 
         assert thread.id == 946900871160164393
-        assert thread.app is mock_app
         assert thread.guild_id == 574921006817476608
         assert thread.parent_id == 881729820747268137
         assert thread.owner_id == 115590097100865541
@@ -2803,7 +2787,6 @@ class TestEntityFactoryImpl:
         thread = entity_factory_impl.deserialize_guild_public_thread(guild_public_thread_payload)
 
         assert thread.id == 947643783913308301
-        assert thread.app is mock_app
         assert thread.guild_id == 574921006817476608
         assert thread.parent_id == 744183190998089820
         assert thread.owner_id == 115590097100865541
@@ -2890,7 +2873,6 @@ class TestEntityFactoryImpl:
         thread = entity_factory_impl.deserialize_guild_private_thread(guild_private_thread_payload)
 
         assert thread.id == 947690637610844210
-        assert thread.app is mock_app
         assert thread.guild_id == 574921006817476608
         assert thread.parent_id == 744183190998089820
         assert thread.owner_id == 115590097100865541
@@ -3495,7 +3477,6 @@ class TestEntityFactoryImpl:
         emoji = entity_factory_impl.deserialize_known_custom_emoji(
             known_custom_emoji_payload, guild_id=snowflakes.Snowflake(1235123)
         )
-        assert emoji.app is mock_app
         assert emoji.id == 12345
         assert emoji.guild_id == 1235123
         assert emoji.name == "testing"
@@ -3563,7 +3544,6 @@ class TestEntityFactoryImpl:
 
     def test_deserialize_widget_embed(self, entity_factory_impl, mock_app, guild_embed_payload):
         guild_embed = entity_factory_impl.deserialize_guild_widget(guild_embed_payload)
-        assert guild_embed.app is mock_app
         assert guild_embed.channel_id == 123123123
         assert guild_embed.is_enabled is True
         assert isinstance(guild_embed, guild_models.GuildWidget)
@@ -3714,7 +3694,6 @@ class TestEntityFactoryImpl:
     def test_deserialize_member(self, entity_factory_impl, mock_app, member_payload, user_payload):
         member_payload = {**member_payload, "guild_id": "76543325"}
         member = entity_factory_impl.deserialize_member(member_payload)
-        assert member.app is mock_app
         assert member.guild_id == 76543325
         assert member.guild_avatar_hash == "estrogen"
         assert member.user == entity_factory_impl.deserialize_user(user_payload)
@@ -3739,7 +3718,6 @@ class TestEntityFactoryImpl:
         member_payload = {**member_payload, "guild_id": "76543325"}
         member_payload["roles"] = [11111, 22222, 76543325, 33333, 44444]
         member = entity_factory_impl.deserialize_member(member_payload)
-        assert member.app is mock_app
         assert member.guild_id == 76543325
         assert member.user == entity_factory_impl.deserialize_user(user_payload)
         assert member.nickname == "foobarbaz"
@@ -3813,7 +3791,6 @@ class TestEntityFactoryImpl:
         assert role == entity_factory_impl.deserialize_role(guild_role_payload, guild_id=guild_id)
         assert type(role) is guild_models.Role
         assert role.guild_id == guild_id
-        assert role.app is entity_factory_impl.app
 
     @pytest.mark.parametrize("as_raw", [False, True])
     def test_deserialize_roles(self, entity_factory_impl, guild_role_payload, as_raw):
@@ -3833,7 +3810,6 @@ class TestEntityFactoryImpl:
 
     def test_deserialize_role(self, entity_factory_impl, mock_app, guild_role_payload):
         guild_role = entity_factory_impl.deserialize_role(guild_role_payload, guild_id=snowflakes.Snowflake(76534453))
-        assert guild_role.app is mock_app
         assert guild_role.id == 41771983423143936
         assert guild_role.guild_id == 76534453
         assert guild_role.name == "WE DEM BOYZZ!!!!!!"
@@ -4077,7 +4053,6 @@ class TestEntityFactoryImpl:
         self, entity_factory_impl, mock_app, guild_preview_payload, known_custom_emoji_payload
     ):
         guild_preview = entity_factory_impl.deserialize_guild_preview(guild_preview_payload)
-        assert guild_preview.app is mock_app
         assert guild_preview.id == 152559372126519269
         assert guild_preview.name == "Isopropyl"
         assert guild_preview.icon_hash == "d4a983885dsaa7691ce8bcaaf945a"
@@ -4211,7 +4186,6 @@ class TestEntityFactoryImpl:
         guild_sticker_payload,
     ):
         guild = entity_factory_impl.deserialize_rest_guild(rest_guild_payload)
-        assert guild.app is mock_app
         assert guild.id == 265828729970753537
         assert guild.name == "L33t guild"
         assert guild.icon_hash == "1a2b3c4d"
@@ -4467,7 +4441,6 @@ class TestEntityFactoryImpl:
             gateway_guild_payload, user_id=snowflakes.Snowflake(43123)
         )
         guild = guild_definition.guild()
-        assert guild.app is mock_app
         assert guild.id == 265828729970753537
         assert guild.name == "L33t guild"
         assert guild.icon_hash == "1a2b3c4d"
@@ -4729,7 +4702,6 @@ class TestEntityFactoryImpl:
     def test_deserialize_slash_command(self, entity_factory_impl, mock_app, slash_command_payload):
         command = entity_factory_impl.deserialize_slash_command(payload=slash_command_payload)
 
-        assert command.app is mock_app
         assert command.id == 1231231231
         assert command.application_id == 12354123
         assert command.guild_id == 49949494
@@ -6041,7 +6013,6 @@ class TestEntityFactoryImpl:
 
     def test_deserialize_vanity_url(self, entity_factory_impl, mock_app, vanity_url_payload):
         vanity_url = entity_factory_impl.deserialize_vanity_url(vanity_url_payload)
-        assert vanity_url.app is mock_app
         assert vanity_url.code == "iamacode"
         assert vanity_url.uses == 42
         assert isinstance(vanity_url, invite_models.VanityURL)
@@ -6117,7 +6088,6 @@ class TestEntityFactoryImpl:
         application_payload,
     ):
         invite = entity_factory_impl.deserialize_invite(invite_payload)
-        assert invite.app is mock_app
         assert invite.code == "aCode"
         # InviteGuild
         assert invite.guild.id == 56188492224814744
@@ -6151,7 +6121,6 @@ class TestEntityFactoryImpl:
 
         # InviteApplication
         application = invite.target_application
-        assert application.app is mock_app
         assert application.id == 773336526917861400
         assert application.name == "Betrayal.io"
         assert application.description == "Play inside Discord with your friends!"
@@ -6166,7 +6135,6 @@ class TestEntityFactoryImpl:
         # InviteRole
         assert len(invite.roles) == 1
         role = invite.roles[0]
-        assert role.app is mock_app
         assert role.id == 41771983423143936
         assert role.name == "WE DEM BOYZZ!!!!!!"
         assert role.position == 1
@@ -6345,7 +6313,6 @@ class TestEntityFactoryImpl:
         invite_application_payload,
     ):
         invite_with_metadata = entity_factory_impl.deserialize_invite_with_metadata(invite_with_metadata_payload)
-        assert invite_with_metadata.app is mock_app
         assert invite_with_metadata.code == "aCode"
         # InviteGuild
         assert invite_with_metadata.guild.id == 56188492224814744
@@ -6380,7 +6347,6 @@ class TestEntityFactoryImpl:
 
         # InviteApplication
         application = invite_with_metadata.target_application
-        assert application.app is mock_app
         assert application.id == 773336526917861400
         assert application.name == "Betrayal.io"
         assert application.description == "Play inside Discord with your friends!"
@@ -7375,7 +7341,6 @@ class TestEntityFactoryImpl:
     ):
         partial_message = entity_factory_impl.deserialize_partial_message(message_payload)
 
-        assert partial_message.app is mock_app
         assert partial_message.id == 123
         assert partial_message.channel_id == 456
         assert partial_message.guild_id == 678
@@ -7426,7 +7391,6 @@ class TestEntityFactoryImpl:
         assert partial_message.application.cover_image_hash == "58982a23790c4f22787b05d3be38a026"
         assert isinstance(partial_message.application, message_models.MessageApplication)
         # MessageReference
-        assert partial_message.message_reference.app is mock_app
         assert partial_message.message_reference.id == 306588351130107906
         assert partial_message.message_reference.channel_id == 278325129692446722
         assert partial_message.message_reference.guild_id == 278325129692446720
@@ -7515,7 +7479,6 @@ class TestEntityFactoryImpl:
     def test_deserialize_partial_message_with_unset_fields(self, entity_factory_impl, mock_app):
         partial_message = entity_factory_impl.deserialize_partial_message({"id": 123, "channel_id": 456})
 
-        assert partial_message.app is mock_app
         assert partial_message.id == 123
         assert partial_message.channel_id == 456
         assert partial_message.guild_id is None
@@ -7712,7 +7675,6 @@ class TestEntityFactoryImpl:
     ):
         message = entity_factory_impl.deserialize_message(message_payload)
 
-        assert message.app is mock_app
         assert message.id == 123
         assert message.channel_id == 456
         assert message.channel_type is channel_models.ChannelType.GUILD_TEXT
@@ -7780,7 +7742,6 @@ class TestEntityFactoryImpl:
         assert isinstance(message.application, message_models.MessageApplication)
 
         # MessageReference
-        assert message.message_reference.app is mock_app
         assert message.message_reference.id == 306588351130107906
         assert message.message_reference.channel_id == 278325129692446722
         assert message.message_reference.guild_id == 278325129692446720
@@ -7906,7 +7867,6 @@ class TestEntityFactoryImpl:
         }
 
         message = entity_factory_impl.deserialize_message(message_payload)
-        assert message.app is mock_app
         assert message.content is None
         assert message.channel_type is None
         assert message.guild_id is None
@@ -7966,7 +7926,6 @@ class TestEntityFactoryImpl:
         from_raw = entity_factory_impl.deserialize_message(_maybe_raw(message_payload, True))
 
         assert _deep_fields(from_raw) == _deep_fields(from_dict)
-        assert from_raw.app is from_dict.app
 
     @pytest.mark.parametrize("legacy_stickers", [False, True])
     def test_deserialize_partial_message_from_raw_matches_dict(
@@ -8052,7 +8011,6 @@ class TestEntityFactoryImpl:
         self, entity_factory_impl, mock_app, member_presence_payload, custom_emoji_payload, user_payload, as_raw
     ):
         presence = entity_factory_impl.deserialize_member_presence(_maybe_raw(member_presence_payload, as_raw))
-        assert presence.app is mock_app
         assert presence.user_id == 115590097100865541
         assert presence.guild_id == 44004040
         assert presence.visible_status == presence_models.Status.DO_NOT_DISTURB
@@ -8309,7 +8267,6 @@ class TestEntityFactoryImpl:
         user_payload: dict[str, typing.Any],
     ):
         event = entity_factory_impl.deserialize_scheduled_external_event(scheduled_external_event_payload)
-        assert event.app is mock_app
         assert event.id == 9497609168686982223
         assert event.guild_id == 1525593721265219296
         assert event.name == "bleep"
@@ -8435,7 +8392,6 @@ class TestEntityFactoryImpl:
     ):
         event = entity_factory_impl.deserialize_scheduled_stage_event(scheduled_stage_event_payload)
 
-        assert event.app is mock_app
         assert event.id == 9497014470822052443
         assert event.guild_id == 1525593721265192962
         assert event.channel_id == 9492384510463386001
@@ -8517,7 +8473,6 @@ class TestEntityFactoryImpl:
     ):
         event = entity_factory_impl.deserialize_scheduled_voice_event(scheduled_voice_event_payload)
 
-        assert event.app is mock_app
         assert event.id == 949760834287063133
         assert event.guild_id == 152559372126519296
         assert event.channel_id == 152559372126519297
@@ -8673,7 +8628,6 @@ class TestEntityFactoryImpl:
         self, entity_factory_impl, mock_app, template_payload, user_payload, guild_text_channel_payload
     ):
         template = entity_factory_impl.deserialize_template(template_payload)
-        assert template.app is mock_app
         assert template.code == "4rDaewUKeYVj"
         assert template.name == "ttt"
         assert template.description == "eee"
@@ -8683,7 +8637,6 @@ class TestEntityFactoryImpl:
         assert template.updated_at == datetime.datetime(2020, 12, 15, 1, 57, 35, tzinfo=datetime.UTC)
 
         # TemplateGuild
-        assert template.source_guild.app is mock_app
         assert template.source_guild.id == 574921006817476608
         assert template.source_guild.icon_hash == "27b75989b5b42aba51346a6b69d8fcfe"
         assert template.source_guild.name == "hikari"
@@ -8701,7 +8654,6 @@ class TestEntityFactoryImpl:
         # TemplateRole
         assert len(template.source_guild.roles) == 1
         role = template.source_guild.roles[33]
-        assert role.app is mock_app
         assert role.id == 33
         assert role.name == "@everyone"
         assert role.permissions == permission_models.Permissions(104189505)
@@ -8811,7 +8763,6 @@ class TestEntityFactoryImpl:
 
     def test_deserialize_user(self, entity_factory_impl, mock_app, user_payload, primary_guild_payload):
         user = entity_factory_impl.deserialize_user(user_payload)
-        assert user.app is mock_app
         assert user.id == 115590097100865541
         assert user.username == "nyaa"
         assert user.avatar_hash == "b3b24c6d7cbcdec129d5d537067061a8"
@@ -8866,7 +8817,6 @@ class TestEntityFactoryImpl:
 
     def test_deserialize_my_user(self, entity_factory_impl, mock_app, my_user_payload, primary_guild_payload):
         my_user = entity_factory_impl.deserialize_my_user(my_user_payload)
-        assert my_user.app is mock_app
         assert my_user.id == 379953393319542784
         assert my_user.username == "qt pi"
         assert my_user.global_name == "blahaj"
@@ -8902,7 +8852,6 @@ class TestEntityFactoryImpl:
             }
         )
         assert my_user.global_name is None
-        assert my_user.app is mock_app
         assert my_user.banner_hash is None
         assert my_user.accent_color is None
         assert my_user.is_bot is False
@@ -8931,7 +8880,6 @@ class TestEntityFactoryImpl:
         self, entity_factory_impl, mock_app, voice_state_payload, member_payload
     ):
         voice_state = entity_factory_impl.deserialize_voice_state(voice_state_payload)
-        assert voice_state.app is mock_app
         assert voice_state.guild_id == 929292929292992
         assert voice_state.channel_id == 157733188964188161
         assert voice_state.user_id == 115590097100865541
@@ -9068,7 +9016,6 @@ class TestEntityFactoryImpl:
     def test_deserialize_incoming_webhook(self, entity_factory_impl, mock_app, incoming_webhook_payload, user_payload):
         webhook = entity_factory_impl.deserialize_incoming_webhook(incoming_webhook_payload)
 
-        assert webhook.app is mock_app
         assert webhook.name == "test webhook"
         assert webhook.type is webhook_models.WebhookType.INCOMING
         assert webhook.channel_id == 199737254929760256
@@ -9107,7 +9054,6 @@ class TestEntityFactoryImpl:
     ):
         webhook = entity_factory_impl.deserialize_channel_follower_webhook(follower_webhook_payload)
 
-        assert webhook.app is mock_app
         assert webhook.type is webhook_models.WebhookType.CHANNEL_FOLLOWER
         assert webhook.id == 752831914402115456
         assert webhook.name == "Guildy name"
@@ -9116,7 +9062,6 @@ class TestEntityFactoryImpl:
         assert webhook.guild_id == 56188498421443265
         assert webhook.application_id == 312123123
 
-        assert webhook.source_guild.app is mock_app
         assert webhook.source_guild.id == 56188498421476534
         assert webhook.source_guild.name == "Guildy name"
         assert webhook.source_guild.icon_hash == "bb71f469c158984e265093a81b3397fb"
@@ -9159,7 +9104,6 @@ class TestEntityFactoryImpl:
     def test_deserialize_application_webhook(self, entity_factory_impl, mock_app, application_webhook_payload):
         webhook = entity_factory_impl.deserialize_application_webhook(application_webhook_payload)
 
-        assert webhook.app is mock_app
         assert webhook.type is webhook_models.WebhookType.APPLICATION
         assert webhook.id == 658822586720976555
         assert webhook.name == "Clyde"
@@ -9308,7 +9252,6 @@ class TestEntityFactoryImpl:
     def test_deserialize_stage_instance(self, entity_factory_impl, stage_instance_payload, mock_app):
         stage_instance = entity_factory_impl.deserialize_stage_instance(stage_instance_payload)
 
-        assert stage_instance.app is mock_app
         assert stage_instance.id == 840647391636226060
         assert stage_instance.channel_id == 733488538393510049
         assert stage_instance.guild_id == 197038439483310086

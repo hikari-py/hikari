@@ -127,6 +127,9 @@ class TypingEvent(shard_events.ShardEvent, abc.ABC):
 class GuildTypingEvent(TypingEvent, base_events.EventModel, kw_only=True):
     """Event fired when a user starts typing in a guild channel."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard", "channel_id", "guild_id")
 
     shard: gateway_shard.GatewayShard
@@ -143,12 +146,6 @@ class GuildTypingEvent(TypingEvent, base_events.EventModel, kw_only=True):
 
     member: guilds.Member
     """Object of the member who triggered this typing event."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.member.app
 
     @property
     @typing_extensions.override

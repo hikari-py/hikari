@@ -47,7 +47,6 @@ from hikari import emojis as emojis_
 from hikari import guilds
 from hikari import scheduled_events as scheduled_events_
 from hikari import snowflakes
-from hikari import traits
 from hikari import undefined
 from hikari import urls
 from hikari import users
@@ -112,13 +111,10 @@ class InviteCode(abc.ABC):
         return f"https://discord.gg/{self.code}"
 
 
-class VanityURL(InviteCode, structs.AppAware, kw_only=True):
+class VanityURL(InviteCode, structs.Model, kw_only=True):
     """A special case invite object, that represents a guild's vanity url."""
 
     __repr_fields__ = ("code", "uses")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     code: str
     """The code for this invite."""
@@ -362,13 +358,10 @@ class InviteRole(guilds.PartialRole, kw_only=True):
         )
 
 
-class Invite(InviteCode, structs.AppAware, kw_only=True):
+class Invite(InviteCode, structs.Model, kw_only=True):
     """Represents an invite that's used to add users to a guild or group dm."""
 
     __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("code", "type", "guild_id", "channel_id")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     code: str
     """The code for this invite."""
@@ -458,9 +451,7 @@ class Invite(InviteCode, structs.AppAware, kw_only=True):
     expiry date. Other places will always return this as [`None`][].
     """
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
-        super().__post_init__()
         if structs.current_context() is None:
             return
 

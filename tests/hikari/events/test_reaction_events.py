@@ -158,6 +158,7 @@ class TestGuildReactionAddEvent:
     @pytest.fixture
     def event(self):
         return reaction_events.GuildReactionAddEvent(
+            app=mock.Mock(),
             shard=object(),
             member=mock.MagicMock(guilds.Member),
             channel_id=123,
@@ -168,9 +169,6 @@ class TestGuildReactionAddEvent:
             is_burst=False,
             burst_colors=[],
         )
-
-    def test_app_property(self, event):
-        assert event.app is event.member.app
 
     def test_guild_id_property(self, event):
         event.member.guild_id = 123

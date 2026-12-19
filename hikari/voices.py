@@ -31,18 +31,14 @@ import msgspec
 
 from hikari import guilds
 from hikari import snowflakes
-from hikari import traits
 from hikari.internal import structs
 from hikari.internal import typing_extensions
 
 
-class VoiceState(structs.AppAware, kw_only=True):
+class VoiceState(structs.Model, kw_only=True):
     """Represents a user's voice connection status."""
 
     __repr_fields__ = ("channel_id", "guild_id", "user_id", "session_id", "requested_to_speak_at")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     channel_id: snowflakes.Snowflake | None
     """The ID of the channel this user is connected to.

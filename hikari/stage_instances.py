@@ -29,7 +29,6 @@ import typing
 import msgspec
 
 from hikari import snowflakes
-from hikari import traits
 from hikari.internal import enums
 from hikari.internal import structs
 from hikari.internal import typing_extensions
@@ -46,16 +45,13 @@ class StageInstancePrivacyLevel(int, enums.Enum):
     """The Stage instance is visible to only guild members."""
 
 
-class StageInstance(snowflakes.Unique, structs.AppAware, kw_only=True):
+class StageInstance(snowflakes.Unique, structs.Model, kw_only=True):
     """Represents a stage instance."""
 
     __repr_fields__ = ("id",)
 
     id: snowflakes.Snowflake
     """ID of the stage instance."""
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """The client application that models may use for procedures."""
 
     channel_id: snowflakes.Snowflake
     """The channel ID of the stage instance."""

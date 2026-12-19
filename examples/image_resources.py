@@ -46,28 +46,28 @@ async def inspect_image(event: hikari.GuildMessageCreateEvent, what: str) -> Non
     if user_match := re.match(r"<@!?(\d+)>", what):
         user_id = hikari.Snowflake(user_match.group(1))
         user = bot.cache.get_user(user_id) or await bot.rest.fetch_user(user_id)
-        await event.message.respond("User avatar", attachment=user.display_avatar_url)
+        await bot.rest.create_message(event.channel_id, "User avatar", attachment=user.display_avatar_url)
 
     # Show the guild icon:
     elif what.casefold() in {"guild", "server", "here", "this"}:
         guild = event.get_guild()
         if guild is None:
-            await event.message.respond("Guild is missing from the cache :(")
+            await bot.rest.create_message(event.channel_id, "Guild is missing from the cache :(")
             return
 
         if (icon_url := guild.make_icon_url()) is None:
-            await event.message.respond("This guild doesn't have an icon")
+            await bot.rest.create_message(event.channel_id, "This guild doesn't have an icon")
         else:
-            await event.message.respond("Guild icon", attachment=icon_url)
+            await bot.rest.create_message(event.channel_id, "Guild icon", attachment=icon_url)
 
     # Show the image for the given emoji if there is some content present:
     elif what:
         emoji = hikari.Emoji.parse(what)
-        await event.message.respond(emoji.name, attachment=emoji)
+        await bot.rest.create_message(event.channel_id, emoji.name, attachment=emoji)
 
     # If nothing was given, we should just return the avatar of the person who ran the command:
     else:
-        await event.message.respond("Your avatar", attachment=event.author.display_avatar_url)
+        await bot.rest.create_message(event.channel_id, "Your avatar", attachment=event.author.display_avatar_url)
 
 
 bot.run()

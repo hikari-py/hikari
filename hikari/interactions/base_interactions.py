@@ -263,7 +263,7 @@ The following are valid for this:
 """
 
 
-class PartialInteraction(snowflakes.Unique, structs.AppAware, webhooks.ExecutableWebhook, kw_only=True):
+class PartialInteraction(snowflakes.Unique, structs.Model, webhooks.ExecutableWebhook, kw_only=True):
     """The base model for all interaction models."""
 
     __repr_fields__: typing.ClassVar[tuple[str, ...]] = (
@@ -351,9 +351,7 @@ class PartialInteraction(snowflakes.Unique, structs.AppAware, webhooks.Executabl
     attachment_size_limit: int
     """The size limit of the attachments that can be uploaded."""
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
-        super().__post_init__()
         if self.member is not None and typing.cast("users.UserImpl | None", self.user) is None:
             msgspec.structs.force_setattr(self, "user", self.member.user)
 

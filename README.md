@@ -80,7 +80,7 @@ async def ping(event: hikari.GuildMessageCreateEvent) -> None:
     me = bot.get_me()
 
     if me.id in event.message.user_mentions_ids:
-        await event.message.respond("Pong!")
+        await bot.rest.create_message(event.channel_id, "Pong!")
 
 bot.run()
 ```

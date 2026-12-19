@@ -284,7 +284,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         assert isinstance(channel, channel_models.PermissibleGuildChannel), (
             "CHANNEL_CREATE events for threads and DMS are undocumented behaviour"
         )
-        return channel_events.GuildChannelCreateEvent(shard=shard, channel=channel)
+        return channel_events.GuildChannelCreateEvent(app=self._app, shard=shard, channel=channel)
 
     @typing_extensions.override
     def deserialize_guild_channel_update_event(
@@ -298,7 +298,9 @@ class EventFactoryImpl(event_factory.EventFactory):
         assert isinstance(channel, channel_models.PermissibleGuildChannel), (
             "CHANNEL_UPDATE events for threads and DMS are undocumented behaviour"
         )
-        return channel_events.GuildChannelUpdateEvent(shard=shard, channel=channel, old_channel=old_channel)
+        return channel_events.GuildChannelUpdateEvent(
+            app=self._app, shard=shard, channel=channel, old_channel=old_channel
+        )
 
     @typing_extensions.override
     def deserialize_guild_channel_delete_event(
@@ -308,7 +310,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         assert isinstance(channel, channel_models.PermissibleGuildChannel), (
             "CHANNEL_DELETE events for threads and DMS are undocumented behaviour"
         )
-        return channel_events.GuildChannelDeleteEvent(shard=shard, channel=channel)
+        return channel_events.GuildChannelDeleteEvent(app=self._app, shard=shard, channel=channel)
 
     @typing_extensions.override
     def deserialize_channel_pins_update_event(
@@ -334,14 +336,14 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
     ) -> channel_events.GuildThreadCreateEvent:
         channel = self._app.entity_factory.deserialize_guild_thread(payload)
-        return channel_events.GuildThreadCreateEvent(shard=shard, thread=channel)
+        return channel_events.GuildThreadCreateEvent(app=self._app, shard=shard, thread=channel)
 
     @typing_extensions.override
     def deserialize_guild_thread_access_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
     ) -> channel_events.GuildThreadAccessEvent:
         channel = self._app.entity_factory.deserialize_guild_thread(payload)
-        return channel_events.GuildThreadAccessEvent(shard=shard, thread=channel)
+        return channel_events.GuildThreadAccessEvent(app=self._app, shard=shard, thread=channel)
 
     @typing_extensions.override
     def deserialize_guild_thread_update_event(
@@ -352,7 +354,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         old_thread: channel_models.GuildThreadChannel | None = None,
     ) -> channel_events.GuildThreadUpdateEvent:
         channel = self._app.entity_factory.deserialize_guild_thread(payload)
-        return channel_events.GuildThreadUpdateEvent(shard=shard, thread=channel, old_thread=old_thread)
+        return channel_events.GuildThreadUpdateEvent(app=self._app, shard=shard, thread=channel, old_thread=old_thread)
 
     @typing_extensions.override
     def deserialize_guild_thread_delete_event(
@@ -445,7 +447,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
     ) -> channel_events.InviteCreateEvent:
         invite = self._app.entity_factory.deserialize_invite_with_metadata(payload)
-        return channel_events.InviteCreateEvent(shard=shard, invite=invite)
+        return channel_events.InviteCreateEvent(app=self._app, shard=shard, invite=invite)
 
     @typing_extensions.override
     def deserialize_invite_delete_event(
@@ -481,6 +483,7 @@ class EventFactoryImpl(event_factory.EventFactory):
                 raise KeyError(msg)
 
             return typing_events.GuildTypingEvent(
+                app=self._app,
                 shard=shard,
                 channel_id=typing_start.channel_id,
                 guild_id=typing_start.guild_id,
@@ -510,6 +513,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     ) -> guild_events.GuildAvailableEvent:
         guild_information = self._app.entity_factory.deserialize_gateway_guild(payload, user_id=shard.get_user_id())
         return guild_events.GuildAvailableEvent(
+            app=self._app,
             shard=shard,
             guild=guild_information.guild(),
             emojis=guild_information.emojis(),
@@ -528,6 +532,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     ) -> guild_events.GuildJoinEvent:
         guild_information = self._app.entity_factory.deserialize_gateway_guild(payload, user_id=shard.get_user_id())
         return guild_events.GuildJoinEvent(
+            app=self._app,
             shard=shard,
             guild=guild_information.guild(),
             emojis=guild_information.emojis(),
@@ -550,6 +555,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     ) -> guild_events.GuildUpdateEvent:
         guild_information = self._app.entity_factory.deserialize_gateway_guild(payload, user_id=shard.get_user_id())
         return guild_events.GuildUpdateEvent(
+            app=self._app,
             shard=shard,
             guild=guild_information.guild(),
             emojis=guild_information.emojis(),
@@ -583,14 +589,14 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> guild_events.BanCreateEvent:
         ban = structs.convert(payload, _GuildUserPayload, self._app)
-        return guild_events.BanCreateEvent(shard=shard, guild_id=ban.guild_id, user=ban.user)
+        return guild_events.BanCreateEvent(app=self._app, shard=shard, guild_id=ban.guild_id, user=ban.user)
 
     @typing_extensions.override
     def deserialize_guild_ban_remove_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> guild_events.BanDeleteEvent:
         ban = structs.convert(payload, _GuildUserPayload, self._app)
-        return guild_events.BanDeleteEvent(shard=shard, guild_id=ban.guild_id, user=ban.user)
+        return guild_events.BanDeleteEvent(app=self._app, shard=shard, guild_id=ban.guild_id, user=ban.user)
 
     @typing_extensions.override
     def deserialize_guild_emojis_update_event(
@@ -667,14 +673,16 @@ class EventFactoryImpl(event_factory.EventFactory):
         # then we've only got an ID and there's no reason to form a user object.
         if len(user_payload) > 1:
             user = structs.convert(user_payload, user_models.PartialUserImpl, self._app)
-        return guild_events.PresenceUpdateEvent(shard=shard, presence=presence, user=user, old_presence=old_presence)
+        return guild_events.PresenceUpdateEvent(
+            app=self._app, shard=shard, presence=presence, user=user, old_presence=old_presence
+        )
 
     @typing_extensions.override
     def deserialize_audit_log_entry_create_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
     ) -> guild_events.AuditLogEntryCreateEvent:
         return guild_events.AuditLogEntryCreateEvent(
-            shard=shard, entry=self._app.entity_factory.deserialize_audit_log_entry(payload)
+            app=self._app, shard=shard, entry=self._app.entity_factory.deserialize_audit_log_entry(payload)
         )
 
     ######################
@@ -698,7 +706,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> member_events.MemberCreateEvent:
         member = self._app.entity_factory.deserialize_member(payload)
-        return member_events.MemberCreateEvent(shard=shard, member=member)
+        return member_events.MemberCreateEvent(app=self._app, shard=shard, member=member)
 
     @typing_extensions.override
     def deserialize_guild_member_update_event(
@@ -709,7 +717,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         old_member: guild_models.Member | None = None,
     ) -> member_events.MemberUpdateEvent:
         member = self._app.entity_factory.deserialize_member(payload)
-        return member_events.MemberUpdateEvent(shard=shard, member=member, old_member=old_member)
+        return member_events.MemberUpdateEvent(app=self._app, shard=shard, member=member, old_member=old_member)
 
     @typing_extensions.override
     def deserialize_guild_member_remove_event(
@@ -721,7 +729,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     ) -> member_events.MemberDeleteEvent:
         removed = structs.convert(payload, _GuildUserPayload, self._app)
         return member_events.MemberDeleteEvent(
-            shard=shard, guild_id=removed.guild_id, user=removed.user, old_member=old_member
+            app=self._app, shard=shard, guild_id=removed.guild_id, user=removed.user, old_member=old_member
         )
 
     ###############
@@ -733,7 +741,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> role_events.RoleCreateEvent:
         role = structs.convert(payload, _RolePayload, self._app).role
-        return role_events.RoleCreateEvent(shard=shard, role=role)
+        return role_events.RoleCreateEvent(app=self._app, shard=shard, role=role)
 
     @typing_extensions.override
     def deserialize_guild_role_update_event(
@@ -744,7 +752,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         old_role: guild_models.Role | None = None,
     ) -> role_events.RoleUpdateEvent:
         role = structs.convert(payload, _RolePayload, self._app).role
-        return role_events.RoleUpdateEvent(shard=shard, role=role, old_role=old_role)
+        return role_events.RoleUpdateEvent(app=self._app, shard=shard, role=role, old_role=old_role)
 
     @typing_extensions.override
     def deserialize_guild_role_delete_event(
@@ -771,7 +779,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
     ) -> scheduled_events.ScheduledEventCreateEvent:
         return scheduled_events.ScheduledEventCreateEvent(
-            shard=shard, event=self._app.entity_factory.deserialize_scheduled_event(payload)
+            app=self._app, shard=shard, event=self._app.entity_factory.deserialize_scheduled_event(payload)
         )
 
     @typing_extensions.override
@@ -779,7 +787,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
     ) -> scheduled_events.ScheduledEventUpdateEvent:
         return scheduled_events.ScheduledEventUpdateEvent(
-            shard=shard, event=self._app.entity_factory.deserialize_scheduled_event(payload)
+            app=self._app, shard=shard, event=self._app.entity_factory.deserialize_scheduled_event(payload)
         )
 
     @typing_extensions.override
@@ -787,7 +795,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
     ) -> scheduled_events.ScheduledEventDeleteEvent:
         return scheduled_events.ScheduledEventDeleteEvent(
-            shard=shard, event=self._app.entity_factory.deserialize_scheduled_event(payload)
+            app=self._app, shard=shard, event=self._app.entity_factory.deserialize_scheduled_event(payload)
         )
 
     @typing_extensions.override
@@ -847,9 +855,9 @@ class EventFactoryImpl(event_factory.EventFactory):
         message = self._app.entity_factory.deserialize_message(payload)
 
         if message.guild_id is None:
-            return message_events.DMMessageCreateEvent(shard=shard, message=message)
+            return message_events.DMMessageCreateEvent(app=self._app, shard=shard, message=message)
 
-        return message_events.GuildMessageCreateEvent(shard=shard, message=message)
+        return message_events.GuildMessageCreateEvent(app=self._app, shard=shard, message=message)
 
     @typing_extensions.override
     def deserialize_message_update_event(
@@ -862,9 +870,13 @@ class EventFactoryImpl(event_factory.EventFactory):
         message = self._app.entity_factory.deserialize_partial_message(payload)
 
         if message.guild_id is None:
-            return message_events.DMMessageUpdateEvent(shard=shard, message=message, old_message=old_message)
+            return message_events.DMMessageUpdateEvent(
+                app=self._app, shard=shard, message=message, old_message=old_message
+            )
 
-        return message_events.GuildMessageUpdateEvent(shard=shard, message=message, old_message=old_message)
+        return message_events.GuildMessageUpdateEvent(
+            app=self._app, shard=shard, message=message, old_message=old_message
+        )
 
     @typing_extensions.override
     def deserialize_message_delete_event(
@@ -922,6 +934,7 @@ class EventFactoryImpl(event_factory.EventFactory):
 
         if reaction.member is not None:
             return reaction_events.GuildReactionAddEvent(
+                app=self._app,
                 shard=shard,
                 member=reaction.member,
                 channel_id=reaction.channel_id,
@@ -1039,6 +1052,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
     ) -> shard_events.ShardReadyEvent:
         return shard_events.ShardReadyEvent(
+            app=self._app,
             shard=shard,
             actual_gateway_version=int(payload["v"]),
             resume_gateway_url=payload["resume_gateway_url"],
@@ -1146,7 +1160,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         old_user: user_models.OwnUser | None = None,
     ) -> user_events.OwnUserUpdateEvent:
         return user_events.OwnUserUpdateEvent(
-            shard=shard, user=self._app.entity_factory.deserialize_my_user(payload), old_user=old_user
+            app=self._app, shard=shard, user=self._app.entity_factory.deserialize_my_user(payload), old_user=old_user
         )
 
     ################
@@ -1162,7 +1176,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         old_state: voices_models.VoiceState | None = None,
     ) -> voice_events.VoiceStateUpdateEvent:
         state = self._app.entity_factory.deserialize_voice_state(payload)
-        return voice_events.VoiceStateUpdateEvent(shard=shard, state=state, old_state=old_state)
+        return voice_events.VoiceStateUpdateEvent(app=self._app, shard=shard, state=state, old_state=old_state)
 
     @typing_extensions.override
     def deserialize_voice_server_update_event(
@@ -1238,7 +1252,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> stage_events.StageInstanceCreateEvent:
         return stage_events.StageInstanceCreateEvent(
-            shard=shard, stage_instance=self._app.entity_factory.deserialize_stage_instance(payload)
+            app=self._app, shard=shard, stage_instance=self._app.entity_factory.deserialize_stage_instance(payload)
         )
 
     @typing_extensions.override
@@ -1246,7 +1260,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> stage_events.StageInstanceUpdateEvent:
         return stage_events.StageInstanceUpdateEvent(
-            shard=shard, stage_instance=self._app.entity_factory.deserialize_stage_instance(payload)
+            app=self._app, shard=shard, stage_instance=self._app.entity_factory.deserialize_stage_instance(payload)
         )
 
     @typing_extensions.override
@@ -1254,7 +1268,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> stage_events.StageInstanceDeleteEvent:
         return stage_events.StageInstanceDeleteEvent(
-            shard=shard, stage_instance=self._app.entity_factory.deserialize_stage_instance(payload)
+            app=self._app, shard=shard, stage_instance=self._app.entity_factory.deserialize_stage_instance(payload)
         )
 
     ################
@@ -1296,7 +1310,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
     ) -> auto_mod_events.AutoModRuleCreateEvent:
         return auto_mod_events.AutoModRuleCreateEvent(
-            shard=shard, rule=self._app.entity_factory.deserialize_auto_mod_rule(payload)
+            app=self._app, shard=shard, rule=self._app.entity_factory.deserialize_auto_mod_rule(payload)
         )
 
     @typing_extensions.override
@@ -1304,7 +1318,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
     ) -> auto_mod_events.AutoModRuleUpdateEvent:
         return auto_mod_events.AutoModRuleUpdateEvent(
-            shard=shard, rule=self._app.entity_factory.deserialize_auto_mod_rule(payload)
+            app=self._app, shard=shard, rule=self._app.entity_factory.deserialize_auto_mod_rule(payload)
         )
 
     @typing_extensions.override
@@ -1312,7 +1326,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
     ) -> auto_mod_events.AutoModRuleDeleteEvent:
         return auto_mod_events.AutoModRuleDeleteEvent(
-            shard=shard, rule=self._app.entity_factory.deserialize_auto_mod_rule(payload)
+            app=self._app, shard=shard, rule=self._app.entity_factory.deserialize_auto_mod_rule(payload)
         )
 
     @typing_extensions.override

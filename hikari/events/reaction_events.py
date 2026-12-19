@@ -260,6 +260,9 @@ class ReactionDeleteEmojiEvent(ReactionEvent, abc.ABC):
 class GuildReactionAddEvent(GuildReactionEvent, ReactionAddEvent, base_events.EventModel, kw_only=True):
     """Event fired when a reaction is added to a guild message."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
@@ -286,12 +289,6 @@ class GuildReactionAddEvent(GuildReactionEvent, ReactionAddEvent, base_events.Ev
 
     burst_colors: typing.Sequence[colors.Color]
     # <<inherited docstring from ReactionAddEvent>>.
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.member.app
 
     @property
     @typing_extensions.override

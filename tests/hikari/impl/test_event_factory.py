@@ -1496,7 +1496,6 @@ class TestEventFactoryImpl:
         member = event.members[snowflakes.Snowflake(4222222)]
         assert member.guild_id == 123432123
         assert member.role_ids == [1, 123432123]
-        assert member.user.app is mock_app
         assert event.chunk_count == 54
         assert event.chunk_index == 3
         assert event.not_found == [34212312312, 323123123]
@@ -1761,7 +1760,7 @@ class TestEventFactoryImpl:
         assert isinstance(event, stage_events.StageInstanceCreateEvent)
 
         assert event.shard is mock_shard
-        assert event.app is event.stage_instance.app
+        assert event.app is mock_app
         assert event.stage_instance == mock_app.entity_factory.deserialize_stage_instance.return_value
 
     def test_deserialize_stage_instance_update_event(self, event_factory, mock_app, mock_shard):
@@ -1777,7 +1776,7 @@ class TestEventFactoryImpl:
         assert isinstance(event, stage_events.StageInstanceUpdateEvent)
 
         assert event.shard is mock_shard
-        assert event.app is event.stage_instance.app
+        assert event.app is mock_app
         assert event.stage_instance == mock_app.entity_factory.deserialize_stage_instance.return_value
 
     def test_deserialize_stage_instance_delete_event(self, event_factory, mock_app, mock_shard):
@@ -1793,7 +1792,7 @@ class TestEventFactoryImpl:
         assert isinstance(event, stage_events.StageInstanceDeleteEvent)
 
         assert event.shard is mock_shard
-        assert event.app is event.stage_instance.app
+        assert event.app is mock_app
         assert event.stage_instance == mock_app.entity_factory.deserialize_stage_instance.return_value
 
     ###########

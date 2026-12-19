@@ -59,7 +59,6 @@ from hikari import guilds
 from hikari import polls as polls_
 from hikari import snowflakes
 from hikari import stickers as stickers_
-from hikari import traits
 from hikari import undefined
 from hikari import urls
 from hikari import users as users_
@@ -70,7 +69,6 @@ from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
     from hikari import colours
-    from hikari.api import special_endpoints
     from hikari.interactions import base_interactions
 
     _Component: typing.TypeAlias = component_models.TopLevelComponentTypesT
@@ -80,8 +78,6 @@ else:
     # msgspec can't decode untagged or type-dispatched unions, so the entity factory builds these and passes them in.
     _Component = _InteractionMetadata = typing.Any
     _ReactionEmoji = emojis_.Emoji
-
-_T = typing.TypeVar("_T")
 
 
 @typing.final
@@ -470,7 +466,7 @@ class MessageActivity(structs.Model, kw_only=True):
     """The party ID of the message activity."""
 
 
-class MessageReference(structs.AppAware, kw_only=True):
+class MessageReference(structs.Model, kw_only=True):
     """Represents information about a referenced message.
 
     This will be included in crossposted messages, channel follow add
@@ -478,9 +474,6 @@ class MessageReference(structs.AppAware, kw_only=True):
     """
 
     __repr_fields__ = ("id", "channel_id", "guild_id")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     type: MessageReferenceType = MessageReferenceType.DEFAULT
     """The type of the reference."""
@@ -598,17 +591,6 @@ class MessageApplication(guilds.PartialApplication, kw_only=True):
         )
 
 
-def _map_cache_maybe_discover(
-    ids: typing.Iterable[snowflakes.Snowflake], cache_call: typing.Callable[[snowflakes.Snowflake], _T | None]
-) -> dict[snowflakes.Snowflake, _T]:
-    results: dict[snowflakes.Snowflake, _T] = {}
-    for id_ in ids:
-        obj = cache_call(id_)
-        if obj is not None:
-            results[id_] = obj
-    return results
-
-
 class MessageSnapshot(structs.Model, kw_only=True, eq=False):
     """A snapshot of a forwarded message."""
 
@@ -665,7 +647,7 @@ class PinnedMessage(structs.Model, kw_only=True, eq=False):
     """The pinned message."""
 
 
-class PartialMessage(snowflakes.Unique, structs.AppAware, kw_only=True):
+class PartialMessage(snowflakes.Unique, structs.Model, kw_only=True):
     """A message representation containing partially populated information.
 
     This contains arbitrary fields that may be updated in a
@@ -679,9 +661,6 @@ class PartialMessage(snowflakes.Unique, structs.AppAware, kw_only=True):
     """
 
     __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("id", "channel_id", "guild_id", "author")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     id: snowflakes.Snowflake
     """The ID of this entity."""
@@ -865,6 +844,9 @@ class PartialMessage(snowflakes.Unique, structs.AppAware, kw_only=True):
     interaction_metadata: _InteractionMetadata | None = None
     """Sent if the message is sent as a result of an interaction."""
 
+    # Decoding slot for the legacy `stickers` key, always None afterwards. Discord never sends this key.
+    _legacy_stickers: None = msgspec.field(default=None, name="__hikari_legacy_stickers__")
+
     @property
     def channel_mention_ids(self) -> undefined.UndefinedOr[typing.Sequence[snowflakes.Snowflake]]:
         """Ids of channels that reference channels in the target crosspost's guild.
@@ -897,70 +879,6 @@ class PartialMessage(snowflakes.Unique, structs.AppAware, kw_only=True):
 
         return list(self.user_mentions.keys())
 
-    def get_member_mentions(self) -> undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, guilds.Member]]:
-        """Discover any cached members notified by this message.
-
-        If this message was sent in a DM, this will always be empty.
-
-        !!! warning
-            This will only return valid results on gateway events. For REST
-            endpoints, this will potentially be empty. This is a limitation of
-            Discord's API, as they do not consistently notify of the ID of the
-            guild a message was sent in.
-
-        !!! note
-            If you are using a stateless application such as a stateless bot
-            or a REST-only client, this will always be empty. Furthermore,
-            if you are running a stateful bot and have the GUILD_MEMBERS
-            intent disabled, this will also be empty.
-
-            Members that are not cached will not appear in this mapping. This
-            means that there is a very small chance that some users provided
-            in [`hikari.messages.PartialMessage.user_mentions`][] may not be
-            present here.
-        """
-        if self.user_mentions is undefined.UNDEFINED:
-            return undefined.UNDEFINED
-
-        if isinstance(self.app, traits.CacheAware) and self.guild_id is not None:
-            app = self.app
-            guild_id = self.guild_id
-            return _map_cache_maybe_discover(
-                self.user_mentions, lambda user_id: app.cache.get_member(guild_id, user_id)
-            )
-
-        return {}
-
-    def get_role_mentions(self) -> undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, guilds.Role]]:
-        """Attempt to look up the roles that are notified by this message.
-
-        If this message was sent in a DM, this will always be empty.
-
-        !!! warning
-            This will only return valid results on gateway events. For REST
-            endpoints, this will potentially be empty. This is a limitation of
-            Discord's API, as they do not consistently notify of the ID of the
-            guild a message was sent in.
-
-        !!! note
-            If you are using a stateless application such as a stateless bot
-            or a REST-only client, this will always be empty. Furthermore,
-            if you are running a stateful bot and have the GUILD intent
-            disabled, this will also be empty.
-
-            Roles that are not cached will not appear in this mapping. This
-            means that there is a very small chance that some role IDs provided
-            in [`hikari.messages.PartialMessage.role_mention_ids`][] may not be
-            present here. This is a limitation of Discord, again.
-        """
-        if self.role_mention_ids is undefined.UNDEFINED:
-            return undefined.UNDEFINED
-
-        if isinstance(self.app, traits.CacheAware) and self.guild_id is not None:
-            return _map_cache_maybe_discover(self.role_mention_ids, self.app.cache.get_role)
-
-        return {}
-
     def make_link(self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild] | None) -> str:
         """Generate a jump link to this message.
 
@@ -981,628 +899,6 @@ class PartialMessage(snowflakes.Unique, structs.AppAware, kw_only=True):
         """
         guild_id_str = "@me" if guild is None else str(int(guild))
         return f"{urls.BASE_URL}/channels/{guild_id_str}/{self.channel_id}/{self.id}"
-
-    async def fetch_channel(self) -> channels_.PartialChannel:
-        """Fetch the channel this message was created in.
-
-        Returns
-        -------
-        hikari.channels.PartialChannel
-            The object of the channel this message belongs to.
-
-        Raises
-        ------
-        hikari.errors.BadRequestError
-            If any invalid snowflake IDs are passed; a snowflake may be invalid
-            due to it being outside of the range of a 64 bit integer.
-        hikari.errors.ForbiddenError
-            If you don't have access to the channel this message belongs to.
-        hikari.errors.NotFoundError
-            If the channel this message was created in does not exist.
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.fetch_channel(self.channel_id)
-
-    async def edit(
-        self,
-        content: undefined.UndefinedOr[typing.Any] = undefined.UNDEFINED,
-        *,
-        attachment: undefined.UndefinedNoneOr[files.Resourceish | Attachment] = undefined.UNDEFINED,
-        attachments: undefined.UndefinedNoneOr[typing.Sequence[files.Resourceish | Attachment]] = undefined.UNDEFINED,
-        component: undefined.UndefinedNoneOr[special_endpoints.ComponentBuilder] = undefined.UNDEFINED,
-        components: undefined.UndefinedNoneOr[
-            typing.Sequence[special_endpoints.ComponentBuilder]
-        ] = undefined.UNDEFINED,
-        embed: undefined.UndefinedNoneOr[embeds_.EmbedBuilder | embeds_.Embed] = undefined.UNDEFINED,
-        embeds: undefined.UndefinedNoneOr[typing.Sequence[embeds_.EmbedBuilder | embeds_.Embed]] = undefined.UNDEFINED,
-        mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        mentions_reply: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        user_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[users_.PartialUser] | bool
-        ] = undefined.UNDEFINED,
-        role_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
-        ] = undefined.UNDEFINED,
-        flags: undefined.UndefinedOr[MessageFlag] = undefined.UNDEFINED,
-    ) -> Message:
-        """Edit an existing message in a given channel.
-
-        !!! note
-            Mentioning everyone, roles, or users in message edits currently
-            will not send a push notification showing a new mention to people
-            on Discord. It will still highlight in their chat as if they
-            were mentioned, however.
-
-        !!! warning
-            If you specify a text `content`, `mentions_everyone`,
-            `mentions_reply`, `user_mentions`, and `role_mentions` will default
-            to [`False`][] as the message will be re-parsed for mentions. This will
-            also occur if only one of the four are specified
-
-            This is a limitation of Discord's design. If in doubt, specify all
-            four of them each time.
-
-        !!! warning
-            If the message was not sent by your user, the only parameter
-            you may provide to this call is the `flags` parameter. Anything
-            else will result in a [`hikari.errors.ForbiddenError`][] being raised.
-
-        Parameters
-        ----------
-        content
-            If provided, the message content to update with. If
-            [`hikari.undefined.UNDEFINED`][], then the content will not
-            be changed. If [`None`][], then the content will be removed.
-
-            Any other value will be cast to a [`str`][] before sending.
-
-            If this is a [`hikari.embeds.EmbedBuilder`][] or [`hikari.embeds.Embed`][] and neither the `embed` or
-            `embeds` kwargs are provided or if this is a
-            [`hikari.files.Resourceish`][] and neither the
-            `attachment` or `attachments` kwargs are provided, the values will
-            be overwritten. This allows for simpler syntax when sending an
-            embed or an attachment alone.
-        attachment
-            If provided, the attachment to set on the message. If
-            [`hikari.undefined.UNDEFINED`][], the previous attachment, if
-            present, is not changed. If this is [`None`][], then the
-            attachment is removed, if present. Otherwise, the new attachment
-            that was provided will be attached.
-        attachments
-            If provided, the attachments to set on the message. If
-            [`hikari.undefined.UNDEFINED`][], the previous attachments, if
-            present, are not changed. If this is [`None`][], then the
-            attachments is removed, if present. Otherwise, the new attachments
-            that were provided will be attached.
-        component
-            If provided, builder object of the component to set for this message.
-            This component will replace any previously set components and passing
-            [`None`][] will remove all components.
-        components
-            If provided, a sequence of the component builder objects set for
-            this message. These components will replace any previously set
-            components and passing [`None`][] or an empty sequence will
-            remove all components.
-        embed
-            If provided, the embed to set on the message. If
-            [`hikari.undefined.UNDEFINED`][], the previous embed(s) are not changed.
-            If this is [`None`][] then any present embeds are removed.
-            Otherwise, the new embed that was provided will be used as the
-            replacement.
-        embeds
-            If provided, the embeds to set on the message. If
-            [`hikari.undefined.UNDEFINED`][], the previous embed(s) are not changed.
-            If this is [`None`][] then any present embeds are removed.
-            Otherwise, the new embeds that were provided will be used as the
-            replacement.
-        mentions_everyone
-            Sanitation for `@everyone` mentions. If
-            [`hikari.undefined.UNDEFINED`][], then the previous setting is
-            not changed. If [`True`][], then `@everyone`/`@here` mentions
-            in the message content will show up as mentioning everyone that can
-            view the chat.
-        mentions_reply
-            If provided, whether to mention the author of the message
-            that is being replied to.
-
-            This will not do anything if this is not a reply message.
-        user_mentions
-            Sanitation for user mentions. If
-            [`hikari.undefined.UNDEFINED`][], then the previous setting is
-            not changed. If [`True`][], all valid user mentions will behave
-            as mentions. If [`False`][], all valid user mentions will not
-            behave as mentions.
-
-            You may alternatively pass a collection of
-            [`hikari.snowflakes.Snowflake`][] user IDs, or
-            [`hikari.users.PartialUser`][]-derived objects.
-        role_mentions
-            Sanitation for role mentions. If
-            [`hikari.undefined.UNDEFINED`][], then the previous setting is
-            not changed. If [`True`][], all valid role mentions will behave
-            as mentions. If [`False`][], all valid role mentions will not
-            behave as mentions.
-
-            You may alternatively pass a collection of
-            [`hikari.snowflakes.Snowflake`][] role IDs, or
-            [`hikari.guilds.PartialRole`][]-derived objects.
-        flags
-            Optional flags to set on the message. If
-            [`hikari.undefined.UNDEFINED`][], then nothing is changed.
-
-            Note that some flags may not be able to be set. Currently the only
-            flags that can be set are [`hikari.messages.MessageFlag.NONE`][] and
-            [`hikari.messages.MessageFlag.SUPPRESS_EMBEDS`][]. If you have
-            [`hikari.permissions.Permissions.MANAGE_MESSAGES`][] permissions,
-            you can use this call to suppress embeds on another user's message.
-
-        Returns
-        -------
-        hikari.messages.Message
-            The edited message.
-
-        Raises
-        ------
-        hikari.errors.BadRequestError
-            This may be raised in several discrete situations, such as messages
-            being empty with no embeds; messages with more than 2000 characters
-            in them, embeds that exceed one of the many embed
-            limits; invalid image URLs in embeds.
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.ForbiddenError
-            If you lack permissions to send messages in the given channel; if
-            you try to change the contents of another user's message; or if you
-            try to edit the flags on another user's message without the
-            permissions to manage messages.
-        hikari.errors.NotFoundError
-            If the channel or message is not found.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.edit_message(
-            message=self.id,
-            channel=self.channel_id,
-            content=content,
-            attachment=attachment,
-            attachments=attachments,
-            component=component,
-            components=components,
-            embed=embed,
-            embeds=embeds,
-            mentions_everyone=mentions_everyone,
-            mentions_reply=mentions_reply,
-            user_mentions=user_mentions,
-            role_mentions=role_mentions,
-            flags=flags,
-        )
-
-    async def respond(
-        self,
-        content: undefined.UndefinedOr[typing.Any] = undefined.UNDEFINED,
-        *,
-        attachment: undefined.UndefinedOr[files.Resourceish] = undefined.UNDEFINED,
-        attachments: undefined.UndefinedOr[typing.Sequence[files.Resourceish]] = undefined.UNDEFINED,
-        component: undefined.UndefinedOr[special_endpoints.ComponentBuilder] = undefined.UNDEFINED,
-        components: undefined.UndefinedOr[typing.Sequence[special_endpoints.ComponentBuilder]] = undefined.UNDEFINED,
-        embed: undefined.UndefinedOr[embeds_.EmbedBuilder | embeds_.Embed] = undefined.UNDEFINED,
-        embeds: undefined.UndefinedOr[typing.Sequence[embeds_.EmbedBuilder | embeds_.Embed]] = undefined.UNDEFINED,
-        poll: undefined.UndefinedOr[special_endpoints.PollBuilder] = undefined.UNDEFINED,
-        sticker: undefined.UndefinedOr[snowflakes.SnowflakeishOr[stickers_.PartialSticker]] = undefined.UNDEFINED,
-        stickers: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[stickers_.PartialSticker]
-        ] = undefined.UNDEFINED,
-        nonce: undefined.UndefinedOr[str] = undefined.UNDEFINED,
-        tts: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        reply: undefined.UndefinedType | snowflakes.SnowflakeishOr[PartialMessage] | bool = undefined.UNDEFINED,
-        reply_must_exist: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        mentions_everyone: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        mentions_reply: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
-        user_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[users_.PartialUser] | bool
-        ] = undefined.UNDEFINED,
-        role_mentions: undefined.UndefinedOr[
-            snowflakes.SnowflakeishSequence[guilds.PartialRole] | bool
-        ] = undefined.UNDEFINED,
-        flags: undefined.UndefinedType | int | MessageFlag = undefined.UNDEFINED,
-    ) -> Message:
-        """Create a message in the channel this message belongs to.
-
-        Parameters
-        ----------
-        content
-            If provided, the message contents. If
-            [`hikari.undefined.UNDEFINED`][], then nothing will be sent
-            in the content. Any other value here will be cast to a
-            [`str`][].
-
-            If this is a [`hikari.embeds.EmbedBuilder`][] or [`hikari.embeds.Embed`][] and no `embed` nor `embeds` kwarg
-            is provided, then this will instead update the embed. This allows
-            for simpler syntax when sending an embed alone.
-
-            Likewise, if this is a [`hikari.files.Resource`][], then the
-            content is instead treated as an attachment if no `attachment` and
-            no `attachments` kwargs are provided.
-        attachment
-            If provided, the message attachment. This can be a resource,
-            or string of a path on your computer or a URL.
-
-            Attachments can be passed as many different things, to aid in
-            convenience.
-
-            - If a [`pathlib.PurePath`][] or [`str`][] to a valid URL, the
-                resource at the given URL will be streamed to Discord when
-                sending the message. Subclasses of
-                [`hikari.files.WebResource`][] such as
-                [`hikari.files.URL`][],
-                [`hikari.messages.Attachment`][],
-                [`hikari.emojis.Emoji`][],
-                [`hikari.embeds.EmbedResource`][], etc will also be uploaded this way.
-                This will use bit-inception, so only a small percentage of the
-                resource will remain in memory at any one time, thus aiding in
-                scalability.
-            - If a [`hikari.files.Bytes`][] is passed, or a [`str`][]
-                that contains a valid data URI is passed, then this is uploaded
-                with a randomized file name if not provided.
-            - If a [`hikari.files.File`][], [`pathlib.PurePath`][] or
-                [`str`][] that is an absolute or relative path to a file
-                on your file system is passed, then this resource is uploaded
-                as an attachment using non-blocking code internally and streamed
-                using bit-inception where possible. This depends on the
-                type of [`concurrent.futures.Executor`][] that is being used for
-                the application (default is a thread pool which supports this
-                behaviour).
-        attachments
-            If provided, the message attachments. These can be resources, or
-            strings consisting of paths on your computer or URLs.
-        component
-            If provided, builder object of the component to include in this message.
-        components
-            If provided, a sequence of the component builder objects to include
-            in this message.
-        embed
-            If provided, the message embed.
-        embeds
-            If provided, the message embeds.
-        poll
-            If provided, the poll to set on the message.
-        sticker
-            If provided, object or ID of a sticker to send on the message.
-
-            As of writing, bots can only send custom stickers from the current guild.
-        stickers
-            If provided, object or ID of up to 3 stickers to send on the message.
-
-            As of writing, bots can only send custom stickers from the current guild.
-        tts
-            If provided, whether the message will be TTS (Text To Speech).
-        nonce
-            If provided, a nonce that can be used for optimistic message
-            sending.
-        reply
-            If provided and [`True`][], reply to this message.
-            If provided and not [`bool`][], the message to reply to.
-        reply_must_exist
-            If provided, whether to error if the message being replied to does
-            not exist instead of sending as a normal (non-reply) message.
-
-            This will not do anything if not being used with `reply`.
-        mentions_everyone
-            If provided, whether the message should parse @everyone/@here
-            mentions.
-        mentions_reply
-            If provided, whether to mention the author of the message
-            that is being replied to.
-
-            This will not do anything if not being used with `reply`.
-        user_mentions
-            If provided, and [`True`][], all mentions will be parsed.
-            If provided, and [`False`][], no mentions will be parsed.
-            Alternatively this may be a collection of
-            [`hikari.snowflakes.Snowflake`][], or [`hikari.users.PartialUser`][]
-            derivatives to enforce mentioning specific users.
-        role_mentions
-            If provided, and [`True`][], all mentions will be parsed.
-            If provided, and [`False`][], no mentions will be parsed.
-            Alternatively this may be a collection of
-            [`hikari.snowflakes.Snowflake`][], or
-            [`hikari.guilds.PartialRole`][] derivatives to enforce mentioning
-            specific roles.
-        flags
-            If provided, optional flags to set on the message. If
-            [`hikari.undefined.UNDEFINED`][], then nothing is changed.
-
-            Note that some flags may not be able to be set. Currently the only
-            flags that can be set are [`hikari.messages.MessageFlag.NONE`][] and
-            [`hikari.messages.MessageFlag.SUPPRESS_EMBEDS`][].
-
-        Returns
-        -------
-        hikari.messages.Message
-            The created message.
-
-        Raises
-        ------
-        hikari.errors.BadRequestError
-            This may be raised in several discrete situations, such as messages
-            being empty with no attachments or embeds; messages with more than
-            2000 characters in them, embeds that exceed one of the many embed
-            limits; too many attachments; attachments that are too large;
-            invalid image URLs in embeds; `reply` not found or not in the same
-            channel; too many components.
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.ForbiddenError
-            If you lack permissions to send messages in the given channel.
-        hikari.errors.NotFoundError
-            If the channel is not found.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        ValueError
-            If more than 100 unique objects/entities are passed for
-            `role_mentions` or `user_mentions`.
-        TypeError
-            If both `attachment` and `attachments` are specified.
-        """
-        if reply is True:
-            reply = self
-
-        elif reply is False:
-            reply = undefined.UNDEFINED
-
-        return await self.app.rest.create_message(
-            channel=self.channel_id,
-            content=content,
-            attachment=attachment,
-            attachments=attachments,
-            component=component,
-            components=components,
-            embed=embed,
-            embeds=embeds,
-            poll=poll,
-            sticker=sticker,
-            stickers=stickers,
-            nonce=nonce,
-            tts=tts,
-            reply=reply,
-            reply_must_exist=reply_must_exist,
-            mentions_everyone=mentions_everyone,
-            user_mentions=user_mentions,
-            role_mentions=role_mentions,
-            mentions_reply=mentions_reply,
-            flags=flags,
-        )
-
-    async def delete(self) -> None:
-        """Delete this message.
-
-        Raises
-        ------
-        hikari.errors.NotFoundError
-            If the channel this message was created in is not found, or if the
-            message has already been deleted.
-        hikari.errors.ForbiddenError
-            If you lack the permissions to delete the message.
-        """
-        await self.app.rest.delete_message(self.channel_id, self.id)
-
-    @typing.overload
-    async def add_reaction(self, emoji: str | emojis_.Emoji) -> None: ...
-
-    @typing.overload
-    async def add_reaction(self, emoji: str, emoji_id: snowflakes.SnowflakeishOr[emojis_.CustomEmoji]) -> None: ...
-
-    async def add_reaction(
-        self,
-        emoji: str | emojis_.Emoji,
-        emoji_id: undefined.UndefinedOr[snowflakes.SnowflakeishOr[emojis_.CustomEmoji]] = undefined.UNDEFINED,
-    ) -> None:
-        r"""Add a reaction to this message.
-
-        Parameters
-        ----------
-        emoji
-            Object or name of the emoji to react with.
-
-            Note that if the emoji is an [`hikari.emojis.CustomEmoji`][]
-            and is not from a guild the bot user is in, then this will fail.
-        emoji_id
-            ID of the custom emoji to react with.
-            This should only be provided when a custom emoji's name is passed
-            for `emoji`.
-
-            Note that this will fail if the emoji is from a guild the bot isn't
-            in.
-
-        Examples
-        --------
-        ```py
-        # Using a unicode emoji.
-        await message.add_reaction("👌")
-
-        # Using a unicode emoji name.
-        await message.add_reaction("\N{OK HAND SIGN}")
-
-        # Using the name and id.
-        await message.add_reaction("rooAYAYA", 705837374319493284)
-
-        # Using an Emoji-derived object.
-        await message.add_reaction(some_emoji_object)
-        ```
-
-        Raises
-        ------
-        hikari.errors.BadRequestError
-            If the emoji is invalid, unknown, or formatted incorrectly.
-        hikari.errors.ForbiddenError
-            If this is the first reaction using this specific emoji on this
-            message and you lack the [`hikari.permissions.Permissions.ADD_REACTIONS`][] permission. If you lack
-            [`hikari.permissions.Permissions.READ_MESSAGE_HISTORY`][], this may also raise this error.
-        hikari.errors.NotFoundError
-            If the channel or message is not found, or if the emoji is not
-            found.
-
-            This will also occur if you try to add an emoji from a
-            guild you are not part of if no one else has previously
-            reacted with the same emoji.
-        """
-        await self.app.rest.add_reaction(channel=self.channel_id, message=self.id, emoji=emoji, emoji_id=emoji_id)
-
-    @typing.overload
-    async def remove_reaction(
-        self,
-        emoji: str | emojis_.Emoji,
-        *,
-        user: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users_.PartialUser]] = undefined.UNDEFINED,
-    ) -> None: ...
-
-    @typing.overload
-    async def remove_reaction(
-        self,
-        emoji: str,
-        emoji_id: snowflakes.SnowflakeishOr[emojis_.CustomEmoji],
-        *,
-        user: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users_.PartialUser]] = undefined.UNDEFINED,
-    ) -> None: ...
-
-    async def remove_reaction(
-        self,
-        emoji: str | emojis_.Emoji,
-        emoji_id: undefined.UndefinedOr[snowflakes.SnowflakeishOr[emojis_.CustomEmoji]] = undefined.UNDEFINED,
-        *,
-        user: undefined.UndefinedOr[snowflakes.SnowflakeishOr[users_.PartialUser]] = undefined.UNDEFINED,
-    ) -> None:
-        r"""Remove a reaction from this message.
-
-        Parameters
-        ----------
-        emoji
-            Object or name of the emoji to remove the reaction for.
-        emoji_id
-            ID of the custom emoji to remove the reaction for.
-            This should only be provided when a custom emoji's name is passed
-            for `emoji`.
-        user
-            The user of the reaction to remove. If unspecified, then the bot's
-            reaction is removed instead.
-
-        Examples
-        --------
-        ```py
-        # Using a unicode emoji and removing the bot's reaction from this
-        # reaction.
-        await message.remove_reaction("\N{OK HAND SIGN}")
-
-        # Using a custom emoji's name and ID to remove a specific user's
-        # reaction from this reaction.
-        await message.remove_reaction(
-            "a:Distraction", 745991233939439616, user=some_user
-        )
-
-        # Using a unicode emoji and removing a specific user from this
-        # reaction.
-        await message.remove_reaction("\N{OK HAND SIGN}", user=some_user)
-
-        # Using the name and id.
-        await message.add_reaction("rooAYAYA", 705837374319493284)
-
-        # Using an Emoji object and removing a specific user from this
-        # reaction.
-        await message.remove_reaction(some_emoji_object, user=some_user)
-        ```
-
-        Raises
-        ------
-        hikari.errors.BadRequestError
-            If the emoji is invalid, unknown, or formatted incorrectly.
-            If any invalid snowflake IDs are passed; a snowflake may be invalid
-            due to it being outside of the range of a 64 bit integer.
-        hikari.errors.ForbiddenError
-            If this is the first reaction using this specific emoji on this
-            message and you lack the [`hikari.permissions.Permissions.ADD_REACTIONS`][] permission. If you lack
-            [`hikari.permissions.Permissions.READ_MESSAGE_HISTORY`][], this may also raise this error. If you
-            remove the reaction of another user without [`hikari.permissions.Permissions.MANAGE_MESSAGES`][], this
-            will be raised.
-        hikari.errors.NotFoundError
-            If the channel or message is not found, or if the emoji is not
-            found.
-        """
-        if user is undefined.UNDEFINED:
-            await self.app.rest.delete_my_reaction(
-                channel=self.channel_id, message=self.id, emoji=emoji, emoji_id=emoji_id
-            )
-        else:
-            await self.app.rest.delete_reaction(
-                channel=self.channel_id, message=self.id, emoji=emoji, emoji_id=emoji_id, user=user
-            )
-
-    @typing.overload
-    async def remove_all_reactions(self) -> None: ...
-
-    @typing.overload
-    async def remove_all_reactions(self, emoji: str | emojis_.Emoji) -> None: ...
-
-    @typing.overload
-    async def remove_all_reactions(
-        self, emoji: str, emoji_id: snowflakes.SnowflakeishOr[emojis_.CustomEmoji]
-    ) -> None: ...
-
-    async def remove_all_reactions(
-        self,
-        emoji: undefined.UndefinedOr[str | emojis_.Emoji] = undefined.UNDEFINED,
-        emoji_id: undefined.UndefinedOr[snowflakes.SnowflakeishOr[emojis_.CustomEmoji]] = undefined.UNDEFINED,
-    ) -> None:
-        r"""Remove all users' reactions for a specific emoji from the message.
-
-        Parameters
-        ----------
-        emoji
-            Object or name of the emoji to get the reactions for. If not specified
-            then all reactions are removed.
-        emoji_id
-            ID of the custom emoji to react with.
-            This should only be provided when a custom emoji's name is passed
-            for `emoji`.
-
-        Examples
-        --------
-        ```py
-        # Using a unicode emoji and removing all 👌 reacts from the message.
-        # reaction.
-        await message.remove_all_reactions("\N{OK HAND SIGN}")
-
-        # Using the name and id.
-        await message.add_reaction("rooAYAYA", 705837374319493284)
-
-        # Removing all reactions entirely.
-        await message.remove_all_reactions()
-        ```
-
-        Raises
-        ------
-        hikari.errors.ForbiddenError
-            If you are missing the [`hikari.permissions.Permissions.MANAGE_MESSAGES`][] permission, or the
-            permission to view the channel
-        hikari.errors.NotFoundError
-            If the channel or message is not found, or if the emoji is not
-            found.
-        hikari.errors.BadRequestError
-            If the emoji is invalid, unknown, or formatted incorrectly.
-            If any invalid snowflake IDs are passed; a snowflake may be invalid
-            due to it being outside of the range of a 64 bit integer.
-        """
-        if emoji is undefined.UNDEFINED:
-            await self.app.rest.delete_all_reactions(channel=self.channel_id, message=self.id)
-        else:
-            await self.app.rest.delete_all_reactions_for_emoji(
-                channel=self.channel_id, message=self.id, emoji=emoji, emoji_id=emoji_id
-            )
 
 
 class Message(PartialMessage, kw_only=True):

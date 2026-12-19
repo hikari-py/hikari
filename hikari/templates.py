@@ -35,8 +35,6 @@ from hikari import guilds
 from hikari import locales
 from hikari import permissions as permissions_
 from hikari import snowflakes
-from hikari import traits
-from hikari import undefined
 from hikari import users
 from hikari.internal import structs
 from hikari.internal import typing_extensions
@@ -138,13 +136,10 @@ class TemplateGuild(guilds.PartialGuild, kw_only=True):
     """
 
 
-class Template(structs.AppAware, kw_only=True):
+class Template(structs.Model, kw_only=True):
     """Represents a template used for creating guilds."""
 
     __repr_fields__ = ("code", "name", "usage_count", "created_at", "updated_at", "source_guild")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     code: str
     """The template's unique ID."""
@@ -188,107 +183,6 @@ class Template(structs.AppAware, kw_only=True):
     @typing_extensions.override
     def __hash__(self) -> int:
         return hash(self.code)
-
-    async def fetch_self(self) -> Template:
-        """Fetch an up-to-date view of this template from the API.
-
-        Returns
-        -------
-        hikari.templates.Template
-            An up-to-date view of this template.
-
-        Raises
-        ------
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.NotFoundError
-            If the template is not found.
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.fetch_template(self.code)
-
-    async def edit(
-        self,
-        *,
-        name: undefined.UndefinedOr[str] = undefined.UNDEFINED,
-        description: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
-    ) -> Template:
-        """Modify a guild template.
-
-        Parameters
-        ----------
-        name
-            The name to set for this template.
-        description
-            The description to set for the template.
-
-        Returns
-        -------
-        hikari.templates.Template
-            The object of the edited template.
-
-        Raises
-        ------
-        hikari.errors.ForbiddenError
-            If you are not part of the guild.
-        hikari.errors.NotFoundError
-            If the guild is not found or you are missing the [`hikari.permissions.Permissions.MANAGE_GUILD`][]
-            permission.
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is longer than max_rate_limit when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.edit_template(self.source_guild, self, name=name, description=description)
-
-    async def delete(self) -> None:
-        """Delete a guild template.
-
-        Raises
-        ------
-        hikari.errors.ForbiddenError
-            If you are not part of the guild.
-        hikari.errors.NotFoundError
-            If the guild is not found or you are missing the [`hikari.permissions.Permissions.MANAGE_GUILD`][]
-            permission.
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is longer than max_rate_limit when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        await self.app.rest.delete_template(self.source_guild, self)
-
-    async def sync(self) -> Template:
-        """Sync a guild template.
-
-        Returns
-        -------
-        hikari.templates.Template
-            The object of the synced template.
-
-        Raises
-        ------
-        hikari.errors.ForbiddenError
-            If you are not part of the guild or are missing the [`hikari.permissions.Permissions.MANAGE_GUILD`][]
-            permission.
-        hikari.errors.NotFoundError
-            If the guild or template is not found.
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is longer than max_rate_limit when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.sync_guild_template(self.source_guild.id, self.code)
 
     @typing_extensions.override
     def __str__(self) -> str:

@@ -49,16 +49,12 @@ from hikari import auto_mod
 from hikari import channels
 from hikari import guilds
 from hikari import snowflakes
-from hikari import traits
 from hikari import users as users_
 from hikari import webhooks as webhooks_
 from hikari.internal import collections
 from hikari.internal import enums
 from hikari.internal import structs
 from hikari.internal import typing_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import messages
 
 
 @typing.final
@@ -510,11 +506,8 @@ class AuditLogEventType(int, enums.Enum):
     """Indicates that a voice channel status was deleted by a user."""
 
 
-class BaseAuditLogEntryInfo(structs.AppAware, kw_only=True):
+class BaseAuditLogEntryInfo(structs.Model, kw_only=True):
     """A base object that all audit log entry info objects will inherit from."""
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
 
 class ChannelOverwriteEntryInfo(BaseAuditLogEntryInfo, snowflakes.Unique, kw_only=True):
@@ -553,57 +546,6 @@ class MessagePinEntryInfo(BaseAuditLogEntryInfo, kw_only=True):
     message_id: snowflakes.Snowflake
     """The ID of the message that's being pinned or unpinned."""
 
-    async def fetch_channel(self) -> channels.TextableChannel:
-        """Fetch The channel where this message was pinned or unpinned.
-
-        Returns
-        -------
-        hikari.channels.TextableChannel
-            The channel where this message was pinned or unpinned.
-
-        Raises
-        ------
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.ForbiddenError
-            If you are missing the [`hikari.permissions.Permissions.VIEW_CHANNEL`][] permission in the channel.
-        hikari.errors.NotFoundError
-            If the channel is not found.
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        channel = await self.app.rest.fetch_channel(self.channel_id)
-        assert isinstance(channel, channels.TextableChannel)
-        return channel
-
-    async def fetch_message(self) -> messages.Message:
-        """Fetch the object of the message that's being pinned or unpinned.
-
-        Returns
-        -------
-        hikari.messages.Message
-            The message that's being pinned or unpinned.
-
-        Raises
-        ------
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.ForbiddenError
-            If you are missing the [`hikari.permissions.Permissions.VIEW_CHANNEL`][]
-            permission in the channel that the message is in.
-        hikari.errors.NotFoundError
-            If the message is not found.
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.fetch_message(self.channel_id, self.message_id)
-
 
 class MemberPruneEntryInfo(BaseAuditLogEntryInfo, kw_only=True):
     """Extra information attached to guild prune log entries."""
@@ -628,32 +570,6 @@ class MessageDeleteEntryInfo(MessageBulkDeleteEntryInfo, kw_only=True):
     channel_id: snowflakes.Snowflake
     """The ID of guild text based channel where these message(s) were deleted."""
 
-    async def fetch_channel(self) -> channels.TextableGuildChannel:
-        """Fetch the guild text based channel where these message(s) were deleted.
-
-        Returns
-        -------
-        hikari.channels.TextableGuildChannel
-            The guild text based channel where these message(s) were deleted.
-
-        Raises
-        ------
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.ForbiddenError
-            If you are missing the [`hikari.permissions.Permissions.VIEW_CHANNEL`][] permission in the channel.
-        hikari.errors.NotFoundError
-            If the channel is not found.
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        channel = await self.app.rest.fetch_channel(self.channel_id)
-        assert isinstance(channel, channels.TextableGuildChannel)
-        return channel
-
 
 class MemberDisconnectEntryInfo(BaseAuditLogEntryInfo, kw_only=True):
     """Extra information for the voice chat member disconnect entry."""
@@ -667,32 +583,6 @@ class MemberMoveEntryInfo(MemberDisconnectEntryInfo, kw_only=True):
 
     channel_id: snowflakes.Snowflake
     """The channel that the member(s) have been moved to."""
-
-    async def fetch_channel(self) -> channels.GuildVoiceChannel:
-        """Fetch the guild voice based channel where the member(s) have been moved to.
-
-        Returns
-        -------
-        hikari.channels.GuildVoiceChannel
-            The guild voice based channel where the member(s) have been moved to.
-
-        Raises
-        ------
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.ForbiddenError
-            If you are missing the [`hikari.permissions.Permissions.VIEW_CHANNEL`][] permission in the channel.
-        hikari.errors.NotFoundError
-            If the channel is not found.
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        channel = await self.app.rest.fetch_channel(self.channel_id)
-        assert isinstance(channel, channels.GuildVoiceChannel)
-        return channel
 
 
 class RolePositionUpdateEntryInfo(BaseAuditLogEntryInfo, kw_only=True):
@@ -716,13 +606,10 @@ class VoiceChannelStatusCreateEntryInfo(VoiceChannelStatusDeleteEntryInfo, kw_on
     """The new voice channel status."""
 
 
-class AuditLogEntry(snowflakes.Unique, structs.AppAware, kw_only=True):
+class AuditLogEntry(snowflakes.Unique, structs.Model, kw_only=True):
     """Represents an entry in a guild's audit log."""
 
     __repr_fields__ = ("id", "guild_id", "target_id", "user_id", "action_type")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     id: snowflakes.Snowflake
     """The ID of this entity."""
@@ -747,30 +634,6 @@ class AuditLogEntry(snowflakes.Unique, structs.AppAware, kw_only=True):
 
     reason: str | None = None
     """The reason for this change, if set (between 0-512 characters)."""
-
-    async def fetch_user(self) -> users_.User | None:
-        """Fetch the user who made this change.
-
-        Returns
-        -------
-        typing.Optional[hikari.users.User]
-            The user who made this change, if available.
-
-        Raises
-        ------
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.NotFoundError
-            If the user is not found.
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        if self.user_id is None:
-            return None
-        return await self.app.rest.fetch_user(self.user_id)
 
 
 class AuditLog(structs.Model, typing.Sequence[AuditLogEntry], kw_only=True):

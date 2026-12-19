@@ -40,9 +40,6 @@ class TestMemberEvent:
         )
         return cls()
 
-    def test_app_property(self, event):
-        assert event.app is event.user.app
-
     def test_user_id_property(self, event):
         event.user_id == 456
 
@@ -70,7 +67,7 @@ class TestMemberEvent:
 class TestMemberCreateEvent:
     @pytest.fixture
     def event(self):
-        return member_events.MemberCreateEvent(shard=None, member=mock.Mock())
+        return member_events.MemberCreateEvent(app=mock.Mock(), shard=None, member=mock.Mock())
 
     def test_guild_property(self, event):
         event.member.guild_id = 123
@@ -85,7 +82,9 @@ class TestMemberCreateEvent:
 class TestMemberUpdateEvent:
     @pytest.fixture
     def event(self):
-        return member_events.MemberUpdateEvent(shard=None, member=mock.Mock(), old_member=mock.Mock(guilds.Member))
+        return member_events.MemberUpdateEvent(
+            app=mock.Mock(), shard=None, member=mock.Mock(), old_member=mock.Mock(guilds.Member)
+        )
 
     def test_guild_property(self, event):
         event.member.guild_id = 123

@@ -92,7 +92,6 @@ class TestMessageData:
         mock_author = mock.MagicMock(users.User)
         mock_actor = mock.MagicMock(users.User)
         message = messages.Message(
-            app=mock.Mock(),
             id=snowflakes.Snowflake(123),
             channel_id=snowflakes.Snowflake(456),
             guild_id=snowflakes.Snowflake(789),

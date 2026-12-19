@@ -46,7 +46,6 @@ import typing
 import msgspec
 
 from hikari import snowflakes
-from hikari import traits
 from hikari.internal import enums
 from hikari.internal import structs
 
@@ -212,13 +211,10 @@ class MemberProfileTrigger(PartialAutoModTrigger, kw_only=True):
     """A sequence of filters which will be exempt from triggering the preset trigger."""
 
 
-class AutoModRule(snowflakes.Unique, structs.AppAware, kw_only=True):
+class AutoModRule(snowflakes.Unique, structs.Model, kw_only=True):
     """Auto moderation rule which defines how user content is filtered."""
 
     __repr_fields__ = ("id", "guild_id", "name", "creator_id", "event_type")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """The client application that models may use for procedures."""
 
     id: snowflakes.Snowflake
     """The ID of this entity."""

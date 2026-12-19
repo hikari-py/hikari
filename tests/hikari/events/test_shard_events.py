@@ -31,6 +31,7 @@ class TestShardReadyEvent:
     @pytest.fixture
     def event(self):
         return shard_events.ShardReadyEvent(
+            app=mock.Mock(),
             my_user=mock.Mock(),
             resume_gateway_url="testing",
             shard=None,
@@ -40,9 +41,6 @@ class TestShardReadyEvent:
             application_flags=1,
             unavailable_guilds=[],
         )
-
-    def test_app_property(self, event):
-        assert event.app is event.my_user.app
 
 
 class TestMemberChunkEvent:

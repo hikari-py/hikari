@@ -58,18 +58,16 @@ class TestGuildTypingEvent:
         cls = hikari_test_helpers.mock_class_namespace(typing_events.GuildTypingEvent)
 
         return cls(
+            app=mock.Mock(rest=mock.AsyncMock()),
             channel_id=123,
             timestamp=object(),
             shard=object(),
             guild_id=789,
-            member=mock.Mock(id=456, app=mock.Mock(rest=mock.AsyncMock())),
+            member=mock.Mock(id=456),
         )
 
-    def test_app_property(self, event):
-        assert event.app is event.member.app
-
     def test_get_channel_when_no_cache(self, event):
-        event.member.app = object()
+        event = event.replace(app=object())
 
         assert event.get_channel() is None
 
@@ -83,7 +81,7 @@ class TestGuildTypingEvent:
 
     @pytest.mark.asyncio
     async def test_get_guild_when_no_cache(self, event):
-        event.member.app = object()
+        event = event.replace(app=object())
 
         assert event.get_guild() is None
 

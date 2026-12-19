@@ -44,16 +44,11 @@ import msgspec
 from hikari import emojis as emojis_
 from hikari import files
 from hikari import snowflakes
-from hikari import traits
 from hikari import urls
 from hikari.internal import enums
 from hikari.internal import routes
 from hikari.internal import structs
 from hikari.internal import typing_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import guilds
-    from hikari import users
 
 
 @typing.final
@@ -435,13 +430,10 @@ class ClientStatus(structs.Model, kw_only=True):
     """The status of the target user's virtual reality session."""
 
 
-class MemberPresence(structs.AppAware, kw_only=True):
+class MemberPresence(structs.Model, kw_only=True):
     """Used to represent a guild member's presence."""
 
     __repr_fields__ = ("user_id", "guild_id", "visible_status")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     user_id: snowflakes.Snowflake
     """The ID of the user this presence belongs to."""
@@ -477,47 +469,3 @@ class MemberPresence(structs.AppAware, kw_only=True):
     @typing_extensions.override
     def __hash__(self) -> int:
         return hash((self.user_id, self.guild_id))
-
-    async def fetch_user(self) -> users.User:
-        """Fetch the user this presence is for.
-
-        Returns
-        -------
-        hikari.users.User
-            The requested user.
-
-        Raises
-        ------
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.NotFoundError
-            If the user is not found.
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.fetch_user(self.user_id)
-
-    async def fetch_member(self) -> guilds.Member:
-        """Fetch the member this presence is for.
-
-        Returns
-        -------
-        hikari.guilds.Member
-            The requested member.
-
-        Raises
-        ------
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.NotFoundError
-            If the user is not found.
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.fetch_member(self.guild_id, self.user_id)

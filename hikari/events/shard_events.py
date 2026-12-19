@@ -117,6 +117,9 @@ class ShardDisconnectedEvent(ShardStateEvent, base_events.EventModel, kw_only=Tr
 class ShardReadyEvent(ShardStateEvent, base_events.EventModel, kw_only=True):
     """Event fired when a shard declares it is ready."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     __repr_fields__: typing.ClassVar[tuple[str, ...]] = (
         "shard",
         "actual_gateway_version",
@@ -153,12 +156,6 @@ class ShardReadyEvent(ShardStateEvent, base_events.EventModel, kw_only=True):
 
     application_flags: applications.ApplicationFlags
     """Flags of the application this ready event is for."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.my_user.app
 
 
 class ShardResumedEvent(ShardStateEvent, base_events.EventModel, kw_only=True):

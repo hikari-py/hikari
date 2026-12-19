@@ -43,7 +43,6 @@ if typing.TYPE_CHECKING:
     from hikari import invites
     from hikari import presences
     from hikari import stickers
-    from hikari import traits
     from hikari import users
     from hikari import voices
     from hikari.impl import config as config_impl
@@ -57,14 +56,11 @@ class CacheImpl(cache.MutableCache):
 
     Parameters
     ----------
-    app
-        The object of the REST aware app this is bound to.
     settings
         The cache settings to use.
     """
 
     __slots__: typing.Sequence[str] = (
-        "_app",
         "_dm_channel_entries",
         "_emoji_entries",
         "_guild_channel_entries",
@@ -103,8 +99,7 @@ class CacheImpl(cache.MutableCache):
         snowflakes.Snowflake, cache_utility.RefCell[cache_utility.MessageData]
     ]
 
-    def __init__(self, app: traits.RESTAware, settings: config_impl.CacheSettings) -> None:
-        self._app = app
+    def __init__(self, settings: config_impl.CacheSettings) -> None:
         self._settings = settings
         self._create_cache()
 
@@ -191,7 +186,7 @@ class CacheImpl(cache.MutableCache):
         self._dm_channel_entries[snowflakes.Snowflake(user)] = snowflakes.Snowflake(channel)
 
     def _build_emoji(self, emoji_data: cache_utility.KnownCustomEmojiData) -> emojis.KnownCustomEmoji:
-        return emoji_data.build_entity(self._app)
+        return emoji_data.build_entity()
 
     @typing_extensions.override
     def clear_emojis(self) -> cache.CacheView[snowflakes.Snowflake, emojis.KnownCustomEmoji]:
@@ -327,7 +322,7 @@ class CacheImpl(cache.MutableCache):
         return cached_emoji, self.get_emoji(emoji.id)
 
     def _build_sticker(self, sticker_data: cache_utility.GuildStickerData) -> stickers.GuildSticker:
-        return sticker_data.build_entity(self._app)
+        return sticker_data.build_entity()
 
     @typing_extensions.override
     def clear_stickers(self) -> cache.CacheView[snowflakes.Snowflake, stickers.GuildSticker]:
@@ -876,7 +871,7 @@ class CacheImpl(cache.MutableCache):
         return cached_channel, self.get_guild_channel(channel.id)
 
     def _build_invite(self, invite_data: cache_utility.InviteData) -> invites.InviteWithMetadata:
-        return invite_data.build_entity(self._app)
+        return invite_data.build_entity()
 
     def _remove_invite_users(self, invite: cache_utility.InviteData) -> None:
         if invite.inviter:
@@ -1101,7 +1096,7 @@ class CacheImpl(cache.MutableCache):
         return cached_user, self.get_me()
 
     def _build_member(self, member_data: cache_utility.RefCell[cache_utility.MemberData]) -> guilds.Member:
-        return member_data.object.build_entity(self._app)
+        return member_data.object.build_entity()
 
     @staticmethod
     def _can_remove_member(member: cache_utility.RefCell[cache_utility.MemberData]) -> bool:
@@ -1599,7 +1594,7 @@ class CacheImpl(cache.MutableCache):
         return cell
 
     def _build_voice_state(self, voice_data: cache_utility.VoiceStateData) -> voices.VoiceState:
-        return voice_data.build_entity(self._app)
+        return voice_data.build_entity()
 
     @typing_extensions.override
     def clear_voice_states(
@@ -1797,7 +1792,7 @@ class CacheImpl(cache.MutableCache):
         return cached_voice_state, self.get_voice_state(voice_state.guild_id, voice_state.user_id)
 
     def _build_message(self, message_data: cache_utility.RefCell[cache_utility.MessageData]) -> messages.Message:
-        return message_data.object.build_entity(self._app)
+        return message_data.object.build_entity()
 
     def _can_remove_message(self, message: cache_utility.RefCell[cache_utility.MessageData]) -> bool:
         return message.object.message.id not in self._message_entries and message.ref_count < 1

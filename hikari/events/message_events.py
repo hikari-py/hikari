@@ -80,12 +80,6 @@ class MessageCreateEvent(MessageEvent, abc.ABC):
     __slots__: typing.Sequence[str] = ()
 
     @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.message.app
-
-    @property
     def author(self) -> users.User:
         """User that sent the message."""
         return self.message.author
@@ -151,6 +145,9 @@ class GuildMessageCreateEvent(MessageCreateEvent, base_events.EventModel, kw_onl
     This contains the full message in the internal
     [`message`][hikari.events.message_events.GuildMessageCreateEvent.message] attribute.
     """
+
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
 
     message: messages.Message
     # <<inherited docstring from MessageCreateEvent>>
@@ -235,6 +232,9 @@ class DMMessageCreateEvent(MessageCreateEvent, base_events.EventModel, kw_only=T
     [`message`][hikari.events.message_events.GuildMessageCreateEvent.message] attribute.
     """
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     message: messages.Message
     # <<inherited docstring from MessageCreateEvent>>
 
@@ -252,12 +252,6 @@ class MessageUpdateEvent(MessageEvent, abc.ABC):
     """
 
     __slots__: typing.Sequence[str] = ()
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.message.app
 
     @property
     def author(self) -> undefined.UndefinedOr[users.User]:
@@ -370,6 +364,9 @@ class GuildMessageUpdateEvent(MessageUpdateEvent, base_events.EventModel, kw_onl
         due to Discord limitations.
     """
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     old_message: messages.PartialMessage | None
     """The old message object.
 
@@ -459,6 +456,9 @@ class DMMessageUpdateEvent(MessageUpdateEvent, base_events.EventModel, kw_only=T
         Less information will be available here than in the creation event
         due to Discord limitations.
     """
+
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
 
     old_message: messages.PartialMessage | None
     """The old message object.

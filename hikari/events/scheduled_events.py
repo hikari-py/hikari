@@ -60,17 +60,14 @@ class ScheduledEventEvent(shard_events.ShardEvent, abc.ABC):
 class ScheduledEventCreateEvent(ScheduledEventEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild scheduled event is created."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
     event: scheduled_events.ScheduledEvent
     """The scheduled event that was created."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.event.app
 
     @property
     @typing_extensions.override
@@ -83,17 +80,14 @@ class ScheduledEventCreateEvent(ScheduledEventEvent, base_events.EventModel, kw_
 class ScheduledEventDeleteEvent(ScheduledEventEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild scheduled event is deleted."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
     event: scheduled_events.ScheduledEvent
     """The scheduled event that was deleted."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.event.app
 
     @property
     @typing_extensions.override
@@ -106,17 +100,14 @@ class ScheduledEventDeleteEvent(ScheduledEventEvent, base_events.EventModel, kw_
 class ScheduledEventUpdateEvent(ScheduledEventEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild scheduled event is updated."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
     event: scheduled_events.ScheduledEvent
     """The scheduled event that was updated."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.event.app
 
     @property
     @typing_extensions.override

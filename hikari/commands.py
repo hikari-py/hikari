@@ -44,14 +44,9 @@ from hikari import channels
 from hikari import locales
 from hikari import permissions
 from hikari import snowflakes
-from hikari import traits
-from hikari import undefined
 from hikari.internal import enums
 from hikari.internal import structs
 from hikari.internal import typing_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import guilds
 
 
 class CommandType(int, enums.Enum):
@@ -256,13 +251,10 @@ class CommandOption(structs.Model, kw_only=True):
         return hash((self.type, self.name))
 
 
-class PartialCommand(snowflakes.Unique, structs.AppAware, kw_only=True):
+class PartialCommand(snowflakes.Unique, structs.Model, kw_only=True):
     """Represents any application command on Discord."""
 
     __repr_fields__ = ("id", "type", "application_id", "name", "default_member_permissions", "is_nsfw", "version")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     id: snowflakes.Snowflake
     # <<inherited docstring from Unique>>.
@@ -317,175 +309,6 @@ class PartialCommand(snowflakes.Unique, structs.AppAware, kw_only=True):
     @typing_extensions.override
     def __hash__(self) -> int:
         return hash((self.id, self.type))
-
-    async def fetch_self(self) -> PartialCommand:
-        """Fetch an up-to-date version of this command object.
-
-        Returns
-        -------
-        PartialCommand
-            Object of the fetched command.
-
-        Raises
-        ------
-        hikari.errors.ForbiddenError
-            If you cannot access the target command.
-        hikari.errors.NotFoundError
-            If the command isn't found.
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.fetch_application_command(
-            self.application_id, self.id, undefined.UNDEFINED if self.guild_id is None else self.guild_id
-        )
-
-    async def edit(
-        self,
-        *,
-        name: undefined.UndefinedOr[str] = undefined.UNDEFINED,
-        description: undefined.UndefinedOr[str] = undefined.UNDEFINED,
-        options: undefined.UndefinedOr[typing.Sequence[CommandOption]] = undefined.UNDEFINED,
-    ) -> PartialCommand:
-        """Edit this command.
-
-        Parameters
-        ----------
-        name
-            The name to set for the command. Leave as [`hikari.undefined.UNDEFINED`][]
-            to not change.
-        description
-            The description to set for the command. Leave as [`hikari.undefined.UNDEFINED`][]
-            to not change.
-        options
-            A sequence of up to 10 options to set for this command. Leave this as
-            [`hikari.undefined.UNDEFINED`][] to not change.
-
-        Returns
-        -------
-        PartialCommand
-            The edited command object.
-
-        Raises
-        ------
-        hikari.errors.ForbiddenError
-            If you cannot access the application's commands.
-        hikari.errors.NotFoundError
-            If the application or command isn't found.
-        hikari.errors.BadRequestError
-            If any of the fields that are passed have an invalid value.
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.edit_application_command(
-            self.application_id,
-            self.id,
-            undefined.UNDEFINED if self.guild_id is None else self.guild_id,
-            name=name,
-            description=description,
-            options=options,
-        )
-
-    async def delete(self) -> None:
-        """Delete this command.
-
-        Raises
-        ------
-        hikari.errors.ForbiddenError
-            If you cannot access the application's commands.
-        hikari.errors.NotFoundError
-            If the application or command isn't found.
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        await self.app.rest.delete_application_command(
-            self.application_id, self.id, undefined.UNDEFINED if self.guild_id is None else self.guild_id
-        )
-
-    async def fetch_guild_permissions(
-        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], /
-    ) -> GuildCommandPermissions:
-        """Fetch the permissions registered for this command in a specific guild.
-
-        Parameters
-        ----------
-        guild
-            Object or ID of the guild to fetch the command permissions for.
-
-        Returns
-        -------
-        GuildCommandPermissions
-            Object of the command permissions set for the specified command.
-
-        Raises
-        ------
-        hikari.errors.ForbiddenError
-            If you cannot access the provided application's commands or guild.
-        hikari.errors.NotFoundError
-            If the provided application or command isn't found.
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.fetch_application_command_permissions(
-            application=self.application_id, command=self.id, guild=guild
-        )
-
-    async def set_guild_permissions(
-        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], permissions: typing.Sequence[CommandPermission]
-    ) -> GuildCommandPermissions:
-        """Set permissions for this command in a specific guild.
-
-        !!! note
-            This overwrites any previously set permissions.
-
-        Parameters
-        ----------
-        guild
-            Object or ID of the guild to set the command permissions in.
-        permissions
-            Sequence of up to 10 of the permission objects to set.
-
-        Returns
-        -------
-        GuildCommandPermissions
-            Object of the set permissions.
-
-        Raises
-        ------
-        hikari.errors.ForbiddenError
-            If you cannot access the provided application's commands or guild.
-        hikari.errors.NotFoundError
-            If the provided application or command isn't found.
-        hikari.errors.UnauthorizedError
-            If you are unauthorized to make the request (invalid/missing token).
-        hikari.errors.RateLimitTooLongError
-            Raised in the event that a rate limit occurs that is
-            longer than `max_rate_limit` when making a request.
-        hikari.errors.InternalServerError
-            If an internal error occurs on Discord while handling the request.
-        """
-        return await self.app.rest.set_application_command_permissions(
-            application=self.application_id, command=self.id, guild=guild, permissions=permissions
-        )
 
 
 class SlashCommand(PartialCommand, kw_only=True):

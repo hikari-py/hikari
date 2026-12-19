@@ -58,17 +58,14 @@ class RoleEvent(shard_events.ShardEvent, abc.ABC):
 class RoleCreateEvent(RoleEvent, base_events.EventModel, kw_only=True):
     """Event fired when a role is created."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
     role: guilds.Role
     """Role that was created."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.role.app
 
     @property
     @typing_extensions.override
@@ -87,6 +84,9 @@ class RoleCreateEvent(RoleEvent, base_events.EventModel, kw_only=True):
 class RoleUpdateEvent(RoleEvent, base_events.EventModel, kw_only=True):
     """Event fired when a role is updated."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
@@ -98,12 +98,6 @@ class RoleUpdateEvent(RoleEvent, base_events.EventModel, kw_only=True):
 
     role: guilds.Role
     """Role that was updated."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.role.app
 
     @property
     @typing_extensions.override

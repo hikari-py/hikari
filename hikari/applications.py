@@ -64,7 +64,6 @@ from hikari import guilds
 from hikari import locales
 from hikari import permissions as permissions_
 from hikari import snowflakes
-from hikari import traits
 from hikari import undefined
 from hikari import urls
 from hikari import users
@@ -512,12 +511,6 @@ class TeamMember(users.User, structs.Model, kw_only=True):
 
     @property
     @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        """Return the app that is bound to the user object."""
-        return self.user.app
-
-    @property
-    @typing_extensions.override
     def avatar_decoration(self) -> users.AvatarDecoration | None:
         return self.user.avatar_decoration
 
@@ -623,13 +616,10 @@ class TeamMember(users.User, structs.Model, kw_only=True):
         return self.user.make_banner_url(file_format=file_format, size=size, lossless=lossless)
 
 
-class Team(snowflakes.Unique, structs.AppAware, kw_only=True):
+class Team(snowflakes.Unique, structs.Model, kw_only=True):
     """Represents a development team, along with all its members."""
 
     __repr_fields__ = ("id", "name", "owner_id")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     id: snowflakes.Snowflake
     """The ID of this entity."""
@@ -703,11 +693,8 @@ class Team(snowflakes.Unique, structs.AppAware, kw_only=True):
         )
 
 
-class InviteApplication(guilds.PartialApplication, structs.AppAware, kw_only=True):
+class InviteApplication(guilds.PartialApplication, structs.Model, kw_only=True):
     """Represents the information of an Invite Application."""
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     cover_image_hash: str | None = msgspec.field(default=None, name="cover_image")
     """The CDN's hash of this application's default rich presence invite cover image."""
@@ -856,13 +843,10 @@ class ApplicationInstallParameters(structs.Model, kw_only=True):
     """The permissions to add the bot to guild with."""
 
 
-class Application(guilds.PartialApplication, structs.AppAware, kw_only=True):
+class Application(guilds.PartialApplication, structs.Model, kw_only=True):
     """Represents the information of an Oauth2 Application."""
 
     __repr_fields__ = ("id", "name", "is_bot_public", "owner")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     is_bot_public: bool = msgspec.field(name="bot_public")
     """[`True`][] if the bot associated with this application is public."""
@@ -935,9 +919,7 @@ class Application(guilds.PartialApplication, structs.AppAware, kw_only=True):
     event_webhooks_types: typing.Sequence[ApplicationEventWebhookType] = msgspec.field(default=[])
     """The webhook event types this application subscribes to."""
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
-        super().__post_init__()
         # Discord sends either the guild or just its ID.
         if self.guild_id is None and self.guild is not None and structs.current_context() is not None:
             msgspec.structs.force_setattr(self, "guild_id", self.guild.id)

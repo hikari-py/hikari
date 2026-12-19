@@ -27,13 +27,10 @@ import typing
 
 from hikari import intents
 from hikari import stage_instances
+from hikari import traits
 from hikari.api import shard as gateway_shard
 from hikari.events import base_events
 from hikari.events import shard_events
-from hikari.internal import typing_extensions
-
-if typing.TYPE_CHECKING:
-    from hikari import traits
 
 
 @base_events.requires_intents(intents.Intents.GUILDS)
@@ -41,12 +38,6 @@ class StageInstanceEvent(shard_events.ShardEvent, abc.ABC):
     """Event base for any event that involves stage instances."""
 
     __slots__: typing.Sequence[str] = ()
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.stage_instance.app
 
     @property
     @abc.abstractmethod
@@ -57,6 +48,9 @@ class StageInstanceEvent(shard_events.ShardEvent, abc.ABC):
 @base_events.requires_intents(intents.Intents.GUILDS)
 class StageInstanceCreateEvent(StageInstanceEvent, base_events.EventModel, kw_only=True):
     """Event fired when a stage instance is created."""
+
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
 
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
@@ -69,6 +63,9 @@ class StageInstanceCreateEvent(StageInstanceEvent, base_events.EventModel, kw_on
 class StageInstanceUpdateEvent(StageInstanceEvent, base_events.EventModel, kw_only=True):
     """Event fired when a stage instance is updated."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
@@ -79,6 +76,9 @@ class StageInstanceUpdateEvent(StageInstanceEvent, base_events.EventModel, kw_on
 @base_events.requires_intents(intents.Intents.GUILDS)
 class StageInstanceDeleteEvent(StageInstanceEvent, base_events.EventModel, kw_only=True):
     """Event fired when a stage instance is deleted."""
+
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
 
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.

@@ -45,12 +45,6 @@ class MemberEvent(shard_events.ShardEvent, abc.ABC):
     __slots__: typing.Sequence[str] = ()
 
     @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.user.app
-
-    @property
     @abc.abstractmethod
     def guild_id(self) -> snowflakes.Snowflake:
         """ID of the guild that this event relates to."""
@@ -86,6 +80,9 @@ class MemberEvent(shard_events.ShardEvent, abc.ABC):
 class MemberCreateEvent(MemberEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when a member joins a guild."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
@@ -111,6 +108,9 @@ class MemberUpdateEvent(MemberEvent, base_events.EventModel, kw_only=True):
 
     This may occur if roles are amended, or if the nickname is changed.
     """
+
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
 
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
@@ -140,6 +140,9 @@ class MemberUpdateEvent(MemberEvent, base_events.EventModel, kw_only=True):
 @base_events.requires_intents(intents.Intents.GUILD_MEMBERS)
 class MemberDeleteEvent(MemberEvent, base_events.EventModel, kw_only=True):
     """Event fired when a member is kicked from or leaves a guild."""
+
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
 
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.

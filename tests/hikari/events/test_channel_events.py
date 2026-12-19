@@ -90,10 +90,7 @@ class TestGuildChannelEvent:
 class TestGuildChannelCreateEvent:
     @pytest.fixture
     def event(self):
-        return channel_events.GuildChannelCreateEvent(channel=mock.Mock(), shard=None)
-
-    def test_app_property(self, event):
-        assert event.app is event.channel.app
+        return channel_events.GuildChannelCreateEvent(app=mock.Mock(), channel=mock.Mock(), shard=None)
 
     def test_channel_id_property(self, event):
         event.channel.id = 123
@@ -107,10 +104,9 @@ class TestGuildChannelCreateEvent:
 class TestGuildChannelUpdateEvent:
     @pytest.fixture
     def event(self):
-        return channel_events.GuildChannelUpdateEvent(channel=mock.Mock(), old_channel=mock.Mock(), shard=None)
-
-    def test_app_property(self, event):
-        assert event.app is event.channel.app
+        return channel_events.GuildChannelUpdateEvent(
+            app=mock.Mock(), channel=mock.Mock(), old_channel=mock.Mock(), shard=None
+        )
 
     def test_channel_id_property(self, event):
         event.channel.id = 123
@@ -128,10 +124,7 @@ class TestGuildChannelUpdateEvent:
 class TestGuildChannelDeleteEvent:
     @pytest.fixture
     def event(self):
-        return channel_events.GuildChannelDeleteEvent(channel=mock.Mock(), shard=None)
-
-    def test_app_property(self, event):
-        assert event.app is event.channel.app
+        return channel_events.GuildChannelDeleteEvent(app=mock.Mock(), channel=mock.Mock(), shard=None)
 
     def test_channel_id_property(self, event):
         event.channel.id = 123
@@ -178,10 +171,7 @@ class TestInviteEvent:
 class TestInviteCreateEvent:
     @pytest.fixture
     def event(self):
-        return channel_events.InviteCreateEvent(shard=None, invite=mock.Mock())
-
-    def test_app_property(self, event):
-        assert event.app is event.invite.app
+        return channel_events.InviteCreateEvent(app=mock.Mock(), shard=None, invite=mock.Mock())
 
     @pytest.mark.asyncio
     async def test_channel_id_property(self, event):
@@ -234,10 +224,7 @@ class TestGuildThreadEvent:
 class TestGuildThreadAccessEvent:
     @pytest.fixture
     def event(self) -> channel_events.GuildThreadAccessEvent:
-        return channel_events.GuildThreadAccessEvent(shard=mock.Mock(), thread=mock.Mock())
-
-    def test_app_property(self, event: channel_events.GuildThreadAccessEvent):
-        assert event.app is event.thread.app
+        return channel_events.GuildThreadAccessEvent(app=mock.Mock(), shard=mock.Mock(), thread=mock.Mock())
 
     def test_guild_id(self, event: channel_events.GuildThreadAccessEvent):
         assert event.guild_id is event.thread.guild_id
@@ -249,10 +236,7 @@ class TestGuildThreadAccessEvent:
 class TestGuildThreadCreateEvent:
     @pytest.fixture
     def event(self) -> channel_events.GuildThreadCreateEvent:
-        return channel_events.GuildThreadCreateEvent(shard=mock.Mock(), thread=mock.Mock())
-
-    def test_app_property(self, event: channel_events.GuildThreadCreateEvent):
-        assert event.app is event.thread.app
+        return channel_events.GuildThreadCreateEvent(app=mock.Mock(), shard=mock.Mock(), thread=mock.Mock())
 
     def test_guild_id(self, event: channel_events.GuildThreadCreateEvent):
         assert event.guild_id is event.thread.guild_id
@@ -264,10 +248,9 @@ class TestGuildThreadCreateEvent:
 class TestGuildThreadUpdateEvent:
     @pytest.fixture
     def event(self) -> channel_events.GuildThreadUpdateEvent:
-        return channel_events.GuildThreadUpdateEvent(shard=mock.Mock(), thread=mock.Mock(), old_thread=mock.Mock())
-
-    def test_app_property(self, event: channel_events.GuildThreadUpdateEvent):
-        assert event.app is event.thread.app
+        return channel_events.GuildThreadUpdateEvent(
+            app=mock.Mock(), shard=mock.Mock(), thread=mock.Mock(), old_thread=mock.Mock()
+        )
 
     def test_guild_id(self, event: channel_events.GuildThreadUpdateEvent):
         assert event.guild_id is event.thread.guild_id

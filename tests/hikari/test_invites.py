@@ -44,7 +44,6 @@ class TestInviteGuild:
     @pytest.fixture
     def model(self):
         return invites.InviteGuild(
-            app=mock.Mock(),
             id=123321,
             icon_hash="hi",
             name="bye",
@@ -137,7 +136,6 @@ class TestInviteRole:
     @pytest.fixture
     def model(self):
         return invites.InviteRole(
-            app=mock.Mock(),
             id=123321,
             name="everypony",
             position=2,
@@ -174,7 +172,6 @@ class TestInviteWithMetadata:
     @pytest.fixture
     def invite(self):
         return invites.InviteWithMetadata(
-            app=mock.Mock(),
             code="code",
             uses=55,
             max_uses=123,

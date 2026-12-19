@@ -35,7 +35,6 @@ class TestScheduledEvent:
     @pytest.fixture
     def model(self) -> scheduled_events.ScheduledEvent:
         return scheduled_events.ScheduledEvent(
-            app=mock.Mock(),
             id=snowflakes.Snowflake(543123),
             guild_id=snowflakes.Snowflake(123),
             name="event",

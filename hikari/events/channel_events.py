@@ -255,17 +255,14 @@ class DMChannelEvent(ChannelEvent, abc.ABC):
 class GuildChannelCreateEvent(GuildChannelEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild channel is created."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
     channel: channels.PermissibleGuildChannel
     """Guild channel that this event represents."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.channel.app
 
     @property
     @typing_extensions.override
@@ -284,6 +281,9 @@ class GuildChannelCreateEvent(GuildChannelEvent, base_events.EventModel, kw_only
 class GuildChannelUpdateEvent(GuildChannelEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild channel is edited."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
@@ -295,12 +295,6 @@ class GuildChannelUpdateEvent(GuildChannelEvent, base_events.EventModel, kw_only
 
     channel: channels.PermissibleGuildChannel
     """Guild channel that this event represents."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.channel.app
 
     @property
     @typing_extensions.override
@@ -319,17 +313,14 @@ class GuildChannelUpdateEvent(GuildChannelEvent, base_events.EventModel, kw_only
 class GuildChannelDeleteEvent(GuildChannelEvent, base_events.EventModel, kw_only=True):
     """Event fired when a guild channel is deleted."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
     channel: channels.PermissibleGuildChannel
     """Guild channel that this event represents."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.channel.app
 
     @property
     @typing_extensions.override
@@ -533,17 +524,14 @@ class InviteEvent(GuildChannelEvent, abc.ABC):
 class InviteCreateEvent(InviteEvent, base_events.EventModel, kw_only=True):
     """Event fired when an invite is created in a channel."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
     invite: invites.InviteWithMetadata
     """Invite that was created."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.invite.app
 
     @property
     @typing_extensions.override
@@ -723,17 +711,14 @@ class GuildThreadEvent(shard_events.ShardEvent, abc.ABC):
 class GuildThreadAccessEvent(GuildThreadEvent, base_events.EventModel, kw_only=True):
     """Event fired when you're given access to an existing private thread."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
     thread: channels.GuildThreadChannel
     """The thread that you've been given access to."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.thread.app
 
     @property
     @typing_extensions.override
@@ -756,17 +741,14 @@ class GuildThreadCreateEvent(GuildThreadEvent, base_events.EventModel, kw_only=T
     a public thread in a channel you can access.
     """
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
     thread: channels.GuildThreadChannel
     """The thread that was created."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.thread.app
 
     @property
     @typing_extensions.override
@@ -785,6 +767,9 @@ class GuildThreadCreateEvent(GuildThreadEvent, base_events.EventModel, kw_only=T
 class GuildThreadUpdateEvent(GuildThreadEvent, base_events.EventModel, kw_only=True):
     """Event fired when a thread is updated."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
@@ -796,12 +781,6 @@ class GuildThreadUpdateEvent(GuildThreadEvent, base_events.EventModel, kw_only=T
 
     thread: channels.GuildThreadChannel
     """The thread that was updated."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.thread.app
 
     @property
     @typing_extensions.override

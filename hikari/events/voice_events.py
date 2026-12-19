@@ -65,6 +65,9 @@ class VoiceStateUpdateEvent(VoiceEvent, base_events.EventModel, kw_only=True):
     to connect to the voice gateway to stream audio or video content.
     """
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring>>.
 
@@ -76,12 +79,6 @@ class VoiceStateUpdateEvent(VoiceEvent, base_events.EventModel, kw_only=True):
 
     state: voices.VoiceState
     """Voice state that this update contained."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.state.app
 
     @property
     @typing_extensions.override

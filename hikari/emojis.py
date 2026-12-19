@@ -32,7 +32,6 @@ import msgspec
 
 from hikari import files
 from hikari import snowflakes
-from hikari import traits
 from hikari import urls
 from hikari import users
 from hikari.internal import routes
@@ -334,7 +333,7 @@ class CustomEmoji(snowflakes.Unique, structs.Model, Emoji, kw_only=True):
         raise ValueError(msg)
 
 
-class KnownCustomEmoji(CustomEmoji, structs.AppAware, kw_only=True):
+class KnownCustomEmoji(CustomEmoji, structs.Model, kw_only=True):
     """Represents a known emoji.
 
     The Emoji could be either known because the bot is part of the emoji's guild or
@@ -343,9 +342,6 @@ class KnownCustomEmoji(CustomEmoji, structs.AppAware, kw_only=True):
     This is a specialization of [`hikari.emojis.CustomEmoji`][] that is _known_ as mentioned before.
     As a result, it contains a lot more information with it.
     """
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     name: str
     """The name of the emoji."""
@@ -384,9 +380,7 @@ class KnownCustomEmoji(CustomEmoji, structs.AppAware, kw_only=True):
     May be [`False`][] due to a loss of Sever Boosts on the emoji's guild.
     """
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
-        super().__post_init__()
         # Discord leaves the guild ID out of emoji payloads; application emojis have none.
         if self.guild_id is None and (context := structs.current_context()) is not None:
             msgspec.structs.force_setattr(self, "guild_id", context.guild_id)

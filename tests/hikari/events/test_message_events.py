@@ -43,9 +43,6 @@ class TestMessageCreateEvent:
 
         return cls()
 
-    def test_app_property(self, event):
-        assert event.app is event.message.app
-
     def test_author_property(self, event):
         assert event.author is event.message.author
 
@@ -94,9 +91,6 @@ class TestMessageUpdateEvent:
         )
 
         return cls()
-
-    def test_app_property(self, event):
-        assert event.app is event.message.app
 
     @pytest.mark.parametrize("author", [mock.Mock(spec_set=users.User), undefined.UNDEFINED])
     def test_author_property(self, event, author):
@@ -160,6 +154,7 @@ class TestGuildMessageCreateEvent:
     @pytest.fixture
     def event(self):
         return message_events.GuildMessageCreateEvent(
+            app=mock.Mock(),
             message=mock.Mock(
                 spec_set=messages.Message,
                 guild_id=snowflakes.Snowflake(342123123),
@@ -172,7 +167,7 @@ class TestGuildMessageCreateEvent:
         assert event.guild_id == snowflakes.Snowflake(342123123)
 
     def test_get_channel_when_no_cache_trait(self, event):
-        event.message.app = object()
+        event = event.replace(app=object())
 
         assert event.get_channel() is None
 
@@ -185,7 +180,7 @@ class TestGuildMessageCreateEvent:
         event.app.cache.get_guild_channel.assert_called_once_with(9121234)
 
     def test_get_guild_when_no_cache_trait(self, event):
-        event.message.app = object()
+        event = event.replace(app=object())
 
         assert event.get_guild() is None
 
@@ -202,7 +197,7 @@ class TestGuildMessageCreateEvent:
         assert event.member is event.message.member
 
     def test_get_member_when_cacheless(self, event):
-        event.message.app = None
+        event = event.replace(app=None)
 
         result = event.get_member()
 
@@ -219,6 +214,7 @@ class TestGuildMessageUpdateEvent:
     @pytest.fixture
     def event(self):
         return message_events.GuildMessageUpdateEvent(
+            app=mock.Mock(),
             message=mock.Mock(
                 spec_set=messages.Message,
                 guild_id=snowflakes.Snowflake(54123123123),
@@ -238,7 +234,7 @@ class TestGuildMessageUpdateEvent:
         assert event.guild_id == snowflakes.Snowflake(54123123123)
 
     def test_get_channel_when_no_cache_trait(self, event):
-        event.message.app = object()
+        event = event.replace(app=object())
 
         assert event.get_channel() is None
 
@@ -251,7 +247,7 @@ class TestGuildMessageUpdateEvent:
         event.app.cache.get_guild_channel.assert_called_once_with(800001066)
 
     def test_get_member_when_cacheless(self, event):
-        event.message.app = None
+        event = event.replace(app=None)
 
         result = event.get_member()
 
@@ -264,7 +260,7 @@ class TestGuildMessageUpdateEvent:
         event.app.cache.get_member.assert_called_once_with(event.guild_id, event.author_id)
 
     def test_get_guild_when_no_cache_trait(self, event):
-        event.message.app = object()
+        event = event.replace(app=object())
 
         assert event.get_guild() is None
 
@@ -282,6 +278,7 @@ class TestDMMessageUpdateEvent:
     @pytest.fixture
     def event(self):
         return message_events.DMMessageUpdateEvent(
+            app=mock.Mock(),
             message=mock.Mock(
                 spec_set=messages.Message, author=mock.Mock(spec_set=users.User, id=snowflakes.Snowflake(8000010662))
             ),

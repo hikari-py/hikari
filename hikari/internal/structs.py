@@ -25,7 +25,6 @@ from __future__ import annotations
 __all__: typing.Sequence[str] = (
     "APP_FIELD",
     "ABCStructMeta",
-    "AppAware",
     "DecodeContext",
     "Model",
     "convert",
@@ -113,23 +112,6 @@ APP_FIELD: typing.Final = msgspec.field(default=typing.cast("traits.RESTAware", 
 def tag_type_field(value: _T) -> _T:
     """Field spec for `type` on Structs tagged on `type`: the tag owns the `type` key, the field defaults to `value`."""
     return msgspec.field(default=value, name="__hikari_type__")
-
-
-class AppAware(Model, kw_only=True):
-    """Base for models that keep a reference to the application.
-
-    Subclasses declare `app: traits.RESTAware = structs.APP_FIELD` themselves: a field declared here would be
-    shadowed by the abstract `app` property of interfaces like [`hikari.users.PartialUser`][], which come
-    earlier in the MRO.
-    """
-
-    if typing.TYPE_CHECKING:
-        app: traits.RESTAware
-
-    def __post_init__(self) -> None:
-        app = typing.cast("traits.RESTAware | None", self.app)
-        if app is None and (context := _CONTEXT.get(None)) is not None:
-            msgspec.structs.force_setattr(self, "app", context.app)
 
 
 # The `__class__` setter itself, since older Pythons refuse `object.__setattr__` on types with their own `__setattr__`.

@@ -29,7 +29,4 @@ from hikari.events import user_events
 class TestOwnUserUpdateEvent:
     @pytest.fixture
     def event(self):
-        return user_events.OwnUserUpdateEvent(shard=None, old_user=None, user=mock.Mock())
-
-    def test_app_property(self, event):
-        assert event.app is event.user.app
+        return user_events.OwnUserUpdateEvent(app=mock.Mock(), shard=None, old_user=None, user=mock.Mock())

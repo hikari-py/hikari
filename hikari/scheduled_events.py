@@ -45,7 +45,6 @@ import msgspec
 
 from hikari import guilds
 from hikari import snowflakes
-from hikari import traits
 from hikari import urls
 from hikari import users
 from hikari.internal import enums
@@ -214,17 +213,14 @@ class ScheduledEventRecurrenceRule(structs.Model, kw_only=True):
     """
 
 
-# AppAware comes first so equality compares every field, like before; hashing is by ID.
-class ScheduledEvent(structs.AppAware, snowflakes.Unique, kw_only=True):
+# Model comes first so equality compares every field, like before; hashing is by ID.
+class ScheduledEvent(structs.Model, snowflakes.Unique, kw_only=True):
     """Base class for scheduled events."""
 
     # entity_id is ignored right now due to always being null
     # creator_id is ignored as it just dupes creator.id
 
     __repr_fields__ = ("id", "guild_id", "name", "status", "entity_type")
-
-    app: traits.RESTAware = structs.APP_FIELD
-    """Client application that models may use for procedures."""
 
     id: snowflakes.Snowflake
     """ID of the scheduled event."""

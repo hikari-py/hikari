@@ -140,6 +140,9 @@ class GuildAvailableEvent(GuildVisibilityEvent, base_events.EventModel, kw_only=
         [`hikari.events.guild_events.GuildUnavailableEvent`][] guild visibility event models.
     """
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard", "guild")
 
     shard: gateway_shard.GatewayShard
@@ -183,12 +186,6 @@ class GuildAvailableEvent(GuildVisibilityEvent, base_events.EventModel, kw_only=
 
     @property
     @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.guild.app
-
-    @property
-    @typing_extensions.override
     def guild_id(self) -> snowflakes.Snowflake:
         # <<inherited docstring from GuildEvent>>.
         return self.guild.id
@@ -203,6 +200,9 @@ class GuildJoinEvent(GuildVisibilityEvent, base_events.EventModel, kw_only=True)
         the other [`hikari.events.guild_events.GuildUpdateEvent`][]
         and [`hikari.events.guild_events.GuildUnavailableEvent`][] guild visibility event models.
     """
+
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
 
     __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard", "guild")
 
@@ -244,12 +244,6 @@ class GuildJoinEvent(GuildVisibilityEvent, base_events.EventModel, kw_only=True)
     !!! note
         This is a synthetic field.
     """
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.guild.app
 
     @property
     @typing_extensions.override
@@ -304,6 +298,9 @@ class GuildUnavailableEvent(GuildVisibilityEvent, base_events.EventModel, kw_onl
 class GuildUpdateEvent(GuildEvent, base_events.EventModel, kw_only=True):
     """Event fired when an existing guild is updated."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("shard", "old_guild", "guild")
 
     shard: gateway_shard.GatewayShard
@@ -329,12 +326,6 @@ class GuildUpdateEvent(GuildEvent, base_events.EventModel, kw_only=True):
 
     @property
     @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.guild.app
-
-    @property
-    @typing_extensions.override
     def guild_id(self) -> snowflakes.Snowflake:
         # <<inherited docstring from GuildEvent>>.
         return self.guild.id
@@ -345,12 +336,6 @@ class BanEvent(GuildEvent, abc.ABC):
     """Event base for any guild ban or unban."""
 
     __slots__: typing.Sequence[str] = ()
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.user.app
 
     @property
     @abc.abstractmethod
@@ -376,6 +361,9 @@ class BanEvent(GuildEvent, abc.ABC):
 @base_events.requires_intents(intents.Intents.GUILD_MODERATION)
 class BanCreateEvent(BanEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when a user is banned from a guild."""
+
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
 
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
@@ -403,6 +391,9 @@ class BanCreateEvent(BanEvent, base_events.EventModel, kw_only=True):
 @base_events.requires_intents(intents.Intents.GUILD_MODERATION)
 class BanDeleteEvent(BanEvent, base_events.EventModel, kw_only=True):
     """Event that is fired when a user is unbanned from a guild."""
+
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
 
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
@@ -614,6 +605,9 @@ class PresenceUpdateEvent(shard_events.ShardEvent, base_events.EventModel, kw_on
     shards that saw the presence update.
     """
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
@@ -636,12 +630,6 @@ class PresenceUpdateEvent(shard_events.ShardEvent, base_events.EventModel, kw_on
     This is always the case if the user only updated their member
     representation and did not change their user profile directly.
     """
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.presence.app
 
     @property
     def user_id(self) -> snowflakes.Snowflake:
@@ -681,17 +669,14 @@ class PresenceUpdateEvent(shard_events.ShardEvent, base_events.EventModel, kw_on
 class AuditLogEntryCreateEvent(GuildEvent, base_events.EventModel, kw_only=True):
     """Event sent when a guild audit log entry was created."""
 
+    app: traits.RESTAware
+    # <<inherited docstring from Event>>.
+
     shard: gateway_shard.GatewayShard
     # <<inherited docstring from ShardEvent>>.
 
     entry: audit_logs.AuditLogEntry
     """The created entry."""
-
-    @property
-    @typing_extensions.override
-    def app(self) -> traits.RESTAware:
-        # <<inherited docstring from Event>>.
-        return self.entry.app
 
     @property
     @typing_extensions.override

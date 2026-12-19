@@ -33,7 +33,6 @@ from hikari import users
 
 def make_user(user_id):
     return users.UserImpl(
-        app=mock.Mock(),
         id=snowflakes.Snowflake(user_id),
         discriminator="0001",
         username="testing",
@@ -89,7 +88,6 @@ def make_custom_emoji(emoji_id):
 
 def make_known_custom_emoji(emoji_id):
     return emojis.KnownCustomEmoji(
-        app=mock.Mock(),
         id=emoji_id,
         name="testing",
         is_animated=False,

@@ -30,29 +30,20 @@ from hikari.events import stage_events
 class TestStageInstanceCreateEvent:
     @pytest.fixture
     def event(self):
-        return stage_events.StageInstanceCreateEvent(shard=object(), stage_instance=mock.Mock())
-
-    def test_app_property(self, event):
-        assert event.app is event.stage_instance.app
+        return stage_events.StageInstanceCreateEvent(app=mock.Mock(), shard=object(), stage_instance=mock.Mock())
 
 
 class TestStageInstanceUpdateEvent:
     @pytest.fixture
     def event(self):
         return stage_events.StageInstanceUpdateEvent(
-            shard=object(), stage_instance=mock.Mock(stage_instances.StageInstance)
+            app=mock.Mock(), shard=object(), stage_instance=mock.Mock(stage_instances.StageInstance)
         )
-
-    def test_app_property(self, event):
-        assert event.app is event.stage_instance.app
 
 
 class TestStageInstanceDeleteEvent:
     @pytest.fixture
     def event(self):
         return stage_events.StageInstanceDeleteEvent(
-            shard=object(), stage_instance=mock.Mock(stage_instances.StageInstance)
+            app=mock.Mock(), shard=object(), stage_instance=mock.Mock(stage_instances.StageInstance)
         )
-
-    def test_app_property(self, event):
-        assert event.app is event.stage_instance.app
