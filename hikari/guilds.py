@@ -58,7 +58,6 @@ __all__: typing.Sequence[str] = (
 import datetime
 import typing
 
-import attrs
 import msgspec
 
 from hikari import channels as channels_
@@ -72,7 +71,6 @@ from hikari import traits
 from hikari import undefined
 from hikari import urls
 from hikari import users
-from hikari.internal import attrs_extensions
 from hikari.internal import enums
 from hikari.internal import routes
 from hikari.internal import structs
@@ -1450,21 +1448,21 @@ class IntegrationAccount(structs.Model, kw_only=True):
 
 
 # This is here rather than in applications.py to avoid circular imports
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class PartialApplication(snowflakes.Unique):
+class PartialApplication(snowflakes.Unique, structs.Model, kw_only=True):
     """A partial representation of a Discord application."""
 
-    id: snowflakes.Snowflake = attrs.field(hash=True, repr=True)
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("id", "name")
+
+    id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    name: str = attrs.field(eq=False, hash=False, repr=True)
+    name: str
     """The name of this application."""
 
-    description: str | None = attrs.field(eq=False, hash=False, repr=False)
+    description: str | None
     """The description of this application, if any."""
 
-    icon_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    icon_hash: str | None = msgspec.field(default=None, name="icon")
     """The CDN hash of this application's icon, if set."""
 
     @typing_extensions.override
@@ -1522,12 +1520,10 @@ class PartialApplication(snowflakes.Unique):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class IntegrationApplication(PartialApplication):
+class IntegrationApplication(PartialApplication, kw_only=True):
     """An application that's linked to an integration."""
 
-    bot: users.User | None = attrs.field(eq=False, hash=False, repr=False)
+    bot: users.UserImpl | None = None
     """The bot associated with this application."""
 
 

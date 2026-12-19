@@ -101,7 +101,7 @@ class TestMessageApplication:
         )
 
     def test_make_cover_image_url_when_hash_is_none(self, message_application):
-        message_application.cover_image_hash = None
+        message_application = message_application.replace(cover_image_hash=None)
 
         assert message_application.make_cover_image_url() is None
 
@@ -159,14 +159,11 @@ def message():
 
 class TestMessage:
     def test_make_link_when_guild_is_not_none(self, message):
-        message.id = 789
-        message.channel_id = 456
+        message = message.replace(id=789, channel_id=456)
         assert message.make_link(123) == "https://discord.com/channels/123/456/789"
 
     def test_make_link_when_guild_is_none(self, message):
-        message.app = mock.Mock()
-        message.id = 789
-        message.channel_id = 456
+        message = message.replace(app=mock.Mock(), id=789, channel_id=456)
         assert message.make_link(None) == "https://discord.com/channels/@me/456/789"
 
 
@@ -187,12 +184,12 @@ class TestMessageReference:
         assert message_reference.channel_link == "https://discord.com/channels/123/456"
 
     def test_make_link_when_guild_is_none(self, message_reference):
-        message_reference.guild_id = None
+        message_reference = message_reference.replace(guild_id=None)
         assert message_reference.message_link == "https://discord.com/channels/@me/456/789"
         assert message_reference.channel_link == "https://discord.com/channels/@me/456"
 
     def test_make_link_when_id_is_none(self, message_reference):
-        message_reference.id = None
+        message_reference = message_reference.replace(id=None)
         assert message_reference.message_link is None
         assert message_reference.channel_link == "https://discord.com/channels/123/456"
 
@@ -200,15 +197,12 @@ class TestMessageReference:
 @pytest.mark.asyncio
 class TestAsyncMessage:
     async def test_fetch_channel(self, message):
-        message.app = mock.AsyncMock()
-        message.channel_id = 123
+        message = message.replace(app=mock.AsyncMock(), channel_id=123)
         await message.fetch_channel()
         message.app.rest.fetch_channel.assert_awaited_once_with(123)
 
     async def test_edit(self, message):
-        message.app = mock.AsyncMock()
-        message.id = 123
-        message.channel_id = 456
+        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
         embed = object()
         embeds = [object(), object()]
         component = object()
@@ -247,9 +241,7 @@ class TestAsyncMessage:
         )
 
     async def test_respond(self, message):
-        message.app = mock.AsyncMock()
-        message.id = 123
-        message.channel_id = 456
+        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
         embed = object()
         embeds = [object(), object()]
         poll = object()
@@ -304,9 +296,7 @@ class TestAsyncMessage:
         )
 
     async def test_respond_when_reply_is_True(self, message):
-        message.app = mock.AsyncMock()
-        message.id = 123
-        message.channel_id = 456
+        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
         await message.respond(reply=True)
         message.app.rest.create_message.assert_awaited_once_with(
             channel=456,
@@ -332,9 +322,7 @@ class TestAsyncMessage:
         )
 
     async def test_respond_when_reply_is_False(self, message):
-        message.app = mock.AsyncMock()
-        message.id = 123
-        message.channel_id = 456
+        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
         await message.respond(reply=False)
         message.app.rest.create_message.assert_awaited_once_with(
             channel=456,
@@ -360,49 +348,38 @@ class TestAsyncMessage:
         )
 
     async def test_delete(self, message):
-        message.app = mock.AsyncMock()
-        message.id = 123
-        message.channel_id = 456
+        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
         await message.delete()
         message.app.rest.delete_message.assert_awaited_once_with(456, 123)
 
     async def test_add_reaction(self, message):
-        message.app = mock.AsyncMock()
-        message.id = 123
-        message.channel_id = 456
+        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
         await message.add_reaction("👌", 123123)
         message.app.rest.add_reaction.assert_awaited_once_with(channel=456, message=123, emoji="👌", emoji_id=123123)
 
     async def test_remove_reaction(self, message):
-        message.app = mock.AsyncMock()
-        message.id = 123
-        message.channel_id = 456
+        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
         await message.remove_reaction("👌", 341231)
         message.app.rest.delete_my_reaction.assert_awaited_once_with(
             channel=456, message=123, emoji="👌", emoji_id=341231
         )
 
     async def test_remove_reaction_with_user(self, message):
-        message.app = mock.AsyncMock()
+        message = message.replace(app=mock.AsyncMock())
         user = object()
-        message.id = 123
-        message.channel_id = 456
+        message = message.replace(id=123, channel_id=456)
         await message.remove_reaction("👌", 31231, user=user)
         message.app.rest.delete_reaction.assert_awaited_once_with(
             channel=456, message=123, emoji="👌", emoji_id=31231, user=user
         )
 
     async def test_remove_all_reactions(self, message):
-        message.app = mock.AsyncMock()
-        message.id = 123
-        message.channel_id = 456
+        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
         await message.remove_all_reactions()
         message.app.rest.delete_all_reactions.assert_awaited_once_with(channel=456, message=123)
 
     async def test_remove_all_reactions_with_emoji(self, message):
-        message.app = mock.AsyncMock()
-        message.id = 123
-        message.channel_id = 456
+        message = message.replace(app=mock.AsyncMock(), id=123, channel_id=456)
         await message.remove_all_reactions("👌", emoji_id=65655)
         message.app.rest.delete_all_reactions_for_emoji.assert_awaited_once_with(
             channel=456, message=123, emoji="👌", emoji_id=65655

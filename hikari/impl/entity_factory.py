@@ -159,6 +159,14 @@ def _role_payload(payload: data_binding.JSONObject) -> data_binding.JSONObject:
     return reshaped
 
 
+def _application_payload(payload: data_binding.JSONObject) -> data_binding.JSONObject:
+    reshaped = {**payload, "description": payload["description"] or None}
+    if "verify_key" in payload:
+        reshaped["verify_key"] = bytes.fromhex(payload["verify_key"])
+
+    return reshaped
+
+
 def _guild_payload(payload: data_binding.JSONObject) -> data_binding.JSONObject:
     return {**payload, "incidents_data": payload.get("incidents_data") or {}}
 
@@ -574,70 +582,18 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_application(self, payload: data_binding.JSONObject) -> application_models.Application:
-        team: application_models.Team | None = None
-        if (team_payload := payload.get("team")) is not None:
-            members = {member["user"]["id"]: member for member in team_payload["members"]}
-            team = structs.convert({**team_payload, "members": members}, application_models.Team, self._app)
-
-        install_parameters: application_models.ApplicationInstallParameters | None = None
-        if (install_payload := payload.get("install_params")) is not None:
-            install_parameters = structs.convert(
-                install_payload, application_models.ApplicationInstallParameters, self._app
-            )
-
-        integration_types_config = {
-            application_models.ApplicationIntegrationType(int(raw_type)): structs.convert(
-                integration_payload, application_models.ApplicationIntegrationConfiguration, self._app
-            )
-            for raw_type, integration_payload in payload.get("integration_types_config", {}).items()
+        payload = {
+            **_application_payload(payload),
+            "integration_types_config": {
+                int(raw_type): config for raw_type, config in payload.get("integration_types_config", {}).items()
+            },
+            "tags": payload.get("tags") or [],
+            "event_webhooks_types": payload.get("event_webhooks_types") or [],
         }
+        if team_payload := payload.get("team"):
+            payload["team"] = {**team_payload, "members": {m["user"]["id"]: m for m in team_payload["members"]}}
 
-        guild: guild_models.PartialGuild | None = None
-        guild_id: snowflakes.Snowflake | None = None
-        if (guild_payload := payload.get("guild")) is not None:
-            guild = guild_models.PartialGuild(
-                app=self._app,
-                id=snowflakes.Snowflake(guild_payload["id"]),
-                name=guild_payload["name"],
-                icon_hash=guild_payload.get("icon"),
-            )
-            guild_id = guild.id
-        elif (raw_guild_id := payload.get("guild_id")) is not None:
-            guild_id = snowflakes.Snowflake(raw_guild_id)
-
-        return application_models.Application(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload["name"],
-            description=payload["description"] or None,
-            is_bot_public=payload["bot_public"],
-            is_bot_code_grant_required=payload["bot_require_code_grant"],
-            owner=self.deserialize_user(payload["owner"]),
-            rpc_origins=payload.get("rpc_origins"),
-            public_key=bytes.fromhex(payload["verify_key"]),
-            flags=application_models.ApplicationFlags(int(payload["flags_new"])),
-            icon_hash=payload.get("icon"),
-            team=team,
-            guild_id=guild_id,
-            guild=guild,
-            cover_image_hash=payload.get("cover_image"),
-            privacy_policy_url=payload.get("privacy_policy_url"),
-            terms_of_service_url=payload.get("terms_of_service_url"),
-            role_connections_verification_url=payload.get("role_connections_verification_url"),
-            custom_install_url=payload.get("custom_install_url"),
-            tags=payload.get("tags") or [],
-            install_parameters=install_parameters,
-            approximate_guild_count=payload["approximate_guild_count"],
-            approximate_user_install_count=payload["approximate_user_install_count"],
-            integration_types_config=integration_types_config,
-            event_webhooks_url=payload.get("event_webhooks_url"),
-            event_webhooks_status=application_models.ApplicationEventWebhookStatus(
-                payload.get("event_webhooks_status", application_models.ApplicationEventWebhookStatus.DISABLED)
-            ),
-            event_webhooks_types=[
-                application_models.ApplicationEventWebhookType(t) for t in payload.get("event_webhooks_types") or []
-            ],
-        )
+        return structs.convert(payload, application_models.Application, self._app)
 
     @typing_extensions.override
     def deserialize_activity_instance(self, payload: data_binding.JSONObject) -> application_models.ActivityInstance:
@@ -647,25 +603,8 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def deserialize_authorization_information(
         self, payload: data_binding.JSONObject
     ) -> application_models.AuthorizationInformation:
-        application_payload = payload["application"]
-        application = application_models.AuthorizationApplication(
-            id=snowflakes.Snowflake(application_payload["id"]),
-            name=application_payload["name"],
-            description=application_payload["description"] or None,
-            icon_hash=application_payload.get("icon"),
-            is_bot_public=application_payload.get("bot_public"),
-            is_bot_code_grant_required=application_payload.get("bot_require_code_grant"),
-            public_key=bytes.fromhex(application_payload["verify_key"]),
-            terms_of_service_url=application_payload.get("terms_of_service_url"),
-            privacy_policy_url=application_payload.get("privacy_policy_url"),
-        )
-
-        return application_models.AuthorizationInformation(
-            application=application,
-            scopes=[application_models.OAuth2Scope(scope) for scope in payload["scopes"]],
-            expires_at=time.iso8601_datetime_string_to_datetime(payload["expires"]),
-            user=structs.convert(payload["user"], user_models.UserImpl, self._app) if "user" in payload else None,
-        )
+        payload = {**payload, "application": _application_payload(payload["application"])}
+        return structs.convert(payload, application_models.AuthorizationInformation, self._app)
 
     @typing_extensions.override
     def deserialize_application_connection_metadata_record(
@@ -1416,18 +1355,8 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if guild_id is not undefined.UNDEFINED:
             payload["guild_id"] = guild_id
 
-        if (raw_application := payload.get("application")) is not None:
-            bot: user_models.User | None = None
-            if (raw_application_bot := raw_application.get("bot")) is not None:
-                bot = self.deserialize_user(raw_application_bot)
-
-            payload["application"] = guild_models.IntegrationApplication(
-                id=snowflakes.Snowflake(raw_application["id"]),
-                name=raw_application["name"],
-                icon_hash=raw_application["icon"],
-                description=raw_application["description"] or None,
-                bot=bot,
-            )
+        if application := payload.get("application"):
+            payload["application"] = _application_payload(application)
 
         return structs.convert(payload, guild_models.Integration, self._app)
 
@@ -2326,39 +2255,8 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     # MESSAGE MODELS #
     ##################
 
-    def _deserialize_message_activity(self, payload: data_binding.JSONObject) -> message_models.MessageActivity:
-        return message_models.MessageActivity(
-            type=message_models.MessageActivityType(payload["type"]), party_id=payload.get("party_id")
-        )
-
-    def _deserialize_message_application(self, payload: data_binding.JSONObject) -> message_models.MessageApplication:
-        return message_models.MessageApplication(
-            id=snowflakes.Snowflake(payload["id"]),
-            name=payload["name"],
-            description=payload["description"] or None,
-            icon_hash=payload["icon"],
-            cover_image_hash=payload.get("cover_image"),
-        )
-
     def _deserialize_message_attachment(self, payload: data_binding.JSONObject) -> message_models.Attachment:
-        return message_models.Attachment(
-            id=snowflakes.Snowflake(payload["id"]),
-            filename=payload["filename"],
-            title=payload.get("title"),
-            description=payload.get("description"),
-            media_type=payload.get("content_type"),
-            size=int(payload["size"]),
-            url=payload["url"],
-            proxy_url=payload["proxy_url"],
-            height=payload.get("height"),
-            width=payload.get("width"),
-            is_ephemeral=payload.get("ephemeral", False),
-            duration=payload.get("duration_secs"),
-            waveform=payload.get("waveform"),
-            placeholder=payload.get("placeholder"),
-            placeholder_version=payload.get("placeholder_version"),
-            flags=message_models.AttachmentFlag(payload.get("flags", 0)),
-        )
+        return structs.convert(payload, message_models.Attachment, self._app)
 
     def _deserialize_message_reaction(self, payload: data_binding.JSONObject) -> message_models.Reaction:
         count = int(payload["count"])
@@ -2379,22 +2277,56 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             burst_colors=[color_models.Color.from_hex_code(color) for color in payload.get("burst_colors", ())],
         )
 
-    def _deserialize_message_reference(self, payload: data_binding.JSONObject) -> message_models.MessageReference:
-        message_reference_message_id: snowflakes.Snowflake | None = None
-        if "message_id" in payload:
-            message_reference_message_id = snowflakes.Snowflake(payload["message_id"])
+    def _reshape_message_payload(self, payload: data_binding.JSONObject) -> dict[str, typing.Any]:  # noqa: PLR0912
+        # Builds what msgspec can't decode (untagged emojis, components and interaction metadata dispatched on their
+        # type) and maps mentions by ID. Empty mentions and components are left unset, which partial messages expose.
+        payload = dict(payload)
 
-        message_reference_guild_id: snowflakes.Snowflake | None = None
-        if "guild_id" in payload:
-            message_reference_guild_id = snowflakes.Snowflake(payload["guild_id"])
+        # Partial messages leave the member unset for a guild message with an author but no member (webhooks).
+        member = payload.pop("member", None)
+        if member and "guild_id" in payload:
+            payload["member"] = {**member, "user": payload["author"], "guild_id": payload["guild_id"]}
+        elif "guild_id" not in payload or "author" not in payload:
+            payload["member"] = None
 
-        return message_models.MessageReference(
-            app=self._app,
-            type=message_models.MessageReferenceType(payload.get("type", 0)),
-            id=message_reference_message_id,
-            channel_id=snowflakes.Snowflake(payload["channel_id"]),
-            guild_id=message_reference_guild_id,
-        )
+        if payload.get("content") == "":
+            payload["content"] = None
+
+        if "embeds" in payload:
+            payload["embeds"] = [_reshape_embed_payload(embed) for embed in payload["embeds"]]
+
+        # Old messages still send stickers instead of sticker_items.
+        if "sticker_items" not in payload and "stickers" in payload:
+            payload["sticker_items"] = payload["stickers"]
+
+        for key in ("mentions", "mention_channels"):
+            if raw_mentions := payload.pop(key, None):
+                payload[key] = _by_id(raw_mentions)
+
+        if not payload.get("mention_roles"):
+            payload.pop("mention_roles", None)
+
+        if component_payloads := payload.pop("components", None):
+            payload["components"] = self._deserialize_top_level_components(component_payloads)
+
+        if "reactions" in payload:
+            payload["reactions"] = [self._deserialize_message_reaction(reaction) for reaction in payload["reactions"]]
+
+        if "poll" in payload:
+            payload["poll"] = self.deserialize_poll(payload["poll"])
+
+        if application := payload.get("application"):
+            payload["application"] = _application_payload(application)
+
+        if (snapshots := payload.pop("message_snapshots", None)) is not None:
+            payload["message_snapshots"] = [
+                self._reshape_message_payload(snapshot["message"]) for snapshot in snapshots
+            ]
+
+        if interaction_metadata := payload.pop("interaction_metadata", None):
+            payload["interaction_metadata"] = self._deserialize_interaction_metadata(interaction_metadata)
+
+        return payload
 
     def _deserialize_partial_message_interaction_metadata(
         self, payload: data_binding.JSONObject
@@ -2475,59 +2407,8 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_message_snapshot(self, payload: data_binding.JSONObject) -> message_models.MessageSnapshot:
-        payload = payload["message"]
-
-        timestamp: undefined.UndefinedOr[datetime.datetime] = undefined.UNDEFINED
-        if "timestamp" in payload:
-            timestamp = time.iso8601_datetime_string_to_datetime(payload["timestamp"])
-
-        edited_timestamp: datetime.datetime | None = (
-            time.iso8601_datetime_string_to_datetime(raw_edited_timestamp)
-            if (raw_edited_timestamp := payload.get("edited_timestamp"))
-            else None
-        )
-
-        attachments: list[message_models.Attachment] = [
-            self._deserialize_message_attachment(attachment) for attachment in payload.get("attachments", [])
-        ]
-
-        embeds: list[embed_models.Embed] = [self.deserialize_embed(embed) for embed in payload.get("embeds", [])]
-
-        stickers: list[sticker_models.PartialSticker]
-        if "sticker_items" in payload:
-            stickers = [self.deserialize_partial_sticker(sticker) for sticker in payload["sticker_items"]]
-        # This is only here for backwards compatibility as old messages still return this field
-        elif "stickers" in payload:
-            stickers = [self.deserialize_partial_sticker(sticker) for sticker in payload["stickers"]]
-        else:
-            stickers = []
-
-        content = payload.get("content") or None  # Default to None if content is an empty string
-
-        components: typing.Sequence[component_models.TopLevelComponentTypesT] = self._deserialize_top_level_components(
-            payload.get("components", [])
-        )
-
-        user_mentions: dict[snowflakes.Snowflake, user_models.User] = {
-            u.id: u for u in map(self.deserialize_user, payload.get("mentions", []))
-        }
-
-        role_mention_ids: list[snowflakes.Snowflake] = [
-            snowflakes.Snowflake(i) for i in payload.get("mention_roles", [])
-        ]
-
-        return message_models.MessageSnapshot(
-            type=message_models.MessageType(payload["type"]),
-            content=content,
-            embeds=embeds,
-            attachments=attachments,
-            timestamp=timestamp,
-            edited_timestamp=edited_timestamp,
-            stickers=stickers,
-            user_mentions=user_mentions,
-            role_mention_ids=role_mention_ids,
-            flags=message_models.MessageFlag(payload["flags"]) if "flags" in payload else undefined.UNDEFINED,
-            components=components,
+        return structs.convert(
+            self._reshape_message_payload(payload["message"]), message_models.MessageSnapshot, self._app
         )
 
     @typing_extensions.override
@@ -2538,269 +2419,33 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         )
 
     @typing_extensions.override
-    def deserialize_partial_message(  # noqa: C901, PLR0912, PLR0915
-        self, payload: data_binding.JSONObject
-    ) -> message_models.PartialMessage:
-        author: undefined.UndefinedOr[user_models.User] = undefined.UNDEFINED
-        if author_pl := payload.get("author"):
-            author = self.deserialize_user(author_pl)
+    def deserialize_partial_message(self, payload: data_binding.JSONObject) -> message_models.PartialMessage:
+        payload = self._reshape_message_payload(payload)
+        referenced_message = payload.pop("referenced_message", undefined.UNDEFINED)
+        message = structs.convert(payload, message_models.PartialMessage, self._app)
 
-        actor: undefined.UndefinedNoneOr[user_models.User] = undefined.UNDEFINED
-        if "actor" in payload:
-            actor = self.deserialize_user(actor_pl) if (actor_pl := payload["actor"]) is not None else None
+        # Discord sends the full message, which msgspec would decode as a partial one.
+        if referenced_message is not undefined.UNDEFINED:
+            message = message.replace(
+                referenced_message=None if referenced_message is None else self.deserialize_message(referenced_message)
+            )
 
-        guild_id: snowflakes.Snowflake | None = None
-        member: undefined.UndefinedNoneOr[guild_models.Member] = None
-        if "guild_id" in payload:
-            guild_id = snowflakes.Snowflake(payload["guild_id"])
-
-            # Webhook messages will never have a member attached to them
-            if member_pl := payload.get("member"):
-                assert author is not undefined.UNDEFINED, "received message with a member object without a user object"
-                member = self.deserialize_member(member_pl, user=author, guild_id=guild_id)
-            elif author is not undefined.UNDEFINED:
-                member = undefined.UNDEFINED
-
-        timestamp: undefined.UndefinedOr[datetime.datetime] = undefined.UNDEFINED
-        if "timestamp" in payload:
-            timestamp = time.iso8601_datetime_string_to_datetime(payload["timestamp"])
-
-        edited_timestamp: undefined.UndefinedNoneOr[datetime.datetime] = undefined.UNDEFINED
-        if "edited_timestamp" in payload:
-            if (raw_edited_timestamp := payload["edited_timestamp"]) is not None:
-                edited_timestamp = time.iso8601_datetime_string_to_datetime(raw_edited_timestamp)
-            else:
-                edited_timestamp = None
-
-        attachments: undefined.UndefinedOr[list[message_models.Attachment]] = undefined.UNDEFINED
-        if "attachments" in payload:
-            attachments = [self._deserialize_message_attachment(attachment) for attachment in payload["attachments"]]
-
-        embeds: undefined.UndefinedOr[list[embed_models.Embed]] = undefined.UNDEFINED
-        if "embeds" in payload:
-            embeds = [self.deserialize_embed(embed) for embed in payload["embeds"]]
-
-        poll: undefined.UndefinedOr[poll_models.Poll] = undefined.UNDEFINED
-        if "poll" in payload:
-            poll = self.deserialize_poll(payload["poll"])
-
-        reactions: undefined.UndefinedOr[list[message_models.Reaction]] = undefined.UNDEFINED
-        if "reactions" in payload:
-            reactions = [self._deserialize_message_reaction(reaction) for reaction in payload["reactions"]]
-
-        activity: undefined.UndefinedOr[message_models.MessageActivity] = undefined.UNDEFINED
-        if "activity" in payload:
-            activity = self._deserialize_message_activity(payload["activity"])
-
-        application: undefined.UndefinedOr[message_models.MessageApplication] = undefined.UNDEFINED
-        if "application" in payload:
-            application = self._deserialize_message_application(payload["application"])
-
-        message_reference: undefined.UndefinedOr[message_models.MessageReference] = undefined.UNDEFINED
-        if "message_reference" in payload:
-            message_reference = self._deserialize_message_reference(payload["message_reference"])
-
-        referenced_message: undefined.UndefinedNoneOr[message_models.Message] = undefined.UNDEFINED
-        if "referenced_message" in payload:
-            if (referenced_message_payload := payload["referenced_message"]) is not None:
-                referenced_message = self.deserialize_message(referenced_message_payload)
-            else:
-                referenced_message = None
-
-        message_snapshots: typing.Sequence[message_models.MessageSnapshot] = []
-        if (message_snapshots_payload := payload.get("message_snapshots")) is not None:
-            message_snapshots = [self.deserialize_message_snapshot(snapshot) for snapshot in message_snapshots_payload]
-
-        stickers: undefined.UndefinedOr[typing.Sequence[sticker_models.PartialSticker]] = undefined.UNDEFINED
-        if "sticker_items" in payload:
-            stickers = [self.deserialize_partial_sticker(sticker) for sticker in payload["sticker_items"]]
-        # This is only here for backwards compatibility as old messages still return this field
-        elif "stickers" in payload:
-            stickers = [self.deserialize_partial_sticker(sticker) for sticker in payload["stickers"]]
-
-        content = payload.get("content", undefined.UNDEFINED)
-        if content is not undefined.UNDEFINED:
-            content = content or None  # Default to None if content is an empty string
-
-        application_id: undefined.UndefinedNoneOr[snowflakes.Snowflake] = undefined.UNDEFINED
-        if raw_application_id := payload.get("application_id"):
-            application_id = snowflakes.Snowflake(raw_application_id)
-
-        components: undefined.UndefinedOr[typing.Sequence[component_models.TopLevelComponentTypesT]] = (
-            undefined.UNDEFINED
-        )
-        if component_payloads := payload.get("components"):
-            components = self._deserialize_top_level_components(component_payloads)
-
-        channel_mentions: undefined.UndefinedOr[dict[snowflakes.Snowflake, channel_models.PartialChannel]] = (
-            undefined.UNDEFINED
-        )
-        if raw_channel_mentions := payload.get("mention_channels"):
-            channel_mentions = {c.id: c for c in map(self.deserialize_partial_channel, raw_channel_mentions)}
-
-        user_mentions: undefined.UndefinedOr[dict[snowflakes.Snowflake, user_models.User]] = undefined.UNDEFINED
-        if raw_user_mentions := payload.get("mentions"):
-            user_mentions = {u.id: u for u in map(self.deserialize_user, raw_user_mentions)}
-
-        role_mention_ids: undefined.UndefinedOr[list[snowflakes.Snowflake]] = undefined.UNDEFINED
-        if raw_role_mention_ids := payload.get("mention_roles"):
-            role_mention_ids = [snowflakes.Snowflake(i) for i in raw_role_mention_ids]
-
-        interaction_metadata = None
-        if interaction_metadata_payload := payload.get("interaction_metadata"):
-            interaction_metadata = self._deserialize_interaction_metadata(interaction_metadata_payload)
-
-        return message_models.PartialMessage(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            channel_id=snowflakes.Snowflake(payload["channel_id"]),
-            guild_id=guild_id,
-            author=author,
-            actor=actor,
-            member=member,
-            content=content,
-            timestamp=timestamp,
-            edited_timestamp=edited_timestamp,
-            is_tts=payload.get("tts", undefined.UNDEFINED),
-            attachments=attachments,
-            embeds=embeds,
-            poll=poll,
-            reactions=reactions,
-            is_pinned=payload.get("pinned", undefined.UNDEFINED),
-            webhook_id=snowflakes.Snowflake(payload["webhook_id"]) if "webhook_id" in payload else undefined.UNDEFINED,
-            type=message_models.MessageType(payload["type"]) if "type" in payload else undefined.UNDEFINED,
-            activity=activity,
-            application=application,
-            message_reference=message_reference,
-            referenced_message=referenced_message,
-            message_snapshots=message_snapshots,
-            flags=message_models.MessageFlag(payload["flags"]) if "flags" in payload else undefined.UNDEFINED,
-            stickers=stickers,
-            nonce=payload.get("nonce", undefined.UNDEFINED),
-            application_id=application_id,
-            components=components,
-            channel_mentions=channel_mentions,
-            user_mentions=user_mentions,
-            role_mention_ids=role_mention_ids,
-            mentions_everyone=payload.get("mention_everyone", undefined.UNDEFINED),
-            interaction_metadata=interaction_metadata,
-        )
+        return message
 
     @typing_extensions.override
-    def deserialize_message(self, payload: data_binding.JSONObject) -> message_models.Message:  # noqa: PLR0912, PLR0915
-        author = self.deserialize_user(payload["author"])
+    def deserialize_message(self, payload: data_binding.JSONObject) -> message_models.Message:
+        payload = self._reshape_message_payload(payload)
+        if referenced_message := payload.get("referenced_message"):
+            payload["referenced_message"] = self.deserialize_partial_message(referenced_message)
 
-        actor: user_models.User | None = None
-        if actor_pl := payload.get("actor"):
-            actor = self.deserialize_user(actor_pl)
+        thread = payload.pop("thread", None)
+        message = structs.convert(payload, message_models.Message, self._app)
 
-        guild_id: snowflakes.Snowflake | None = None
-        member: guild_models.Member | None = None
-        if "guild_id" in payload:
-            guild_id = snowflakes.Snowflake(payload["guild_id"])
+        # Threads are dispatched on their type, so they are built separately.
+        if thread:
+            message = message.replace(thread=self.deserialize_guild_thread(thread))
 
-            if member_pl := payload.get("member"):
-                member = self.deserialize_member(member_pl, user=author, guild_id=guild_id)
-
-        edited_timestamp: datetime.datetime | None = None
-        if (raw_edited_timestamp := payload["edited_timestamp"]) is not None:
-            edited_timestamp = time.iso8601_datetime_string_to_datetime(raw_edited_timestamp)
-
-        attachments = [self._deserialize_message_attachment(attachment) for attachment in payload["attachments"]]
-
-        embeds = [self.deserialize_embed(embed) for embed in payload["embeds"]]
-
-        poll: poll_models.Poll | None = None
-        if "poll" in payload:
-            poll = self.deserialize_poll(payload["poll"])
-
-        if "reactions" in payload:
-            reactions = [self._deserialize_message_reaction(reaction) for reaction in payload["reactions"]]
-        else:
-            reactions = []
-
-        activity: message_models.MessageActivity | None = None
-        if "activity" in payload:
-            activity = self._deserialize_message_activity(payload["activity"])
-
-        message_reference: message_models.MessageReference | None = None
-        if "message_reference" in payload:
-            message_reference = self._deserialize_message_reference(payload["message_reference"])
-
-        referenced_message: message_models.PartialMessage | None = None
-        if referenced_message_payload := payload.get("referenced_message"):
-            referenced_message = self.deserialize_partial_message(referenced_message_payload)
-
-        message_snapshots: typing.Sequence[message_models.MessageSnapshot] = []
-        if (message_snapshots_payload := payload.get("message_snapshots")) is not None:
-            message_snapshots = [self.deserialize_message_snapshot(snapshot) for snapshot in message_snapshots_payload]
-
-        application: message_models.MessageApplication | None = None
-        if "application" in payload:
-            application = self._deserialize_message_application(payload["application"])
-
-        if "sticker_items" in payload:
-            stickers = [self.deserialize_partial_sticker(sticker) for sticker in payload["sticker_items"]]
-        elif "stickers" in payload:
-            stickers = [self.deserialize_partial_sticker(sticker) for sticker in payload["stickers"]]
-        else:
-            stickers = []
-
-        thread: channel_models.GuildThreadChannel | None = None
-        if thread_payload := payload.get("thread"):
-            thread = self.deserialize_guild_thread(thread_payload)
-
-        components: typing.Sequence[component_models.TopLevelComponentTypesT]
-        if component_payloads := payload.get("components"):
-            components = self._deserialize_top_level_components(component_payloads)
-        else:
-            components = []
-
-        user_mentions = {u.id: u for u in map(self.deserialize_user, payload.get("mentions", ()))}
-        role_mention_ids = [snowflakes.Snowflake(i) for i in payload.get("mention_roles", ())]
-        channel_mentions = {u.id: u for u in map(self.deserialize_partial_channel, payload.get("mention_channels", ()))}
-
-        interaction_metadata = None
-        if interaction_metadata_payload := payload.get("interaction_metadata"):
-            interaction_metadata = self._deserialize_interaction_metadata(interaction_metadata_payload)
-
-        return message_models.Message(
-            app=self._app,
-            id=snowflakes.Snowflake(payload["id"]),
-            channel_id=snowflakes.Snowflake(payload["channel_id"]),
-            channel_type=channel_models.ChannelType(payload["channel_type"]) if "channel_type" in payload else None,
-            guild_id=guild_id,
-            author=author,
-            actor=actor,
-            member=member,
-            content=payload["content"] or None,
-            timestamp=time.iso8601_datetime_string_to_datetime(payload["timestamp"]),
-            edited_timestamp=edited_timestamp,
-            is_tts=payload["tts"],
-            attachments=attachments,
-            embeds=embeds,
-            poll=poll,
-            reactions=reactions,
-            is_pinned=payload["pinned"],
-            webhook_id=snowflakes.Snowflake(payload["webhook_id"]) if "webhook_id" in payload else None,
-            type=message_models.MessageType(payload["type"]),
-            activity=activity,
-            application=application,
-            message_reference=message_reference,
-            referenced_message=referenced_message,
-            message_snapshots=message_snapshots,
-            flags=message_models.MessageFlag(payload["flags"]),
-            stickers=stickers,
-            nonce=payload.get("nonce"),
-            application_id=snowflakes.Snowflake(payload["application_id"]) if "application_id" in payload else None,
-            components=components,
-            user_mentions=user_mentions,
-            channel_mentions=channel_mentions,
-            role_mention_ids=role_mention_ids,
-            mentions_everyone=payload.get("mention_everyone", False),
-            thread=thread,
-            interaction_metadata=interaction_metadata,
-        )
+        return message
 
     @typing_extensions.override
     def deserialize_message_search_result(self, payload: data_binding.JSONObject) -> message_models.MessageSearchResult:

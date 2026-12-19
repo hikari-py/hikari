@@ -131,7 +131,7 @@ class TestClientCredentialsStrategy:
         )
 
     def test_client_id_property(self):
-        mock_client = hikari_test_helpers.mock_class_namespace(applications.Application, id=43123, init_=False)()
+        mock_client = guilds.PartialApplication(id=snowflakes.Snowflake(43123), name="app", description=None)
         token = rest.ClientCredentialsStrategy(client=mock_client, client_secret="123123123")
 
         assert token.client_id == 43123

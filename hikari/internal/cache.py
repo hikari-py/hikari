@@ -722,7 +722,7 @@ class MessageData(BaseData[messages.Message]):
     id: snowflakes.Snowflake = attrs.field()
     channel_id: snowflakes.Snowflake = attrs.field()
     guild_id: snowflakes.Snowflake | None = attrs.field()
-    channel_type: channels_.ChannelType | int | None = attrs.field()
+    channel_type: channels_.ChannelType | None = attrs.field()
     author: RefCell[users_.User] = attrs.field()
     actor: RefCell[users_.User] | None = attrs.field()
     member: RefCell[MemberData] | None = attrs.field()
@@ -742,13 +742,13 @@ class MessageData(BaseData[messages.Message]):
     poll: polls_.Poll | None = attrs.field()
     is_pinned: bool = attrs.field()
     webhook_id: snowflakes.Snowflake | None = attrs.field()
-    type: messages.MessageType | int = attrs.field()
+    type: messages.MessageType = attrs.field()
     activity: messages.MessageActivity | None = attrs.field()
     application: messages.MessageApplication | None = attrs.field()
     message_reference: messages.MessageReference | None = attrs.field()
     flags: messages.MessageFlag = attrs.field()
     stickers: tuple[stickers_.PartialSticker, ...] = attrs.field()
-    nonce: str | None = attrs.field()
+    nonce: str | int | None = attrs.field()
     referenced_message: RefCell[MessageData] | None = attrs.field()
     message_snapshots: tuple[messages.MessageSnapshot, ...] = attrs.field()
     application_id: snowflakes.Snowflake | None = attrs.field()
@@ -835,8 +835,8 @@ class MessageData(BaseData[messages.Message]):
             if self.channel_mentions is not undefined.UNDEFINED
             else undefined.UNDEFINED
         )
-        user_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, users_.User]] = (
-            {user_id: user.copy() for user_id, user in self.user_mentions.items()}
+        user_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, users_.UserImpl]] = (
+            {user_id: typing.cast("users_.UserImpl", user.copy()) for user_id, user in self.user_mentions.items()}
             if self.user_mentions is not undefined.UNDEFINED
             else undefined.UNDEFINED
         )
@@ -847,8 +847,8 @@ class MessageData(BaseData[messages.Message]):
             channel_id=self.channel_id,
             guild_id=self.guild_id,
             channel_type=self.channel_type,
-            author=self.author.copy(),
-            actor=self.actor.copy() if self.actor else None,
+            author=typing.cast("users_.UserImpl", self.author.copy()),
+            actor=typing.cast("users_.UserImpl", self.actor.copy()) if self.actor else None,
             member=self.member.object.build_entity(app) if self.member else None,
             content=self.content,
             timestamp=self.timestamp,

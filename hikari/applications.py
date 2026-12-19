@@ -58,7 +58,6 @@ import base64
 import datetime
 import typing
 
-import attrs
 import msgspec
 
 from hikari import guilds
@@ -70,7 +69,6 @@ from hikari import undefined
 from hikari import urls
 from hikari import users
 from hikari import webhooks
-from hikari.internal import attrs_extensions
 from hikari.internal import enums
 from hikari.internal import routes
 from hikari.internal import structs
@@ -705,20 +703,16 @@ class Team(snowflakes.Unique, structs.AppAware, kw_only=True):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class InviteApplication(guilds.PartialApplication):
+class InviteApplication(guilds.PartialApplication, structs.AppAware, kw_only=True):
     """Represents the information of an Invite Application."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    cover_image_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    cover_image_hash: str | None = msgspec.field(default=None, name="cover_image")
     """The CDN's hash of this application's default rich presence invite cover image."""
 
-    public_key: bytes = attrs.field(eq=False, hash=False, repr=False)
+    public_key: bytes = msgspec.field(name="verify_key")
     """The key used for verifying interaction and GameSDK payload signatures."""
 
     def make_cover_image_url(
@@ -862,88 +856,91 @@ class ApplicationInstallParameters(structs.Model, kw_only=True):
     """The permissions to add the bot to guild with."""
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class Application(guilds.PartialApplication):
+class Application(guilds.PartialApplication, structs.AppAware, kw_only=True):
     """Represents the information of an Oauth2 Application."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__ = ("id", "name", "is_bot_public", "owner")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    is_bot_public: bool = attrs.field(eq=False, hash=False, repr=True)
+    is_bot_public: bool = msgspec.field(name="bot_public")
     """[`True`][] if the bot associated with this application is public."""
 
-    is_bot_code_grant_required: bool = attrs.field(eq=False, hash=False, repr=False)
+    is_bot_code_grant_required: bool = msgspec.field(name="bot_require_code_grant")
     """[`True`][] if this application's bot is requiring code grant for invites."""
 
-    owner: users.User = attrs.field(eq=False, hash=False, repr=True)
+    owner: users.UserImpl
     """The application's owner."""
 
-    rpc_origins: typing.Sequence[str] | None = attrs.field(eq=False, hash=False, repr=False)
+    rpc_origins: typing.Sequence[str] | None = None
     """A collection of this application's RPC origin URLs, if RPC is enabled."""
 
-    flags: ApplicationFlags = attrs.field(eq=False, hash=False, repr=False)
+    flags: ApplicationFlags = msgspec.field(name="flags_new")
     """The flags for this application."""
 
-    public_key: bytes = attrs.field(eq=False, hash=False, repr=False)
+    public_key: bytes = msgspec.field(name="verify_key")
     """The key used for verifying interaction and GameSDK payload signatures."""
 
-    team: Team | None = attrs.field(eq=False, hash=False, repr=False)
+    team: Team | None = None
     """The team this application belongs to.
 
     If the application is not part of a team, this will be [`None`][].
     """
 
-    guild_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=False)
+    guild_id: snowflakes.Snowflake | None = None
     """The ID of the guild associated with this application, such as its developer support server."""
 
-    guild: guilds.PartialGuild | None = attrs.field(eq=False, hash=False, repr=False)
+    guild: guilds.PartialGuild | None = None
     """The guild associated with this application, such as its developer support server."""
 
-    cover_image_hash: str | None = attrs.field(eq=False, hash=False, repr=False)
+    cover_image_hash: str | None = msgspec.field(default=None, name="cover_image")
     """The CDN's hash of this application's default rich presence invite cover image."""
 
-    terms_of_service_url: str | None = attrs.field(eq=False, hash=False, repr=False)
+    terms_of_service_url: str | None = None
     """The URL of this application's terms of service."""
 
-    privacy_policy_url: str | None = attrs.field(eq=False, hash=False, repr=False)
+    privacy_policy_url: str | None = None
     """The URL of this application's privacy policy."""
 
-    role_connections_verification_url: str | None = attrs.field(eq=False, hash=False, repr=False)
+    role_connections_verification_url: str | None = None
     """The URL of this application's role connection verification entry point."""
 
-    custom_install_url: str | None = attrs.field(eq=False, hash=False, repr=False)
+    custom_install_url: str | None = None
     """The URL of this application's custom authorization link."""
 
-    tags: typing.Sequence[str] = attrs.field(eq=False, hash=False, repr=False)
+    tags: typing.Sequence[str] = msgspec.field(default=[])
     """A sequence of tags describing the content and functionality of the application."""
 
-    install_parameters: ApplicationInstallParameters | None = attrs.field(eq=False, hash=False, repr=False)
+    install_parameters: ApplicationInstallParameters | None = msgspec.field(default=None, name="install_params")
     """Settings for the application's default in-app authorization link, if enabled."""
 
-    approximate_guild_count: int = attrs.field(eq=False, hash=False, repr=False)
+    approximate_guild_count: int
     """The approximate number of guilds this application is part of."""
 
-    approximate_user_install_count: int = attrs.field(eq=False, hash=False, repr=False)
+    approximate_user_install_count: int
     """The approximate number of users that have installed this application."""
 
     integration_types_config: typing.Mapping[ApplicationIntegrationType, ApplicationIntegrationConfiguration] = (
-        attrs.field(eq=False, hash=False, repr=False)
+        msgspec.field(default={})
     )
     """The default scopes and permissions for each integration type."""
 
-    event_webhooks_url: str | None = attrs.field(eq=False, hash=False, repr=False)
+    event_webhooks_url: str | None = None
     """The URL this application receives webhook events on, if set."""
 
-    event_webhooks_status: ApplicationEventWebhookStatus | int = attrs.field(eq=False, hash=False, repr=False)
+    event_webhooks_status: ApplicationEventWebhookStatus = ApplicationEventWebhookStatus.DISABLED
     """The status of this application's event webhooks."""
 
-    event_webhooks_types: typing.Sequence[ApplicationEventWebhookType | str] = attrs.field(
-        eq=False, hash=False, repr=False
-    )
+    event_webhooks_types: typing.Sequence[ApplicationEventWebhookType] = msgspec.field(default=[])
     """The webhook event types this application subscribes to."""
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        # Discord sends either the guild or just its ID.
+        if self.guild_id is None and self.guild is not None and structs.current_context() is not None:
+            msgspec.structs.force_setattr(self, "guild_id", self.guild.id)
 
     def make_cover_image_url(
         self,
@@ -996,30 +993,30 @@ class Application(guilds.PartialApplication):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class AuthorizationApplication(guilds.PartialApplication):
+class AuthorizationApplication(guilds.PartialApplication, kw_only=True):
     """The application model found attached to [`hikari.applications.AuthorizationInformation`][]."""
 
-    public_key: bytes = attrs.field(eq=False, hash=False, repr=False)
+    __repr_fields__ = ("id", "name", "is_bot_public")
+
+    public_key: bytes = msgspec.field(name="verify_key")
     """The key used for verifying interaction and GameSDK payload signatures."""
 
-    is_bot_public: bool | None = attrs.field(eq=False, hash=False, repr=True)
+    is_bot_public: bool | None = msgspec.field(default=None, name="bot_public")
     """[`True`][] if the bot associated with this application is public.
 
     Will be [`None`][] if this application doesn't have an associated bot.
     """
 
-    is_bot_code_grant_required: bool | None = attrs.field(eq=False, hash=False, repr=False)
+    is_bot_code_grant_required: bool | None = msgspec.field(default=None, name="bot_require_code_grant")
     """[`True`][] if this application's bot is requiring code grant for invites.
 
     Will be [`None`][] if this application doesn't have a bot.
     """
 
-    terms_of_service_url: str | None = attrs.field(eq=False, hash=False, repr=False)
+    terms_of_service_url: str | None = None
     """The URL of this application's terms of service."""
 
-    privacy_policy_url: str | None = attrs.field(eq=False, hash=False, repr=False)
+    privacy_policy_url: str | None = None
     """The URL of this application's privacy policy."""
 
 

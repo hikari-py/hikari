@@ -65,9 +65,9 @@ def test_PartialApplication_str_operator():
 class TestPartialApplication:
     @pytest.fixture
     def model(self):
-        return hikari_test_helpers.mock_class_namespace(
-            guilds.PartialApplication, init_=False, slots_=False, id=123, icon_hash="ahashicon"
-        )()
+        return guilds.PartialApplication(
+            id=snowflakes.Snowflake(123), name="app", description=None, icon_hash="ahashicon"
+        )
 
     def test_make_icon_url_format_set_to_deprecated_ext_argument_if_provided(self, model):
         with mock.patch.object(
@@ -80,7 +80,7 @@ class TestPartialApplication:
         )
 
     def test_make_icon_url_when_hash_is_None(self, model):
-        model.icon_hash = None
+        model = model.replace(icon_hash=None)
 
         with mock.patch.object(
             routes, "CDN_APPLICATION_ICON", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))

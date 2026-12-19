@@ -140,14 +140,21 @@ class TestTeam:
 class TestApplication:
     @pytest.fixture
     def model(self):
-        return hikari_test_helpers.mock_class_namespace(
-            applications.Application,
-            init_=False,
-            slots_=False,
-            id=123,
+        return applications.Application(
+            app=mock.Mock(),
+            id=snowflakes.Snowflake(123),
+            name="app",
+            description=None,
             icon_hash="ahashicon",
             cover_image_hash="ahashcover",
-        )()
+            is_bot_public=True,
+            is_bot_code_grant_required=False,
+            owner=mock.Mock(),
+            flags=applications.ApplicationFlags(0),
+            public_key=b"key",
+            approximate_guild_count=0,
+            approximate_user_install_count=0,
+        )
 
     def test_make_icon_url_format_set_to_deprecated_ext_argument_if_provided(self, model):
         with mock.patch.object(
@@ -160,7 +167,7 @@ class TestApplication:
         )
 
     def test_make_cover_image_url_when_hash_is_None(self, model):
-        model.cover_image_hash = None
+        model = model.replace(cover_image_hash=None)
 
         with mock.patch.object(
             routes, "CDN_APPLICATION_COVER", new=mock.Mock(compile_to_file=mock.Mock(return_value="file"))
@@ -178,33 +185,6 @@ class TestApplication:
         route.compile_to_file.assert_called_once_with(
             urls.CDN_URL, application_id=123, hash="ahashcover", size=1, file_format="JPEG", lossless=True
         )
-
-    @pytest.mark.asyncio
-    async def test_fetch_guild(self, model):
-        model.guild_id = 1234
-        model.fetch_guild = mock.AsyncMock()
-
-        model.fetch_guild.return_value.id = model.guild_id
-        assert (await model.fetch_guild()).id == model.guild_id
-
-        model.fetch_guild.side_effect = UnauthorizedError(
-            "blah blah", "interesting", "foo bar", "this is an error", 403
-        )
-        with pytest.raises(UnauthorizedError):
-            await model.fetch_guild()
-
-    @pytest.mark.asyncio
-    async def test_fetch_guild_preview(self, model):
-        model.fetch_guild_preview = mock.AsyncMock()
-
-        model.fetch_guild_preview.return_value.description = "poggers"
-        assert (await model.fetch_guild_preview()).description == "poggers"
-
-        model.fetch_guild_preview.side_effect = ForbiddenError(
-            "blah blah", "interesting", "foo bar", "this is an error", 403
-        )
-        with pytest.raises(ForbiddenError):
-            await model.fetch_guild_preview()
 
 
 class TestPartialOAuth2Token:
