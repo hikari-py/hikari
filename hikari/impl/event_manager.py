@@ -173,7 +173,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         event = self._event_factory.deserialize_ready_event(shard, payload)
 
         if self._cache:
-            self._cache.update_me(event.my_user)
+            self._cache.set_me(event.my_user)
 
         self.dispatch(event)
 
@@ -205,7 +205,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         event = self._event_factory.deserialize_guild_channel_update_event(shard, payload, old_channel=old)
 
         if self._cache:
-            self._cache.update_guild_channel(event.channel)
+            self._cache.set_guild_channel(event.channel)
 
         self.dispatch(event)
 
@@ -264,7 +264,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         event = self._event_factory.deserialize_guild_thread_update_event(shard, payload, old_thread=old)
 
         if self._cache:
-            self._cache.update_thread(event.thread)
+            self._cache.set_thread(event.thread)
 
         self.dispatch(event)
 
@@ -643,7 +643,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         event = self._event_factory.deserialize_guild_member_add_event(shard, payload)
 
         if self._cache:
-            self._cache.update_member(event.member)
+            self._cache.set_member(event.member)
 
         self.dispatch(event)
 
@@ -679,7 +679,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         event = self._event_factory.deserialize_guild_member_update_event(shard, payload, old_member=old)
 
         if self._cache:
-            self._cache.update_member(event.member)
+            self._cache.set_member(event.member)
 
         self.dispatch(event)
 
@@ -716,7 +716,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         event = self._event_factory.deserialize_guild_role_update_event(shard, payload, old_role=old)
 
         if self._cache:
-            self._cache.update_role(event.role)
+            self._cache.set_role(event.role)
 
         self.dispatch(event)
 
@@ -863,7 +863,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         if self._cache and event.presence.visible_status is presences_.Status.OFFLINE:
             self._cache.delete_presence(event.presence.guild_id, event.presence.user_id)
         elif self._cache:
-            self._cache.update_presence(event.presence)
+            self._cache.set_presence(event.presence)
 
         # TODO: update user here when partial_user is set self._cache.update_user(event.partial_user)
         self.dispatch(event)
@@ -880,7 +880,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         event = self._event_factory.deserialize_own_user_update_event(shard, payload, old_user=old)
 
         if self._cache:
-            self._cache.update_me(event.user)
+            self._cache.set_me(event.user)
 
         self.dispatch(event)
 
@@ -898,7 +898,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         if self._cache and event.state.channel_id is None:
             self._cache.delete_voice_state(event.state.guild_id, event.state.user_id)
         elif self._cache:
-            self._cache.update_voice_state(event.state)
+            self._cache.set_voice_state(event.state)
 
         self.dispatch(event)
 

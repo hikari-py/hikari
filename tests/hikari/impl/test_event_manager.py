@@ -107,7 +107,7 @@ class TestEventManagerImpl:
 
         event_manager_impl.on_ready(shard, payload)
 
-        event_manager_impl._cache.update_me.assert_called_once_with(event.my_user)
+        event_manager_impl._cache.set_me.assert_called_once_with(event.my_user)
         event_factory.deserialize_ready_event.assert_called_once_with(shard, payload)
         event_manager_impl.dispatch.assert_called_once_with(event)
 
@@ -172,7 +172,7 @@ class TestEventManagerImpl:
         event_manager_impl.on_channel_update(shard, payload)
 
         event_manager_impl._cache.get_guild_channel.assert_called_once_with(123)
-        event_manager_impl._cache.update_guild_channel.assert_called_once_with(event.channel)
+        event_manager_impl._cache.set_guild_channel.assert_called_once_with(event.channel)
         event_factory.deserialize_guild_channel_update_event.assert_called_once_with(
             shard, payload, old_channel=old_channel
         )
@@ -297,7 +297,7 @@ class TestEventManagerImpl:
         event_manager_impl.on_thread_update(shard, payload)
 
         event_manager_impl._cache.get_thread.assert_called_once_with(123)
-        event_manager_impl._cache.update_thread.assert_called_once_with(event.thread)
+        event_manager_impl._cache.set_thread.assert_called_once_with(event.thread)
         event_factory.deserialize_guild_thread_update_event.assert_called_once_with(
             shard, payload, old_thread=old_thread
         )
@@ -1075,7 +1075,7 @@ class TestEventManagerImpl:
 
         event_manager_impl.on_guild_member_add(shard, payload)
 
-        event_manager_impl._cache.update_member.assert_called_once_with(event.member)
+        event_manager_impl._cache.set_member.assert_called_once_with(event.member)
         event_factory.deserialize_guild_member_add_event.assert_called_once_with(shard, payload)
         event_manager_impl.dispatch.assert_called_once_with(event)
 
@@ -1123,7 +1123,7 @@ class TestEventManagerImpl:
         event_manager_impl.on_guild_member_update(shard, payload)
 
         event_manager_impl._cache.get_member.assert_called_once_with(456, 123)
-        event_manager_impl._cache.update_member.assert_called_once_with(event.member)
+        event_manager_impl._cache.set_member.assert_called_once_with(event.member)
         event_factory.deserialize_guild_member_update_event.assert_called_once_with(
             shard, payload, old_member=old_member
         )
@@ -1211,7 +1211,7 @@ class TestEventManagerImpl:
         event_manager_impl.on_guild_role_update(shard, payload)
 
         event_manager_impl._cache.get_role.assert_called_once_with(123)
-        event_manager_impl._cache.update_role.assert_called_once_with(event.role)
+        event_manager_impl._cache.set_role.assert_called_once_with(event.role)
         event_factory.deserialize_guild_role_update_event.assert_called_once_with(shard, payload, old_role=old_role)
         event_manager_impl.dispatch.assert_called_once_with(event)
 
@@ -1445,7 +1445,7 @@ class TestEventManagerImpl:
         event_manager_impl.on_presence_update(shard, payload)
 
         event_manager_impl._cache.get_presence.assert_called_once_with(456, 123)
-        event_manager_impl._cache.update_presence.assert_called_once_with(event.presence)
+        event_manager_impl._cache.set_presence.assert_called_once_with(event.presence)
         event_factory.deserialize_presence_update_event.assert_called_once_with(
             shard, payload, old_presence=old_presence
         )
@@ -1518,7 +1518,7 @@ class TestEventManagerImpl:
 
         event_manager_impl.on_user_update(shard, payload)
 
-        event_manager_impl._cache.update_me.assert_called_once_with(event.user)
+        event_manager_impl._cache.set_me.assert_called_once_with(event.user)
         event_factory.deserialize_own_user_update_event.assert_called_once_with(shard, payload, old_user=old_user)
         event_manager_impl.dispatch.assert_called_once_with(event)
 
@@ -1543,7 +1543,7 @@ class TestEventManagerImpl:
         event_manager_impl.on_voice_state_update(shard, payload)
 
         event_manager_impl._cache.get_voice_state.assert_called_once_with(456, 123)
-        event_manager_impl._cache.update_voice_state.assert_called_once_with(event.state)
+        event_manager_impl._cache.set_voice_state.assert_called_once_with(event.state)
         event_factory.deserialize_voice_state_update_event.assert_called_once_with(shard, payload, old_state=old_state)
         event_manager_impl.dispatch.assert_called_once_with(event)
 
