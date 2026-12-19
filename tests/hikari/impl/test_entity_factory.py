@@ -5763,6 +5763,16 @@ class TestEntityFactoryImpl:
 
         assert guild_sticker.user is None
 
+    def test_deserialize_guild_sticker_with_null_format_type(self, entity_factory_impl, guild_sticker_payload):
+        guild_sticker_payload["format_type"] = None
+
+        assert entity_factory_impl.deserialize_guild_sticker(guild_sticker_payload).format_type is None
+
+    def test_deserialize_standard_sticker_with_null_format_type(self, entity_factory_impl, standard_sticker_payload):
+        standard_sticker_payload["format_type"] = None
+
+        assert entity_factory_impl.deserialize_standard_sticker(standard_sticker_payload).format_type is None
+
     def test_deserialize_sticker_pack(self, entity_factory_impl, sticker_pack_payload):
         pack = entity_factory_impl.deserialize_sticker_pack(sticker_pack_payload)
 
@@ -5791,6 +5801,11 @@ class TestEntityFactoryImpl:
 
         assert pack.cover_sticker_id is None
         assert pack.banner_asset_id is None
+
+    def test_deserialize_sticker_pack_with_null_description(self, entity_factory_impl, sticker_pack_payload):
+        sticker_pack_payload["description"] = None
+
+        assert entity_factory_impl.deserialize_sticker_pack(sticker_pack_payload).description is None
 
     def test_stickers(self, entity_factory_impl, guild_sticker_payload):
         guild_definition = entity_factory_impl.deserialize_gateway_guild(
@@ -8566,6 +8581,11 @@ class TestEntityFactoryImpl:
         assert voice_state.channel_id is None
         assert voice_state.is_streaming is False
         assert voice_state.requested_to_speak_at is None
+
+    def test_deserialize_voice_state_with_null_self_stream(self, entity_factory_impl, voice_state_payload):
+        voice_state_payload["self_stream"] = None
+
+        assert entity_factory_impl.deserialize_voice_state(voice_state_payload).is_streaming is False
 
     @pytest.fixture
     def voice_region_payload(self):

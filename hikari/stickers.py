@@ -89,7 +89,7 @@ class StickerPack(snowflakes.Unique, structs.Model, kw_only=True):
     name: str
     """The name of the pack."""
 
-    description: str
+    description: str | None
     """The description of the pack."""
 
     cover_sticker_id: snowflakes.Snowflake | None = None
@@ -161,7 +161,7 @@ class PartialSticker(snowflakes.Unique, structs.Model, kw_only=True):
     name: str
     """The name of the sticker."""
 
-    format_type: StickerFormatType
+    format_type: StickerFormatType | None
     """The format of this sticker's asset."""
 
     def make_url(  # noqa: PLR0912 - Too many branches
@@ -209,8 +209,7 @@ class PartialSticker(snowflakes.Unique, structs.Model, kw_only=True):
         ValueError
             If `size` is specified but is not a power of two or not between 16 and 4096.
         """
-        # TODO: in the future, remove unnecessary cast
-        sticker_format = StickerFormatType(self.format_type)
+        sticker_format = self.format_type
 
         if not file_format:
             if sticker_format == StickerFormatType.LOTTIE:

@@ -2981,7 +2981,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             guild_id = snowflakes.Snowflake(payload["guild_id"])
 
         # The guild ID and member passed in take precedence over the payload's.
-        overridden_payload = {**payload, "guild_id": guild_id}
+        overridden_payload = {**payload, "guild_id": guild_id, "self_stream": payload.get("self_stream") or False}
         if member is not undefined.UNDEFINED:
             overridden_payload["member"] = member
 

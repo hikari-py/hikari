@@ -554,7 +554,7 @@ class GuildStickerData(BaseData[stickers_.GuildSticker]):
     name: str = attrs.field()
     description: str | None = attrs.field()
     tag: str = attrs.field()
-    format_type: stickers_.StickerFormatType = attrs.field()
+    format_type: stickers_.StickerFormatType | None = attrs.field()
     is_available: bool = attrs.field()
     guild_id: snowflakes.Snowflake = attrs.field()
     user: RefCell[users_.User] | None = attrs.field()
