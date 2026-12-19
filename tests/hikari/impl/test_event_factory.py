@@ -31,6 +31,7 @@ from hikari import auto_mod
 from hikari import channels as channel_models
 from hikari import colors as color_models
 from hikari import emojis as emoji_models
+from hikari import guilds as guild_models
 from hikari import snowflakes
 from hikari import traits
 from hikari import undefined
@@ -54,14 +55,60 @@ from hikari.events import stage_events
 from hikari.events import typing_events
 from hikari.events import user_events
 from hikari.events import voice_events
+from hikari.impl import entity_factory as entity_factory_
 from hikari.impl import event_factory as event_factory_
 from hikari.interactions import base_interactions
+
+
+USER_PAYLOAD: typing.Final = {"id": "115590097100865541", "username": "nyaa", "discriminator": "6127", "avatar": None}
+MEMBER_PAYLOAD: typing.Final = {
+    "user": USER_PAYLOAD,
+    "nick": "nya",
+    "roles": ["5454545"],
+    "joined_at": "2015-04-26T06:26:56.936000+00:00",
+    "deaf": False,
+    "mute": True,
+}
+ROLE_PAYLOAD: typing.Final = {
+    "id": "41771983423143936",
+    "name": "WE DEM BOYZZ!!!!!!",
+    "color": 3_447_003,
+    "hoist": True,
+    "position": 0,
+    "permissions": "66321471",
+    "managed": False,
+    "mentionable": False,
+    "tags": {"bot_id": "123", "premium_subscriber": None},
+}
+EMOJI_PAYLOAD: typing.Final = {
+    "id": "12345",
+    "name": "testing",
+    "animated": False,
+    "available": True,
+    "roles": [],
+    "require_colons": True,
+    "managed": False,
+}
+STICKER_PAYLOAD: typing.Final = {
+    "id": "749046696482439188",
+    "name": "Thinking",
+    "description": "a sticker",
+    "tags": "thinking",
+    "type": 2,
+    "format_type": 1,
+    "available": True,
+    "guild_id": "472",
+}
 
 
 class TestEventFactoryImpl:
     @pytest.fixture
     def mock_app(self):
         return mock.Mock(traits.RESTAware)
+
+    @pytest.fixture
+    def entity_factory(self, mock_app):
+        return entity_factory_.EntityFactoryImpl(mock_app)
 
     @pytest.fixture
     def mock_shard(self):
@@ -414,25 +461,24 @@ class TestEventFactoryImpl:
     # TYPING EVENTS #
     ##################
 
-    def test_deserialize_typing_start_event_for_guild(self, event_factory, mock_app, mock_shard):
-        mock_member_payload = object()
+    def test_deserialize_typing_start_event_for_guild(self, event_factory, entity_factory, mock_shard):
         mock_payload = {
             "guild_id": "123321",
             "channel_id": "48585858",
             "timestamp": 7634521233,
-            "member": mock_member_payload,
+            "member": MEMBER_PAYLOAD,
         }
-        mock_app.entity_factory.deserialize_member.return_value = mock.Mock(app=mock_app)
 
         event = event_factory.deserialize_typing_start_event(mock_shard, mock_payload)
 
-        mock_app.entity_factory.deserialize_member.assert_called_once_with(mock_member_payload, guild_id=123321)
         assert isinstance(event, typing_events.GuildTypingEvent)
         assert event.shard is mock_shard
         assert event.channel_id == 48585858
         assert event.guild_id == 123321
         assert event.timestamp == datetime.datetime(2211, 12, 6, 12, 20, 33, tzinfo=datetime.UTC)
-        assert event.member == mock_app.entity_factory.deserialize_member.return_value
+        assert event.member == entity_factory.deserialize_member(MEMBER_PAYLOAD, guild_id=snowflakes.Snowflake(123321))
+        assert type(event.member) is guild_models.Member
+        assert event.member.role_ids == [5454545, 123321]
 
     def test_deserialize_typing_start_event_for_dm(self, event_factory, mock_app, mock_shard):
         mock_payload = {"channel_id": "534123", "timestamp": 7634521212, "user_id": "9494994"}
@@ -542,63 +588,56 @@ class TestEventFactoryImpl:
         assert event.shard is mock_shard
         assert event.guild_id == 6541233
 
-    def test_deserialize_guild_ban_add_event(self, event_factory, mock_app, mock_shard):
-        mock_user_payload = mock.Mock(app=mock_app)
-        mock_payload = {"guild_id": "4212312", "user": mock_user_payload}
+    def test_deserialize_guild_ban_add_event(self, event_factory, entity_factory, mock_shard):
+        mock_payload = {"guild_id": "4212312", "user": USER_PAYLOAD}
 
         event = event_factory.deserialize_guild_ban_add_event(mock_shard, mock_payload)
 
-        mock_app.entity_factory.deserialize_user.assert_called_once_with(mock_user_payload)
         assert isinstance(event, guild_events.BanCreateEvent)
         assert event.shard is mock_shard
         assert event.guild_id == 4212312
-        assert event.user is mock_app.entity_factory.deserialize_user.return_value
+        assert event.user == entity_factory.deserialize_user(USER_PAYLOAD)
 
-    def test_deserialize_guild_ban_remove_event(self, event_factory, mock_app, mock_shard):
-        mock_user_payload = mock.Mock(app=mock_app)
-        mock_payload = {"guild_id": "9292929", "user": mock_user_payload}
+    def test_deserialize_guild_ban_remove_event(self, event_factory, entity_factory, mock_shard):
+        mock_payload = {"guild_id": "9292929", "user": USER_PAYLOAD}
 
         event = event_factory.deserialize_guild_ban_remove_event(mock_shard, mock_payload)
 
-        mock_app.entity_factory.deserialize_user.assert_called_once_with(mock_user_payload)
         assert isinstance(event, guild_events.BanDeleteEvent)
         assert event.shard is mock_shard
         assert event.guild_id == 9292929
-        assert event.user is mock_app.entity_factory.deserialize_user.return_value
+        assert event.user == entity_factory.deserialize_user(USER_PAYLOAD)
 
-    def test_deserialize_guild_emojis_update_event(self, event_factory, mock_app, mock_shard):
-        mock_emoji_payload = object()
+    def test_deserialize_guild_emojis_update_event(self, event_factory, entity_factory, mock_app, mock_shard):
         mock_old_emojis = object()
-        mock_payload = {"guild_id": "123431", "emojis": [mock_emoji_payload]}
+        mock_payload = {"guild_id": "123431", "emojis": [EMOJI_PAYLOAD]}
 
         event = event_factory.deserialize_guild_emojis_update_event(
             mock_shard, mock_payload, old_emojis=mock_old_emojis
         )
 
-        mock_app.entity_factory.deserialize_known_custom_emoji.assert_called_once_with(
-            mock_emoji_payload, guild_id=123431
-        )
         assert isinstance(event, guild_events.EmojisUpdateEvent)
         assert event.app is mock_app
         assert event.shard is mock_shard
-        assert event.emojis == [mock_app.entity_factory.deserialize_known_custom_emoji.return_value]
+        assert event.emojis == [
+            entity_factory.deserialize_known_custom_emoji(EMOJI_PAYLOAD, guild_id=snowflakes.Snowflake(123431))
+        ]
+        assert event.emojis[0].guild_id == 123431
         assert event.guild_id == 123431
         assert event.old_emojis is mock_old_emojis
 
-    def test_deserialize_guild_stickers_update_event(self, event_factory, mock_app, mock_shard):
-        mock_sticker_payload = object()
+    def test_deserialize_guild_stickers_update_event(self, event_factory, entity_factory, mock_app, mock_shard):
         mock_old_stickers = object()
-        mock_payload = {"guild_id": "472", "stickers": [mock_sticker_payload]}
+        mock_payload = {"guild_id": "472", "stickers": [STICKER_PAYLOAD]}
 
         event = event_factory.deserialize_guild_stickers_update_event(
             mock_shard, mock_payload, old_stickers=mock_old_stickers
         )
 
-        mock_app.entity_factory.deserialize_guild_sticker.assert_called_once_with(mock_sticker_payload)
         assert isinstance(event, guild_events.StickersUpdateEvent)
         assert event.app is mock_app
         assert event.shard is mock_shard
-        assert event.stickers == [mock_app.entity_factory.deserialize_guild_sticker.return_value]
+        assert event.stickers == [entity_factory.deserialize_guild_sticker(STICKER_PAYLOAD)]
         assert event.guild_id == 472
         assert event.old_stickers is mock_old_stickers
 
@@ -812,48 +851,43 @@ class TestEventFactoryImpl:
         assert event.member is mock_app.entity_factory.deserialize_member.return_value
         assert event.old_member is mock_old_member
 
-    def test_deserialize_guild_member_remove_event(self, event_factory, mock_app, mock_shard):
-        mock_user_payload = mock.Mock(app=mock_app)
+    def test_deserialize_guild_member_remove_event(self, event_factory, entity_factory, mock_shard):
         mock_old_member = object()
-        mock_payload = {"guild_id": "43123", "user": mock_user_payload}
+        mock_payload = {"guild_id": "43123", "user": USER_PAYLOAD}
 
         event = event_factory.deserialize_guild_member_remove_event(
             mock_shard, mock_payload, old_member=mock_old_member
         )
 
-        mock_app.entity_factory.deserialize_user.assert_called_once_with(mock_user_payload)
         assert isinstance(event, member_events.MemberDeleteEvent)
         assert event.shard is mock_shard
         assert event.guild_id == 43123
-        assert event.user is mock_app.entity_factory.deserialize_user.return_value
+        assert event.user == entity_factory.deserialize_user(USER_PAYLOAD)
         assert event.old_member is mock_old_member
 
     ###############
     # ROLE EVENTS #
     ###############
 
-    def test_deserialize_guild_role_create_event(self, event_factory, mock_app, mock_shard):
-        mock_role_payload = mock.Mock(app=mock_app)
-        mock_payload = {"role": mock_role_payload, "guild_id": "45123"}
+    def test_deserialize_guild_role_create_event(self, event_factory, entity_factory, mock_shard):
+        mock_payload = {"role": ROLE_PAYLOAD, "guild_id": "45123"}
 
         event = event_factory.deserialize_guild_role_create_event(mock_shard, mock_payload)
 
-        mock_app.entity_factory.deserialize_role.assert_called_once_with(mock_role_payload, guild_id=45123)
         assert isinstance(event, role_events.RoleCreateEvent)
         assert event.shard is mock_shard
-        assert event.role is mock_app.entity_factory.deserialize_role.return_value
+        assert event.role == entity_factory.deserialize_role(ROLE_PAYLOAD, guild_id=snowflakes.Snowflake(45123))
+        assert event.role.guild_id == 45123
 
-    def test_deserialize_guild_role_update_event(self, event_factory, mock_app, mock_shard):
-        mock_role_payload = mock.Mock(app=mock_app)
+    def test_deserialize_guild_role_update_event(self, event_factory, entity_factory, mock_shard):
         mock_old_role = object()
-        mock_payload = {"role": mock_role_payload, "guild_id": "45123"}
+        mock_payload = {"role": ROLE_PAYLOAD, "guild_id": "45123"}
 
         event = event_factory.deserialize_guild_role_update_event(mock_shard, mock_payload, old_role=mock_old_role)
 
-        mock_app.entity_factory.deserialize_role.assert_called_once_with(mock_role_payload, guild_id=45123)
         assert isinstance(event, role_events.RoleUpdateEvent)
         assert event.shard is mock_shard
-        assert event.role is mock_app.entity_factory.deserialize_role.return_value
+        assert event.role == entity_factory.deserialize_role(ROLE_PAYLOAD, guild_id=snowflakes.Snowflake(45123))
         assert event.old_role is mock_old_role
 
     def test_deserialize_guild_role_delete_event(self, event_factory, mock_app, mock_shard):
@@ -1068,10 +1102,9 @@ class TestEventFactoryImpl:
     # REACTION EVENTS #
     ###################
 
-    def test_deserialize_message_reaction_add_event_in_guild(self, event_factory, mock_shard, mock_app):
-        mock_member_payload = mock.Mock(app=mock_app)
+    def test_deserialize_message_reaction_add_event_in_guild(self, event_factory, entity_factory, mock_shard):
         mock_payload = {
-            "member": mock_member_payload,
+            "member": MEMBER_PAYLOAD,
             "channel_id": "34123",
             "message_id": "43123123",
             "guild_id": "43949494",
@@ -1082,12 +1115,13 @@ class TestEventFactoryImpl:
 
         event = event_factory.deserialize_message_reaction_add_event(mock_shard, mock_payload)
 
-        mock_app.entity_factory.deserialize_member.assert_called_once_with(mock_member_payload, guild_id=43949494)
         assert isinstance(event, reaction_events.GuildReactionAddEvent)
         assert event.shard is mock_shard
         assert event.channel_id == 34123
         assert event.message_id == 43123123
-        assert event.member is mock_app.entity_factory.deserialize_member.return_value
+        assert event.member == entity_factory.deserialize_member(
+            MEMBER_PAYLOAD, guild_id=snowflakes.Snowflake(43949494)
+        )
         assert not isinstance(event.emoji_name, emoji_models.UnicodeEmoji)
         assert event.emoji_name == "okok"
         assert event.emoji_id == 123312
@@ -1098,9 +1132,8 @@ class TestEventFactoryImpl:
     def test_deserialize_message_reaction_add_event_in_guild_when_partial_custom(
         self, event_factory, mock_shard, mock_app
     ):
-        mock_member_payload = object()
         mock_payload = {
-            "member": mock_member_payload,
+            "member": MEMBER_PAYLOAD,
             "channel_id": "34123",
             "message_id": "43123123",
             "guild_id": "43949494",
@@ -1116,9 +1149,8 @@ class TestEventFactoryImpl:
         assert event.burst_colors == []
 
     def test_deserialize_message_reaction_add_event_in_guild_when_unicode(self, event_factory, mock_shard, mock_app):
-        mock_member_payload = object()
         mock_payload = {
-            "member": mock_member_payload,
+            "member": MEMBER_PAYLOAD,
             "channel_id": "34123",
             "message_id": "43123123",
             "guild_id": "43949494",
@@ -1890,3 +1922,146 @@ class TestEventFactoryImpl:
         assert event.matched_keyword is None
         assert event.matched_content is None
         mock_app.entity_factory.deserialize_auto_mod_action.assert_called_once_with(mock_action_payload)
+
+    @pytest.mark.parametrize(
+        ("method", "payload"),
+        [
+            (
+                "deserialize_typing_start_event",
+                {"guild_id": "1", "channel_id": "2", "timestamp": 3, "member": MEMBER_PAYLOAD},
+            ),
+            ("deserialize_typing_start_event", {"channel_id": "2", "timestamp": 3, "user_id": "4"}),
+            (
+                "deserialize_message_reaction_add_event",
+                {
+                    "guild_id": "1",
+                    "channel_id": "2",
+                    "message_id": "3",
+                    "user_id": "115590097100865541",
+                    "member": MEMBER_PAYLOAD,
+                    "emoji": {"id": None, "name": "🔥"},
+                    "burst": True,
+                    "burst_colors": ["#FF0000"],
+                },
+            ),
+            (
+                "deserialize_message_reaction_add_event",
+                {
+                    "channel_id": "2",
+                    "message_id": "3",
+                    "user_id": "4",
+                    "emoji": {"id": "5", "name": "a", "animated": True},
+                },
+            ),
+            (
+                "deserialize_message_reaction_remove_event",
+                {
+                    "guild_id": "1",
+                    "channel_id": "2",
+                    "message_id": "3",
+                    "user_id": "4",
+                    "emoji": {"id": "5", "name": "a"},
+                },
+            ),
+            (
+                "deserialize_message_reaction_remove_event",
+                {"channel_id": "2", "message_id": "3", "user_id": "4", "emoji": {"name": "🔥"}, "burst": True},
+            ),
+            ("deserialize_message_reaction_remove_all_event", {"guild_id": "1", "channel_id": "2", "message_id": "3"}),
+            ("deserialize_message_reaction_remove_all_event", {"channel_id": "2", "message_id": "3"}),
+            (
+                "deserialize_message_reaction_remove_emoji_event",
+                {"guild_id": "1", "channel_id": "2", "message_id": "3", "emoji": {"name": "🔥"}},
+            ),
+            ("deserialize_guild_member_remove_event", {"guild_id": "1", "user": USER_PAYLOAD}),
+            ("deserialize_guild_ban_add_event", {"guild_id": "1", "user": USER_PAYLOAD}),
+            ("deserialize_guild_ban_remove_event", {"guild_id": "1", "user": USER_PAYLOAD}),
+            ("deserialize_guild_role_create_event", {"guild_id": "1", "role": ROLE_PAYLOAD}),
+            ("deserialize_guild_role_update_event", {"guild_id": "1", "role": ROLE_PAYLOAD}),
+            ("deserialize_guild_emojis_update_event", {"guild_id": "1", "emojis": [EMOJI_PAYLOAD]}),
+            ("deserialize_guild_stickers_update_event", {"guild_id": "472", "stickers": [STICKER_PAYLOAD]}),
+            ("deserialize_guild_thread_delete_event", {"id": "1", "guild_id": "2", "parent_id": "3", "type": 11}),
+            ("deserialize_webhook_update_event", {"guild_id": "1", "channel_id": "2"}),
+            (
+                "deserialize_channel_pins_update_event",
+                {"guild_id": "1", "channel_id": "2", "last_pin_timestamp": "2020-03-15T15:23:32.686000+00:00"},
+            ),
+            ("deserialize_channel_pins_update_event", {"channel_id": "2", "last_pin_timestamp": None}),
+            ("deserialize_integration_delete_event", {"id": "1", "guild_id": "2", "application_id": "3"}),
+            (
+                "deserialize_scheduled_event_user_add_event",
+                {"guild_scheduled_event_id": "1", "user_id": "2", "guild_id": "3"},
+            ),
+            (
+                "deserialize_scheduled_event_user_remove_event",
+                {"guild_scheduled_event_id": "1", "user_id": "2", "guild_id": "3"},
+            ),
+            (
+                "deserialize_poll_vote_create_event",
+                {"user_id": "1", "channel_id": "2", "message_id": "3", "guild_id": "4", "answer_id": 1},
+            ),
+            (
+                "deserialize_poll_vote_delete_event",
+                {"user_id": "1", "channel_id": "2", "message_id": "3", "answer_id": 1},
+            ),
+            ("deserialize_voice_server_update_event", {"token": "a", "guild_id": "1", "endpoint": None}),
+            (
+                "deserialize_voice_state_update_event",
+                {
+                    "guild_id": "929292929292992",
+                    "channel_id": "157733188964188161",
+                    "user_id": "115590097100865541",
+                    "member": MEMBER_PAYLOAD,
+                    "session_id": "90326bd25d71d39b9ef95b299e3872ff",
+                    "deaf": True,
+                    "mute": True,
+                    "self_deaf": False,
+                    "self_mute": True,
+                    "self_stream": None,
+                    "self_video": True,
+                    "suppress": False,
+                    "request_to_speak_timestamp": None,
+                },
+            ),
+            (
+                "deserialize_stage_instance_create_event",
+                {
+                    "id": "1",
+                    "guild_id": "2",
+                    "channel_id": "3",
+                    "topic": "a",
+                    "privacy_level": 2,
+                    "discoverable_disabled": False,
+                    "guild_scheduled_event_id": None,
+                },
+            ),
+            (
+                "deserialize_entitlement_create_event",
+                {
+                    "id": "1",
+                    "sku_id": "2",
+                    "application_id": "3",
+                    "type": 8,
+                    "deleted": False,
+                    "starts_at": None,
+                    "ends_at": None,
+                    "user_id": "4",
+                },
+            ),
+            (
+                "deserialize_own_user_update_event",
+                {**USER_PAYLOAD, "mfa_enabled": True, "flags": 0, "premium_type": 0, "verified": True},
+            ),
+        ],
+    )
+    def test_raw_payload_matches_dict_payload(
+        self, event_factory, entity_factory, mock_app, mock_shard, method, payload
+    ):
+        mock_app.entity_factory = entity_factory
+        deserialize = getattr(event_factory, method)
+
+        from_dict = deserialize(mock_shard, payload)
+        from_raw = deserialize(mock_shard, msgspec.Raw(msgspec.json.encode(payload)))
+
+        assert from_raw == from_dict
+        assert type(from_raw) is type(from_dict)

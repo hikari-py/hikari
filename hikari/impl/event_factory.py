@@ -24,6 +24,7 @@ from __future__ import annotations
 
 __all__: typing.Sequence[str] = ("EventFactoryImpl",)
 
+import datetime
 import types
 import typing
 
@@ -36,6 +37,7 @@ from hikari import colors
 from hikari import emojis as emojis_models
 from hikari import guilds as guild_models
 from hikari import snowflakes
+from hikari import stickers as sticker_models
 from hikari import users as user_models
 from hikari.api import event_factory
 from hikari.events import application_events
@@ -56,6 +58,7 @@ from hikari.events import stage_events
 from hikari.events import typing_events
 from hikari.events import user_events
 from hikari.events import voice_events
+from hikari.impl import entity_factory as entity_factory_impl
 from hikari.interactions import base_interactions
 from hikari.internal import collections
 from hikari.internal import data_binding
@@ -64,12 +67,9 @@ from hikari.internal import time
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    import datetime
-
     from hikari import invites as invite_models
     from hikari import messages as messages_models
     from hikari import presences as presences_models
-    from hikari import stickers as sticker_models
     from hikari import traits
     from hikari import voices as voices_models
     from hikari.api import shard as gateway_shard
@@ -105,6 +105,150 @@ class _MemberChunkPayload(msgspec.Struct, typing.Generic[_PresencePayloadT], kw_
 
 class _PresenceUserPayload(msgspec.Struct):
     user: dict[str, typing.Any]
+
+
+# Event payloads decode the same way from a dict or straight from the raw JSON bytes.
+
+
+class _TypingStartPayload(msgspec.Struct, kw_only=True):
+    channel_id: snowflakes.Snowflake
+    guild_id: snowflakes.Snowflake | None = None
+    user_id: snowflakes.Snowflake | None = None
+    # Seconds, not milliseconds
+    timestamp: int
+    member: entity_factory_impl._NestedMemberWire | None = None  # pyright: ignore[reportPrivateUsage]
+
+    def __post_init__(self) -> None:
+        if self.member is not None and self.guild_id is not None:
+            self.member.finish(self.guild_id)
+
+
+class _ReactionEmojiPayload(msgspec.Struct, kw_only=True):
+    id: snowflakes.Snowflake | None = None
+    name: str | None = None
+    animated: bool = False
+
+    def split(self) -> tuple[snowflakes.Snowflake | None, str | emojis_models.UnicodeEmoji | None]:
+        if self.id is not None:
+            return self.id, self.name
+
+        if self.name is None:
+            msg = "name"
+            raise KeyError(msg)
+
+        return None, emojis_models.UnicodeEmoji(self.name)
+
+
+class _ReactionAddPayload(msgspec.Struct, kw_only=True):
+    channel_id: snowflakes.Snowflake
+    message_id: snowflakes.Snowflake
+    guild_id: snowflakes.Snowflake | None = None
+    user_id: snowflakes.Snowflake | None = None
+    member: entity_factory_impl._NestedMemberWire | None = None  # pyright: ignore[reportPrivateUsage]
+    emoji: _ReactionEmojiPayload
+    burst: bool = False
+    burst_colors: list[str] = msgspec.field(default_factory=list[str])
+
+    def __post_init__(self) -> None:
+        if self.member is not None:
+            if self.guild_id is None:
+                msg = "guild_id"
+                raise KeyError(msg)
+
+            self.member.finish(self.guild_id)
+
+
+class _ReactionRemovePayload(msgspec.Struct, kw_only=True):
+    channel_id: snowflakes.Snowflake
+    message_id: snowflakes.Snowflake
+    guild_id: snowflakes.Snowflake | None = None
+    user_id: snowflakes.Snowflake
+    emoji: _ReactionEmojiPayload
+    burst: bool = False
+
+
+class _ReactionRemoveEmojiPayload(msgspec.Struct, kw_only=True):
+    channel_id: snowflakes.Snowflake
+    message_id: snowflakes.Snowflake
+    guild_id: snowflakes.Snowflake | None = None
+    emoji: _ReactionEmojiPayload
+
+
+class _MessageIdsPayload(msgspec.Struct, kw_only=True):
+    channel_id: snowflakes.Snowflake
+    message_id: snowflakes.Snowflake
+    guild_id: snowflakes.Snowflake | None = None
+
+
+class _GuildUserPayload(msgspec.Struct, kw_only=True):
+    guild_id: snowflakes.Snowflake
+    user: user_models.UserImpl
+
+
+class _RolePayload(msgspec.Struct, kw_only=True):
+    guild_id: snowflakes.Snowflake
+    role: entity_factory_impl._RoleWire  # pyright: ignore[reportPrivateUsage]
+
+    def __post_init__(self) -> None:
+        msgspec.structs.force_setattr(self.role, "guild_id", self.guild_id)
+
+
+class _EmojisUpdatePayload(msgspec.Struct, kw_only=True):
+    guild_id: snowflakes.Snowflake
+    emojis: list[emojis_models.KnownCustomEmoji]
+
+    def __post_init__(self) -> None:
+        for emoji in self.emojis:
+            msgspec.structs.force_setattr(emoji, "guild_id", self.guild_id)
+
+
+class _StickersUpdatePayload(msgspec.Struct, kw_only=True):
+    guild_id: snowflakes.Snowflake
+    stickers: list[sticker_models.GuildSticker]
+
+
+class _ThreadDeletePayload(msgspec.Struct, kw_only=True):
+    id: snowflakes.Snowflake
+    guild_id: snowflakes.Snowflake
+    parent_id: snowflakes.Snowflake
+    type: channel_models.ChannelType
+
+
+class _GuildChannelIdsPayload(msgspec.Struct, kw_only=True):
+    guild_id: snowflakes.Snowflake
+    channel_id: snowflakes.Snowflake
+
+
+class _PinsUpdatePayload(msgspec.Struct, kw_only=True):
+    channel_id: snowflakes.Snowflake
+    guild_id: snowflakes.Snowflake | None = None
+    last_pin_timestamp: datetime.datetime | None = None
+
+
+class _IntegrationDeletePayload(msgspec.Struct, kw_only=True):
+    id: snowflakes.Snowflake
+    guild_id: snowflakes.Snowflake
+    application_id: snowflakes.Snowflake | None = None
+
+
+class _ScheduledEventUserPayload(msgspec.Struct, kw_only=True):
+    guild_scheduled_event_id: snowflakes.Snowflake
+    user_id: snowflakes.Snowflake
+    guild_id: snowflakes.Snowflake
+
+
+class _PollVotePayload(msgspec.Struct, kw_only=True):
+    user_id: snowflakes.Snowflake
+    channel_id: snowflakes.Snowflake
+    message_id: snowflakes.Snowflake
+    guild_id: snowflakes.Snowflake | None = None
+    answer_id: int
+
+
+class _VoiceServerUpdatePayload(msgspec.Struct, kw_only=True):
+    token: str
+    guild_id: snowflakes.Snowflake
+    endpoint: str | None
 
 
 class EventFactoryImpl(event_factory.EventFactory):
@@ -168,27 +312,21 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_channel_pins_update_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> channel_events.PinsUpdateEvent:
-        channel_id = snowflakes.Snowflake(payload["channel_id"])
+        pins = structs.load(payload, _PinsUpdatePayload)
 
-        # Turns out this can be None or not present. Only set it if it is actually available.
-        if (raw := payload.get("last_pin_timestamp")) is not None:
-            last_pin_timestamp: datetime.datetime | None = time.iso8601_datetime_string_to_datetime(raw)
-        else:
-            last_pin_timestamp = None
-
-        if "guild_id" in payload:
+        if pins.guild_id is not None:
             return channel_events.GuildPinsUpdateEvent(
                 app=self._app,
                 shard=shard,
-                channel_id=channel_id,
-                guild_id=snowflakes.Snowflake(payload["guild_id"]),
-                last_pin_timestamp=last_pin_timestamp,
+                channel_id=pins.channel_id,
+                guild_id=pins.guild_id,
+                last_pin_timestamp=pins.last_pin_timestamp,
             )
 
         return channel_events.DMPinsUpdateEvent(
-            app=self._app, shard=shard, channel_id=channel_id, last_pin_timestamp=last_pin_timestamp
+            app=self._app, shard=shard, channel_id=pins.channel_id, last_pin_timestamp=pins.last_pin_timestamp
         )
 
     @typing_extensions.override
@@ -218,15 +356,16 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_guild_thread_delete_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> channel_events.GuildThreadDeleteEvent:
+        thread = structs.load(payload, _ThreadDeletePayload)
         return channel_events.GuildThreadDeleteEvent(
             app=self._app,
             shard=shard,
-            thread_id=snowflakes.Snowflake(payload["id"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            parent_id=snowflakes.Snowflake(payload["parent_id"]),
-            type=channel_models.ChannelType(payload["type"]),
+            thread_id=thread.id,
+            guild_id=thread.guild_id,
+            parent_id=thread.parent_id,
+            type=thread.type,
         )
 
     @typing_extensions.override
@@ -294,11 +433,12 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_webhook_update_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> channel_events.WebhookUpdateEvent:
-        guild_id = snowflakes.Snowflake(payload["guild_id"])
-        channel_id = snowflakes.Snowflake(payload["channel_id"])
-        return channel_events.WebhookUpdateEvent(app=self._app, shard=shard, channel_id=channel_id, guild_id=guild_id)
+        ids = structs.load(payload, _GuildChannelIdsPayload)
+        return channel_events.WebhookUpdateEvent(
+            app=self._app, shard=shard, channel_id=ids.channel_id, guild_id=ids.guild_id
+        )
 
     @typing_extensions.override
     def deserialize_invite_create_event(
@@ -330,22 +470,34 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_typing_start_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> typing_events.TypingEvent:
-        channel_id = snowflakes.Snowflake(payload["channel_id"])
-        # Turns out that this endpoint uses seconds rather than milliseconds.
-        timestamp = time.unix_epoch_to_datetime(payload["timestamp"], is_millis=False)
+        typing_start = structs.convert(payload, _TypingStartPayload, self._app)
+        timestamp = time.unix_epoch_to_datetime(typing_start.timestamp, is_millis=False)
 
-        if "guild_id" in payload:
-            guild_id = snowflakes.Snowflake(payload["guild_id"])
-            member = self._app.entity_factory.deserialize_member(payload["member"], guild_id=guild_id)
+        if typing_start.guild_id is not None:
+            if typing_start.member is None:
+                msg = "member"
+                raise KeyError(msg)
+
             return typing_events.GuildTypingEvent(
-                shard=shard, channel_id=channel_id, guild_id=guild_id, timestamp=timestamp, member=member
+                shard=shard,
+                channel_id=typing_start.channel_id,
+                guild_id=typing_start.guild_id,
+                timestamp=timestamp,
+                member=typing_start.member,
             )
 
-        user_id = snowflakes.Snowflake(payload["user_id"])
+        if typing_start.user_id is None:
+            msg = "user_id"
+            raise KeyError(msg)
+
         return typing_events.DMTypingEvent(
-            app=self._app, shard=shard, channel_id=channel_id, user_id=user_id, timestamp=timestamp
+            app=self._app,
+            shard=shard,
+            channel_id=typing_start.channel_id,
+            user_id=typing_start.user_id,
+            timestamp=timestamp,
         )
 
     ################
@@ -428,53 +580,42 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_guild_ban_add_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> guild_events.BanCreateEvent:
-        return guild_events.BanCreateEvent(
-            shard=shard,
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            user=self._app.entity_factory.deserialize_user(payload["user"]),
-        )
+        ban = structs.convert(payload, _GuildUserPayload, self._app)
+        return guild_events.BanCreateEvent(shard=shard, guild_id=ban.guild_id, user=ban.user)
 
     @typing_extensions.override
     def deserialize_guild_ban_remove_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> guild_events.BanDeleteEvent:
-        return guild_events.BanDeleteEvent(
-            shard=shard,
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            user=self._app.entity_factory.deserialize_user(payload["user"]),
-        )
+        ban = structs.convert(payload, _GuildUserPayload, self._app)
+        return guild_events.BanDeleteEvent(shard=shard, guild_id=ban.guild_id, user=ban.user)
 
     @typing_extensions.override
     def deserialize_guild_emojis_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_emojis: typing.Sequence[emojis_models.KnownCustomEmoji] | None = None,
     ) -> guild_events.EmojisUpdateEvent:
-        guild_id = snowflakes.Snowflake(payload["guild_id"])
-        emojis = [
-            self._app.entity_factory.deserialize_known_custom_emoji(emoji, guild_id=guild_id)
-            for emoji in payload["emojis"]
-        ]
+        update = structs.convert(payload, _EmojisUpdatePayload, self._app)
         return guild_events.EmojisUpdateEvent(
-            app=self._app, shard=shard, guild_id=guild_id, emojis=emojis, old_emojis=old_emojis
+            app=self._app, shard=shard, guild_id=update.guild_id, emojis=update.emojis, old_emojis=old_emojis
         )
 
     @typing_extensions.override
     def deserialize_guild_stickers_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_stickers: typing.Sequence[sticker_models.GuildSticker] | None = None,
     ) -> guild_events.StickersUpdateEvent:
-        guild_id = snowflakes.Snowflake(payload["guild_id"])
-        stickers = [self._app.entity_factory.deserialize_guild_sticker(sticker) for sticker in payload["stickers"]]
+        update = structs.convert(payload, _StickersUpdatePayload, self._app)
         return guild_events.StickersUpdateEvent(
-            app=self._app, shard=shard, guild_id=guild_id, stickers=stickers, old_stickers=old_stickers
+            app=self._app, shard=shard, guild_id=update.guild_id, stickers=update.stickers, old_stickers=old_stickers
         )
 
     @typing_extensions.override
@@ -487,18 +628,15 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_integration_delete_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> guild_events.IntegrationDeleteEvent:
-        application_id: snowflakes.Snowflake | None = None
-        if (raw_application_id := payload.get("application_id")) is not None:
-            application_id = snowflakes.Snowflake(raw_application_id)
-
+        integration = structs.load(payload, _IntegrationDeletePayload)
         return guild_events.IntegrationDeleteEvent(
-            id=snowflakes.Snowflake(payload["id"]),
+            id=integration.id,
             app=self._app,
             shard=shard,
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
-            application_id=application_id,
+            guild_id=integration.guild_id,
+            application_id=integration.application_id,
         )
 
     @typing_extensions.override
@@ -520,7 +658,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         presence = self._app.entity_factory.deserialize_member_presence(payload)
 
         if isinstance(payload, msgspec.Raw):
-            user_payload = structs.convert(payload, _PresenceUserPayload, self._app).user
+            user_payload = structs.load(payload, _PresenceUserPayload).user
         else:
             user_payload = payload["user"]
 
@@ -577,13 +715,14 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_guild_member_remove_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_member: guild_models.Member | None = None,
     ) -> member_events.MemberDeleteEvent:
-        guild_id = snowflakes.Snowflake(payload["guild_id"])
-        user = self._app.entity_factory.deserialize_user(payload["user"])
-        return member_events.MemberDeleteEvent(shard=shard, guild_id=guild_id, user=user, old_member=old_member)
+        removed = structs.convert(payload, _GuildUserPayload, self._app)
+        return member_events.MemberDeleteEvent(
+            shard=shard, guild_id=removed.guild_id, user=removed.user, old_member=old_member
+        )
 
     ###############
     # ROLE EVENTS #
@@ -591,24 +730,20 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_guild_role_create_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> role_events.RoleCreateEvent:
-        role = self._app.entity_factory.deserialize_role(
-            payload["role"], guild_id=snowflakes.Snowflake(payload["guild_id"])
-        )
+        role = structs.convert(payload, _RolePayload, self._app).role
         return role_events.RoleCreateEvent(shard=shard, role=role)
 
     @typing_extensions.override
     def deserialize_guild_role_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_role: guild_models.Role | None = None,
     ) -> role_events.RoleUpdateEvent:
-        role = self._app.entity_factory.deserialize_role(
-            payload["role"], guild_id=snowflakes.Snowflake(payload["guild_id"])
-        )
+        role = structs.convert(payload, _RolePayload, self._app).role
         return role_events.RoleUpdateEvent(shard=shard, role=role, old_role=old_role)
 
     @typing_extensions.override
@@ -657,26 +792,28 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_scheduled_event_user_add_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> scheduled_events.ScheduledEventUserAddEvent:
+        user = structs.load(payload, _ScheduledEventUserPayload)
         return scheduled_events.ScheduledEventUserAddEvent(
             app=self._app,
             shard=shard,
-            event_id=snowflakes.Snowflake(payload["guild_scheduled_event_id"]),
-            user_id=snowflakes.Snowflake(payload["user_id"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
+            event_id=user.guild_scheduled_event_id,
+            user_id=user.user_id,
+            guild_id=user.guild_id,
         )
 
     @typing_extensions.override
     def deserialize_scheduled_event_user_remove_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> scheduled_events.ScheduledEventUserRemoveEvent:
+        user = structs.load(payload, _ScheduledEventUserPayload)
         return scheduled_events.ScheduledEventUserRemoveEvent(
             app=self._app,
             shard=shard,
-            event_id=snowflakes.Snowflake(payload["guild_scheduled_event_id"]),
-            user_id=snowflakes.Snowflake(payload["user_id"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]),
+            event_id=user.guild_scheduled_event_id,
+            user_id=user.user_id,
+            guild_id=user.guild_id,
         )
 
     ###################
@@ -777,127 +914,104 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_message_reaction_add_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> reaction_events.ReactionAddEvent:
-        channel_id = snowflakes.Snowflake(payload["channel_id"])
-        message_id = snowflakes.Snowflake(payload["message_id"])
+        reaction = structs.convert(payload, _ReactionAddPayload, self._app)
+        emoji_id, emoji_name = reaction.emoji.split()
+        burst_colors = [colors.Color.from_hex_code(color) for color in reaction.burst_colors]
 
-        emoji_payload = payload["emoji"]
-        raw_emoji_id = emoji_payload.get("id")
-        emoji_id = snowflakes.Snowflake(raw_emoji_id) if raw_emoji_id else None
-        is_animated = emoji_payload.get("animated", False)
-        emoji_name = emojis_models.UnicodeEmoji(emoji_payload["name"]) if not emoji_id else emoji_payload["name"]
-        is_burst = payload.get("burst", False)
-        burst_colors = [colors.Color.from_hex_code(color) for color in payload.get("burst_colors", ())]
-
-        if "member" in payload:
-            guild_id = snowflakes.Snowflake(payload["guild_id"])
-            member = self._app.entity_factory.deserialize_member(payload["member"], guild_id=guild_id)
+        if reaction.member is not None:
             return reaction_events.GuildReactionAddEvent(
                 shard=shard,
-                member=member,
-                channel_id=channel_id,
-                message_id=message_id,
+                member=reaction.member,
+                channel_id=reaction.channel_id,
+                message_id=reaction.message_id,
                 emoji_id=emoji_id,
                 emoji_name=emoji_name,
-                is_animated=is_animated,
-                is_burst=is_burst,
+                is_animated=reaction.emoji.animated,
+                is_burst=reaction.burst,
                 burst_colors=burst_colors,
             )
 
-        user_id = snowflakes.Snowflake(payload["user_id"])
+        if reaction.user_id is None:
+            msg = "user_id"
+            raise KeyError(msg)
+
         return reaction_events.DMReactionAddEvent(
             app=self._app,
             shard=shard,
-            channel_id=channel_id,
-            message_id=message_id,
-            user_id=user_id,
+            channel_id=reaction.channel_id,
+            message_id=reaction.message_id,
+            user_id=reaction.user_id,
             emoji_id=emoji_id,
             emoji_name=emoji_name,
-            is_animated=is_animated,
-            is_burst=is_burst,
+            is_animated=reaction.emoji.animated,
+            is_burst=reaction.burst,
             burst_colors=burst_colors,
         )
 
-    def _split_reaction_emoji(
-        self, emoji_payload: data_binding.JSONObject, /
-    ) -> tuple[snowflakes.Snowflake | None, str | emojis_models.UnicodeEmoji | None]:
-        if (emoji_id := emoji_payload.get("id")) is not None:
-            return snowflakes.Snowflake(emoji_id), emoji_payload["name"]
-
-        return None, emojis_models.UnicodeEmoji(emoji_payload["name"])
-
     @typing_extensions.override
     def deserialize_message_reaction_remove_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> reaction_events.ReactionDeleteEvent:
-        channel_id = snowflakes.Snowflake(payload["channel_id"])
-        message_id = snowflakes.Snowflake(payload["message_id"])
-        user_id = snowflakes.Snowflake(payload["user_id"])
-        emoji_id, emoji_name = self._split_reaction_emoji(payload["emoji"])
-        is_burst = payload.get("burst", False)
+        reaction = structs.load(payload, _ReactionRemovePayload)
+        emoji_id, emoji_name = reaction.emoji.split()
 
-        if "guild_id" in payload:
+        if reaction.guild_id is not None:
             return reaction_events.GuildReactionDeleteEvent(
                 app=self._app,
                 shard=shard,
-                user_id=user_id,
-                guild_id=snowflakes.Snowflake(payload["guild_id"]),
-                channel_id=channel_id,
-                message_id=message_id,
+                user_id=reaction.user_id,
+                guild_id=reaction.guild_id,
+                channel_id=reaction.channel_id,
+                message_id=reaction.message_id,
                 emoji_id=emoji_id,
                 emoji_name=emoji_name,
-                is_burst=is_burst,
+                is_burst=reaction.burst,
             )
 
         return reaction_events.DMReactionDeleteEvent(
             app=self._app,
             shard=shard,
-            user_id=user_id,
-            channel_id=channel_id,
-            message_id=message_id,
+            user_id=reaction.user_id,
+            channel_id=reaction.channel_id,
+            message_id=reaction.message_id,
             emoji_id=emoji_id,
             emoji_name=emoji_name,
-            is_burst=is_burst,
+            is_burst=reaction.burst,
         )
 
     @typing_extensions.override
     def deserialize_message_reaction_remove_all_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> reaction_events.ReactionDeleteAllEvent:
-        channel_id = snowflakes.Snowflake(payload["channel_id"])
-        message_id = snowflakes.Snowflake(payload["message_id"])
+        ids = structs.load(payload, _MessageIdsPayload)
 
-        if "guild_id" in payload:
+        if ids.guild_id is not None:
             return reaction_events.GuildReactionDeleteAllEvent(
-                app=self._app,
-                shard=shard,
-                guild_id=snowflakes.Snowflake(payload["guild_id"]),
-                channel_id=channel_id,
-                message_id=message_id,
+                app=self._app, shard=shard, guild_id=ids.guild_id, channel_id=ids.channel_id, message_id=ids.message_id
             )
 
         return reaction_events.DMReactionDeleteAllEvent(
-            app=self._app, shard=shard, channel_id=channel_id, message_id=message_id
+            app=self._app, shard=shard, channel_id=ids.channel_id, message_id=ids.message_id
         )
 
     @typing_extensions.override
     def deserialize_message_reaction_remove_emoji_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> reaction_events.ReactionDeleteEmojiEvent:
-        channel_id = snowflakes.Snowflake(payload["channel_id"])
-        message_id = snowflakes.Snowflake(payload["message_id"])
-        emoji_id, emoji_name = self._split_reaction_emoji(payload["emoji"])
+        reaction = structs.load(payload, _ReactionRemoveEmojiPayload)
+        emoji_id, emoji_name = reaction.emoji.split()
 
-        if "guild_id" in payload:
+        if reaction.guild_id is not None:
             return reaction_events.GuildReactionDeleteEmojiEvent(
                 app=self._app,
                 shard=shard,
                 emoji_id=emoji_id,
                 emoji_name=emoji_name,
-                guild_id=snowflakes.Snowflake(payload["guild_id"]),
-                channel_id=channel_id,
-                message_id=message_id,
+                guild_id=reaction.guild_id,
+                channel_id=reaction.channel_id,
+                message_id=reaction.message_id,
             )
 
         return reaction_events.DMReactionDeleteEmojiEvent(
@@ -905,8 +1019,8 @@ class EventFactoryImpl(event_factory.EventFactory):
             shard=shard,
             emoji_id=emoji_id,
             emoji_name=emoji_name,
-            channel_id=channel_id,
-            message_id=message_id,
+            channel_id=reaction.channel_id,
+            message_id=reaction.message_id,
         )
 
     ################
@@ -954,7 +1068,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         chunk: _MemberChunkPayload[msgspec.Raw] | _MemberChunkPayload[dict[str, typing.Any]]
         if isinstance(payload, msgspec.Raw):
             # Members don't carry the guild ID, so read it first; msgspec skips the rest of the payload.
-            guild_id = structs.convert(payload, _GuildIdPayload, self._app).guild_id
+            guild_id = structs.load(payload, _GuildIdPayload).guild_id
             chunk = structs.convert(payload, _MemberChunkPayload[msgspec.Raw], self._app, guild_id=guild_id)
         else:
             guild_id = snowflakes.Snowflake(payload["guild_id"])
@@ -1027,7 +1141,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_own_user_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_user: user_models.OwnUser | None = None,
     ) -> user_events.OwnUserUpdateEvent:
@@ -1043,7 +1157,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_voice_state_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_state: voices_models.VoiceState | None = None,
     ) -> voice_events.VoiceStateUpdateEvent:
@@ -1052,13 +1166,11 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_voice_server_update_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> voice_events.VoiceServerUpdateEvent:
-        token = payload["token"]
-        guild_id = snowflakes.Snowflake(payload["guild_id"])
-        raw_endpoint = payload["endpoint"]
+        server = structs.load(payload, _VoiceServerUpdatePayload)
         return voice_events.VoiceServerUpdateEvent(
-            app=self._app, shard=shard, guild_id=guild_id, token=token, raw_endpoint=raw_endpoint
+            app=self._app, shard=shard, guild_id=server.guild_id, token=server.token, raw_endpoint=server.endpoint
         )
 
     @typing_extensions.override
@@ -1095,7 +1207,7 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_entitlement_create_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> monetization_events.EntitlementCreateEvent:
         return monetization_events.EntitlementCreateEvent(
             app=self._app, shard=shard, entitlement=self._app.entity_factory.deserialize_entitlement(payload)
@@ -1103,7 +1215,7 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_entitlement_update_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> monetization_events.EntitlementUpdateEvent:
         return monetization_events.EntitlementUpdateEvent(
             app=self._app, shard=shard, entitlement=self._app.entity_factory.deserialize_entitlement(payload)
@@ -1111,7 +1223,7 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_entitlement_delete_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> monetization_events.EntitlementDeleteEvent:
         return monetization_events.EntitlementDeleteEvent(
             app=self._app, shard=shard, entitlement=self._app.entity_factory.deserialize_entitlement(payload)
@@ -1123,7 +1235,7 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_stage_instance_create_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> stage_events.StageInstanceCreateEvent:
         return stage_events.StageInstanceCreateEvent(
             shard=shard, stage_instance=self._app.entity_factory.deserialize_stage_instance(payload)
@@ -1131,7 +1243,7 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_stage_instance_update_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> stage_events.StageInstanceUpdateEvent:
         return stage_events.StageInstanceUpdateEvent(
             shard=shard, stage_instance=self._app.entity_factory.deserialize_stage_instance(payload)
@@ -1139,7 +1251,7 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_stage_instance_delete_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> stage_events.StageInstanceDeleteEvent:
         return stage_events.StageInstanceDeleteEvent(
             shard=shard, stage_instance=self._app.entity_factory.deserialize_stage_instance(payload)
@@ -1151,30 +1263,32 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_poll_vote_create_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> poll_events.PollVoteCreateEvent:
+        vote = structs.load(payload, _PollVotePayload)
         return poll_events.PollVoteCreateEvent(
             app=self._app,
             shard=shard,
-            user_id=snowflakes.Snowflake(payload["user_id"]),
-            channel_id=snowflakes.Snowflake(payload["channel_id"]),
-            message_id=snowflakes.Snowflake(payload["message_id"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]) if "guild_id" in payload else None,
-            answer_id=payload["answer_id"],
+            user_id=vote.user_id,
+            channel_id=vote.channel_id,
+            message_id=vote.message_id,
+            guild_id=vote.guild_id,
+            answer_id=vote.answer_id,
         )
 
     @typing_extensions.override
     def deserialize_poll_vote_delete_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> poll_events.PollVoteDeleteEvent:
+        vote = structs.load(payload, _PollVotePayload)
         return poll_events.PollVoteDeleteEvent(
             app=self._app,
             shard=shard,
-            user_id=snowflakes.Snowflake(payload["user_id"]),
-            channel_id=snowflakes.Snowflake(payload["channel_id"]),
-            message_id=snowflakes.Snowflake(payload["message_id"]),
-            guild_id=snowflakes.Snowflake(payload["guild_id"]) if "guild_id" in payload else None,
-            answer_id=payload["answer_id"],
+            user_id=vote.user_id,
+            channel_id=vote.channel_id,
+            message_id=vote.message_id,
+            guild_id=vote.guild_id,
+            answer_id=vote.answer_id,
         )
 
     @typing_extensions.override

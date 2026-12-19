@@ -73,8 +73,15 @@ if typing.TYPE_CHECKING:
 _LOGGER: typing.Final[logging.Logger] = logging.getLogger("hikari.event_manager")
 
 
+# Views of what the cache needs before an event is built, so the rest of the payload is skipped.
+
+
 class _Id(msgspec.Struct):
     id: snowflakes.Snowflake
+
+
+class _GuildId(msgspec.Struct):
+    guild_id: snowflakes.Snowflake
 
 
 class _MemberIds(msgspec.Struct):
@@ -82,8 +89,14 @@ class _MemberIds(msgspec.Struct):
     user: _Id
 
 
-_ID_DECODER: typing.Final = msgspec.json.Decoder(_Id, dec_hook=structs.dec_hook)
-_MEMBER_IDS_DECODER: typing.Final = msgspec.json.Decoder(_MemberIds, dec_hook=structs.dec_hook)
+class _VoiceStateIds(msgspec.Struct):
+    guild_id: snowflakes.Snowflake
+    user_id: snowflakes.Snowflake
+
+
+class _RoleIds(msgspec.Struct):
+    role: _Id
+
 
 _GUILD_COLLECTIONS: typing.Final = frozenset(
     (
@@ -224,8 +237,12 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         self.dispatch(event)
 
-    @event_manager_base.filtered((channel_events.GuildPinsUpdateEvent, channel_events.DMPinsUpdateEvent))
-    def on_channel_pins_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(
+        (channel_events.GuildPinsUpdateEvent, channel_events.DMPinsUpdateEvent), accepts_raw=True
+    )
+    def on_channel_pins_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#channel-pins-update for more info."""
         # TODO: we need a method for this specifically
         self.dispatch(self._event_factory.deserialize_channel_pins_update_event(shard, payload))
@@ -269,8 +286,12 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         self.dispatch(event)
 
-    @event_manager_base.filtered(channel_events.GuildThreadDeleteEvent, config.CacheComponents.GUILD_THREADS)
-    def on_thread_delete(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(
+        channel_events.GuildThreadDeleteEvent, config.CacheComponents.GUILD_THREADS, accepts_raw=True
+    )
+    def on_thread_delete(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#thread-delete for more info."""
         event = self._event_factory.deserialize_guild_thread_delete_event(shard, payload)
 
@@ -576,21 +597,28 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         self.dispatch(event)
 
-    @event_manager_base.filtered(guild_events.BanCreateEvent)
-    def on_guild_ban_add(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(guild_events.BanCreateEvent, accepts_raw=True)
+    def on_guild_ban_add(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-ban-add for more info."""
         self.dispatch(self._event_factory.deserialize_guild_ban_add_event(shard, payload))
 
-    @event_manager_base.filtered(guild_events.BanDeleteEvent)
-    def on_guild_ban_remove(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(guild_events.BanDeleteEvent, accepts_raw=True)
+    def on_guild_ban_remove(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-ban-remove for more info."""
         self.dispatch(self._event_factory.deserialize_guild_ban_remove_event(shard, payload))
 
-    @event_manager_base.filtered(guild_events.EmojisUpdateEvent, config.CacheComponents.EMOJIS)
-    def on_guild_emojis_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(guild_events.EmojisUpdateEvent, config.CacheComponents.EMOJIS, accepts_raw=True)
+    def on_guild_emojis_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-emojis-update for more info."""
-        guild_id = snowflakes.Snowflake(payload["guild_id"])
-        old = list(self._cache.clear_emojis_for_guild(guild_id).values()) if self._cache else None
+        old = None
+        if self._cache:
+            old = list(self._cache.clear_emojis_for_guild(structs.load(payload, _GuildId).guild_id).values())
 
         event = self._event_factory.deserialize_guild_emojis_update_event(shard, payload, old_emojis=old)
 
@@ -600,11 +628,16 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         self.dispatch(event)
 
-    @event_manager_base.filtered(guild_events.StickersUpdateEvent, config.CacheComponents.GUILD_STICKERS)
-    def on_guild_stickers_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(
+        guild_events.StickersUpdateEvent, config.CacheComponents.GUILD_STICKERS, accepts_raw=True
+    )
+    def on_guild_stickers_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-stickers-update for more info."""
-        guild_id = snowflakes.Snowflake(payload["guild_id"])
-        old = list(self._cache.clear_stickers_for_guild(guild_id).values()) if self._cache else None
+        old = None
+        if self._cache:
+            old = list(self._cache.clear_stickers_for_guild(structs.load(payload, _GuildId).guild_id).values())
 
         event = self._event_factory.deserialize_guild_stickers_update_event(shard, payload, old_stickers=old)
 
@@ -631,8 +664,10 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         event = self._event_factory.deserialize_integration_update_event(shard, payload)
         self.dispatch(event)
 
-    @event_manager_base.filtered(guild_events.IntegrationDeleteEvent)
-    def on_integration_delete(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(guild_events.IntegrationDeleteEvent, accepts_raw=True)
+    def on_integration_delete(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         event = self._event_factory.deserialize_integration_delete_event(shard, payload)
         self.dispatch(event)
 
@@ -648,14 +683,15 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         self.dispatch(event)
 
-    @event_manager_base.filtered(member_events.MemberDeleteEvent, config.CacheComponents.MEMBERS)
-    def on_guild_member_remove(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(member_events.MemberDeleteEvent, config.CacheComponents.MEMBERS, accepts_raw=True)
+    def on_guild_member_remove(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-member-remove for more info."""
         old: guilds.Member | None = None
         if self._cache:
-            old = self._cache.delete_member(
-                snowflakes.Snowflake(payload["guild_id"]), snowflakes.Snowflake(payload["user"]["id"])
-            )
+            ids = structs.load(payload, _MemberIds)
+            old = self._cache.delete_member(ids.guild_id, ids.user.id)
 
         event = self._event_factory.deserialize_guild_member_remove_event(shard, payload, old_member=old)
         self.dispatch(event)
@@ -667,15 +703,8 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://discord.com/developers/docs/topics/gateway-events#guild-member-update for more info."""
         old: guilds.Member | None = None
         if self._cache:
-            if isinstance(payload, msgspec.Raw):
-                ids = _MEMBER_IDS_DECODER.decode(payload)
-                guild_id, user_id = ids.guild_id, ids.user.id
-            else:
-                guild_id, user_id = (
-                    snowflakes.Snowflake(payload["guild_id"]),
-                    snowflakes.Snowflake(payload["user"]["id"]),
-                )
-            old = self._cache.get_member(guild_id, user_id)
+            ids = structs.load(payload, _MemberIds)
+            old = self._cache.get_member(ids.guild_id, ids.user.id)
 
         event = self._event_factory.deserialize_guild_member_update_event(shard, payload, old_member=old)
 
@@ -700,8 +729,10 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         self.dispatch(event)
 
-    @event_manager_base.filtered(role_events.RoleCreateEvent, config.CacheComponents.ROLES)
-    def on_guild_role_create(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(role_events.RoleCreateEvent, config.CacheComponents.ROLES, accepts_raw=True)
+    def on_guild_role_create(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-role-create for more info."""
         event = self._event_factory.deserialize_guild_role_create_event(shard, payload)
 
@@ -710,10 +741,12 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         self.dispatch(event)
 
-    @event_manager_base.filtered(role_events.RoleUpdateEvent, config.CacheComponents.ROLES)
-    def on_guild_role_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(role_events.RoleUpdateEvent, config.CacheComponents.ROLES, accepts_raw=True)
+    def on_guild_role_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-role-update for more info."""
-        old = self._cache.get_role(snowflakes.Snowflake(payload["role"]["id"])) if self._cache else None
+        old = self._cache.get_role(structs.load(payload, _RoleIds).role.id) if self._cache else None
         event = self._event_factory.deserialize_guild_role_update_event(shard, payload, old_role=old)
 
         if self._cache:
@@ -780,11 +813,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://discord.com/developers/docs/topics/gateway-events#message-update for more info."""
         old = None
         if self._cache:
-            if isinstance(payload, msgspec.Raw):
-                message_id = _ID_DECODER.decode(payload).id
-            else:
-                message_id = snowflakes.Snowflake(payload["id"])
-            old = self._cache.get_message(message_id)
+            old = self._cache.get_message(structs.load(payload, _Id).id)
         event = self._event_factory.deserialize_message_update_event(shard, payload, old_message=old)
 
         if self._cache:
@@ -825,32 +854,40 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
             self._event_factory.deserialize_guild_message_delete_bulk_event(shard, payload, old_messages=old_messages)
         )
 
-    @event_manager_base.filtered((reaction_events.GuildReactionAddEvent, reaction_events.DMReactionAddEvent))
-    def on_message_reaction_add(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(
+        (reaction_events.GuildReactionAddEvent, reaction_events.DMReactionAddEvent), accepts_raw=True
+    )
+    def on_message_reaction_add(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#message-reaction-add for more info."""
         self.dispatch(self._event_factory.deserialize_message_reaction_add_event(shard, payload))
 
     # TODO: this is unlikely but reaction cache?
 
-    @event_manager_base.filtered((reaction_events.GuildReactionDeleteEvent, reaction_events.DMReactionDeleteEvent))
-    def on_message_reaction_remove(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(
+        (reaction_events.GuildReactionDeleteEvent, reaction_events.DMReactionDeleteEvent), accepts_raw=True
+    )
+    def on_message_reaction_remove(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#message-reaction-remove for more info."""
         self.dispatch(self._event_factory.deserialize_message_reaction_remove_event(shard, payload))
 
     @event_manager_base.filtered(
-        (reaction_events.GuildReactionDeleteAllEvent, reaction_events.DMReactionDeleteAllEvent)
+        (reaction_events.GuildReactionDeleteAllEvent, reaction_events.DMReactionDeleteAllEvent), accepts_raw=True
     )
     def on_message_reaction_remove_all(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#message-reaction-remove-all for more info."""
         self.dispatch(self._event_factory.deserialize_message_reaction_remove_all_event(shard, payload))
 
     @event_manager_base.filtered(
-        (reaction_events.GuildReactionDeleteEmojiEvent, reaction_events.DMReactionDeleteEmojiEvent)
+        (reaction_events.GuildReactionDeleteEmojiEvent, reaction_events.DMReactionDeleteEmojiEvent), accepts_raw=True
     )
     def on_message_reaction_remove_emoji(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#message-reaction-remove-emoji for more info."""
         self.dispatch(self._event_factory.deserialize_message_reaction_remove_emoji_event(shard, payload))
@@ -863,15 +900,8 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         old: presences_.MemberPresence | None = None
 
         if self._cache:
-            if isinstance(payload, msgspec.Raw):
-                ids = _MEMBER_IDS_DECODER.decode(payload)
-                guild_id, user_id = ids.guild_id, ids.user.id
-            else:
-                guild_id, user_id = (
-                    snowflakes.Snowflake(payload["guild_id"]),
-                    snowflakes.Snowflake(payload["user"]["id"]),
-                )
-            old = self._cache.get_presence(guild_id, user_id)
+            ids = structs.load(payload, _MemberIds)
+            old = self._cache.get_presence(ids.guild_id, ids.user.id)
 
         event = self._event_factory.deserialize_presence_update_event(shard, payload, old_presence=old)
 
@@ -883,13 +913,15 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         # TODO: update user here when partial_user is set self._cache.update_user(event.partial_user)
         self.dispatch(event)
 
-    @event_manager_base.filtered((typing_events.GuildTypingEvent, typing_events.DMTypingEvent))
-    def on_typing_start(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered((typing_events.GuildTypingEvent, typing_events.DMTypingEvent), accepts_raw=True)
+    def on_typing_start(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#typing-start for more info."""
         self.dispatch(self._event_factory.deserialize_typing_start_event(shard, payload))
 
-    @event_manager_base.filtered(user_events.OwnUserUpdateEvent, config.CacheComponents.ME)
-    def on_user_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(user_events.OwnUserUpdateEvent, config.CacheComponents.ME, accepts_raw=True)
+    def on_user_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#user-update for more info."""
         old = self._cache.get_me() if self._cache else None
         event = self._event_factory.deserialize_own_user_update_event(shard, payload, old_user=old)
@@ -899,14 +931,17 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         self.dispatch(event)
 
-    @event_manager_base.filtered(voice_events.VoiceStateUpdateEvent, config.CacheComponents.VOICE_STATES)
-    def on_voice_state_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(
+        voice_events.VoiceStateUpdateEvent, config.CacheComponents.VOICE_STATES, accepts_raw=True
+    )
+    def on_voice_state_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#voice-state-update for more info."""
         old: voices.VoiceState | None = None
         if self._cache:
-            old = self._cache.get_voice_state(
-                snowflakes.Snowflake(payload["guild_id"]), snowflakes.Snowflake(payload["user_id"])
-            )
+            ids = structs.load(payload, _VoiceStateIds)
+            old = self._cache.get_voice_state(ids.guild_id, ids.user_id)
 
         event = self._event_factory.deserialize_voice_state_update_event(shard, payload, old_state=old)
 
@@ -917,8 +952,10 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         self.dispatch(event)
 
-    @event_manager_base.filtered(voice_events.VoiceServerUpdateEvent)
-    def on_voice_server_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(voice_events.VoiceServerUpdateEvent, accepts_raw=True)
+    def on_voice_server_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#voice-server-update for more info."""
         self.dispatch(self._event_factory.deserialize_voice_server_update_event(shard, payload))
 
@@ -936,8 +973,10 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://docs.discord.com/developers/events/gateway-events#voice-channel-status-update."""
         self.dispatch(self._event_factory.deserialize_voice_channel_status_update_event(shard, payload))
 
-    @event_manager_base.filtered(channel_events.WebhookUpdateEvent)
-    def on_webhooks_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(channel_events.WebhookUpdateEvent, accepts_raw=True)
+    def on_webhooks_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#webhooks-update for more info."""
         self.dispatch(self._event_factory.deserialize_webhook_update_event(shard, payload))
 
@@ -977,16 +1016,16 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://discord.com/developers/docs/topics/gateway-events#guild-scheduled-event-update for more info."""
         self.dispatch(self._event_factory.deserialize_scheduled_event_update_event(shard, payload))
 
-    @event_manager_base.filtered(scheduled_events.ScheduledEventUserAddEvent)
+    @event_manager_base.filtered(scheduled_events.ScheduledEventUserAddEvent, accepts_raw=True)
     def on_guild_scheduled_event_user_add(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-scheduled-event-user-add for more info."""  # noqa: E501
         self.dispatch(self._event_factory.deserialize_scheduled_event_user_add_event(shard, payload))
 
-    @event_manager_base.filtered(scheduled_events.ScheduledEventUserRemoveEvent)
+    @event_manager_base.filtered(scheduled_events.ScheduledEventUserRemoveEvent, accepts_raw=True)
     def on_guild_scheduled_event_user_remove(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-scheduled-event-user-remove for more info."""  # noqa: E501
         self.dispatch(self._event_factory.deserialize_scheduled_event_user_remove_event(shard, payload))
@@ -998,40 +1037,56 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://discord.com/developers/docs/topics/gateway-events#guild-audit-log-entry-create for more info."""
         self.dispatch(self._event_factory.deserialize_audit_log_entry_create_event(shard, payload))
 
-    @event_manager_base.filtered(monetization_events.EntitlementCreateEvent)
-    def on_entitlement_create(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(monetization_events.EntitlementCreateEvent, accepts_raw=True)
+    def on_entitlement_create(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#entitlement-create for more info."""
         self.dispatch(self._event_factory.deserialize_entitlement_create_event(shard, payload))
 
-    @event_manager_base.filtered(monetization_events.EntitlementDeleteEvent)
-    def on_entitlement_delete(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(monetization_events.EntitlementDeleteEvent, accepts_raw=True)
+    def on_entitlement_delete(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#entitlement-delete for more info."""
         self.dispatch(self._event_factory.deserialize_entitlement_delete_event(shard, payload))
 
-    @event_manager_base.filtered(monetization_events.EntitlementUpdateEvent)
-    def on_entitlement_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(monetization_events.EntitlementUpdateEvent, accepts_raw=True)
+    def on_entitlement_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#entitlement-update for more info."""
         self.dispatch(self._event_factory.deserialize_entitlement_update_event(shard, payload))
 
-    @event_manager_base.filtered(stage_events.StageInstanceCreateEvent)
-    def on_stage_instance_create(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(stage_events.StageInstanceCreateEvent, accepts_raw=True)
+    def on_stage_instance_create(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         self.dispatch(self._event_factory.deserialize_stage_instance_create_event(shard, payload))
 
-    @event_manager_base.filtered(stage_events.StageInstanceUpdateEvent)
-    def on_stage_instance_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(stage_events.StageInstanceUpdateEvent, accepts_raw=True)
+    def on_stage_instance_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         self.dispatch(self._event_factory.deserialize_stage_instance_update_event(shard, payload))
 
-    @event_manager_base.filtered(stage_events.StageInstanceDeleteEvent)
-    def on_stage_instance_delete(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(stage_events.StageInstanceDeleteEvent, accepts_raw=True)
+    def on_stage_instance_delete(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         self.dispatch(self._event_factory.deserialize_stage_instance_delete_event(shard, payload))
 
-    @event_manager_base.filtered(poll_events.PollVoteCreateEvent)
-    def on_message_poll_vote_add(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(poll_events.PollVoteCreateEvent, accepts_raw=True)
+    def on_message_poll_vote_add(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#message-poll-vote-add for more info."""
         self.dispatch(self._event_factory.deserialize_poll_vote_create_event(shard, payload))
 
-    @event_manager_base.filtered(poll_events.PollVoteDeleteEvent)
-    def on_message_poll_vote_remove(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(poll_events.PollVoteDeleteEvent, accepts_raw=True)
+    def on_message_poll_vote_remove(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#message-poll-vote-remove for more info."""
         self.dispatch(self._event_factory.deserialize_poll_vote_delete_event(shard, payload))
 

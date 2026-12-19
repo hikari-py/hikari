@@ -1342,6 +1342,65 @@ class TestEventManagerImpl:
     def test_on_interaction_create_accepts_raw(self, event_manager_impl):
         assert event_manager_impl.on_interaction_create.__accepts_raw__ is True
 
+    @pytest.mark.parametrize(
+        "consumer",
+        [
+            "on_guild_ban_add",
+            "on_guild_ban_remove",
+            "on_guild_emojis_update",
+            "on_guild_stickers_update",
+            "on_integration_delete",
+            "on_guild_member_remove",
+            "on_guild_role_create",
+            "on_guild_role_update",
+            "on_message_reaction_add",
+            "on_message_reaction_remove",
+            "on_message_reaction_remove_all",
+            "on_message_reaction_remove_emoji",
+            "on_typing_start",
+            "on_user_update",
+            "on_voice_state_update",
+            "on_voice_server_update",
+            "on_webhooks_update",
+            "on_channel_pins_update",
+            "on_thread_delete",
+            "on_guild_scheduled_event_user_add",
+            "on_guild_scheduled_event_user_remove",
+            "on_entitlement_create",
+            "on_entitlement_update",
+            "on_entitlement_delete",
+            "on_stage_instance_create",
+            "on_stage_instance_update",
+            "on_stage_instance_delete",
+            "on_message_poll_vote_add",
+            "on_message_poll_vote_remove",
+        ],
+    )
+    def test_consumer_accepts_raw(self, event_manager_impl, consumer):
+        assert getattr(event_manager_impl, consumer).__accepts_raw__ is True
+
+    @pytest.mark.parametrize(
+        ("consumer", "raw", "cache_method", "expected_args"),
+        [
+            ("on_guild_member_remove", b'{"guild_id": "1", "user": {"id": "2"}}', "delete_member", (1, 2)),
+            ("on_guild_role_update", b'{"guild_id": "1", "role": {"id": "2"}}', "get_role", (2,)),
+            ("on_voice_state_update", b'{"guild_id": "1", "user_id": "2"}', "get_voice_state", (1, 2)),
+            ("on_guild_emojis_update", b'{"guild_id": "1", "emojis": []}', "clear_emojis_for_guild", (1,)),
+            ("on_guild_stickers_update", b'{"guild_id": "1", "stickers": []}', "clear_stickers_for_guild", (1,)),
+        ],
+    )
+    def test_consumer_reads_cache_ids_from_raw(
+        self, event_manager_impl, shard, consumer, raw, cache_method, expected_args
+    ):
+        event_manager_impl._event_factory = mock.Mock()
+        event_manager_impl._event_factory.deserialize_guild_emojis_update_event.return_value.emojis = []
+        event_manager_impl._event_factory.deserialize_guild_stickers_update_event.return_value.stickers = []
+        getattr(event_manager_impl._cache, cache_method).return_value = {} if cache_method.startswith("clear") else None
+
+        getattr(event_manager_impl, consumer)(shard, msgspec.Raw(raw))
+
+        getattr(event_manager_impl._cache, cache_method).assert_called_once_with(*expected_args)
+
     def test_on_message_create_and_update_accept_raw(self, event_manager_impl):
         assert event_manager_impl.on_message_create.__accepts_raw__ is True
         assert event_manager_impl.on_message_update.__accepts_raw__ is True

@@ -159,7 +159,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_channel_pins_update_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> channel_events.PinsUpdateEvent:
         """Parse a raw payload from Discord into a channel pins update event object.
 
@@ -241,7 +241,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_guild_thread_delete_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> channel_events.GuildThreadDeleteEvent:
         """Parse a raw payload from Discord into a guild thread delete event object.
 
@@ -298,7 +298,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_webhook_update_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> channel_events.WebhookUpdateEvent:
         """Parse a raw payload from Discord into a webhook update event object.
 
@@ -365,7 +365,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_typing_start_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> typing_events.TypingEvent:
         """Parse a raw payload from Discord into a typing start event object.
 
@@ -495,7 +495,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_guild_ban_add_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> guild_events.BanCreateEvent:
         """Parse a raw payload from Discord into a guild ban add event object.
 
@@ -514,7 +514,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_guild_ban_remove_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> guild_events.BanDeleteEvent:
         """Parse a raw payload from Discord into a guild ban remove event object.
 
@@ -535,7 +535,7 @@ class EventFactory(abc.ABC):
     def deserialize_guild_emojis_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_emojis: typing.Sequence[emojis_models.KnownCustomEmoji] | None = None,
     ) -> guild_events.EmojisUpdateEvent:
@@ -560,7 +560,7 @@ class EventFactory(abc.ABC):
     def deserialize_guild_stickers_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_stickers: typing.Sequence[sticker_models.GuildSticker] | None = None,
     ) -> guild_events.StickersUpdateEvent:
@@ -602,7 +602,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_integration_delete_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> guild_events.IntegrationDeleteEvent:
         """Parse a raw payload from Discord into an integration delete event object.
 
@@ -757,7 +757,7 @@ class EventFactory(abc.ABC):
     def deserialize_guild_member_remove_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_member: guild_models.Member | None = None,
     ) -> member_events.MemberDeleteEvent:
@@ -784,7 +784,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_guild_role_create_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> role_events.RoleCreateEvent:
         """Parse a raw payload from Discord into a guild role create event object.
 
@@ -805,7 +805,7 @@ class EventFactory(abc.ABC):
     def deserialize_guild_role_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_role: guild_models.Role | None = None,
     ) -> role_events.RoleUpdateEvent:
@@ -914,7 +914,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_scheduled_event_user_add_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> scheduled_events.ScheduledEventUserAddEvent:
         """Parse a raw payload from Discord into a scheduled event user add event object.
 
@@ -933,7 +933,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_scheduled_event_user_remove_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> scheduled_events.ScheduledEventUserRemoveEvent:
         """Parse a raw payload from Discord into a scheduled event user remove event object.
 
@@ -1098,7 +1098,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_message_reaction_add_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> reaction_events.ReactionAddEvent:
         """Parse a raw payload from Discord into a message reaction add event object.
 
@@ -1117,7 +1117,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_message_reaction_remove_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> reaction_events.ReactionDeleteEvent:
         """Parse a raw payload from Discord into a message reaction remove event object.
 
@@ -1136,7 +1136,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_message_reaction_remove_all_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> reaction_events.ReactionDeleteAllEvent:
         """Parse a raw payload from Discord into a message reaction remove all event object.
 
@@ -1155,7 +1155,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_message_reaction_remove_emoji_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> reaction_events.ReactionDeleteEmojiEvent:
         """Parse a raw payload from Discord into a message reaction remove emoji event object.
 
@@ -1326,7 +1326,7 @@ class EventFactory(abc.ABC):
     def deserialize_own_user_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_user: user_models.OwnUser | None = None,
     ) -> user_events.OwnUserUpdateEvent:
@@ -1355,7 +1355,7 @@ class EventFactory(abc.ABC):
     def deserialize_voice_state_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_state: voices_models.VoiceState | None = None,
     ) -> voice_events.VoiceStateUpdateEvent:
@@ -1378,7 +1378,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_voice_server_update_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> voice_events.VoiceServerUpdateEvent:
         """Parse a raw payload from Discord into a voice server update event object.
 
@@ -1515,7 +1515,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_entitlement_create_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> monetization_events.EntitlementCreateEvent:
         """Parse a raw payload from Discord into a entitlement create event object.
 
@@ -1534,7 +1534,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_entitlement_delete_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> monetization_events.EntitlementDeleteEvent:
         """Parse a raw payload from Discord into a entitlement delete event object.
 
@@ -1553,7 +1553,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_entitlement_update_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> monetization_events.EntitlementUpdateEvent:
         """Parse a raw payload from Discord into a entitlement update event object.
 
@@ -1576,7 +1576,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_stage_instance_create_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> stage_events.StageInstanceCreateEvent:
         """Parse a raw payload from Discord into a stage instance create event object.
 
@@ -1595,7 +1595,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_stage_instance_update_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> stage_events.StageInstanceUpdateEvent:
         """Parse a raw payload from Discord into a stage instance update event object.
 
@@ -1614,7 +1614,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_stage_instance_delete_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> stage_events.StageInstanceDeleteEvent:
         """Parse a raw payload from Discord into a stage instance delete event object.
 
@@ -1637,7 +1637,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_poll_vote_create_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> poll_events.PollVoteCreateEvent:
         """Parse a raw payload from Discord into a poll vote create event object.
 
@@ -1656,7 +1656,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_poll_vote_delete_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> poll_events.PollVoteDeleteEvent:
         """Parse a raw payload from Discord into a poll vote delete event object.
 

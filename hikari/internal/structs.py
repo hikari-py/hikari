@@ -31,6 +31,7 @@ __all__: typing.Sequence[str] = (
     "convert",
     "current_context",
     "dec_hook",
+    "load",
     "retype",
     "tag_type_field",
 )
@@ -167,6 +168,16 @@ def _decoder_for(tp: type[_T]) -> msgspec.json.Decoder[_T]:
     except KeyError:
         decoder = _DECODERS[tp] = msgspec.json.Decoder(tp, dec_hook=dec_hook, strict=False)
         return decoder
+
+
+def load(payload: data_binding.JSONObject | data_binding.JSONArray | msgspec.Raw, tp: type[_T]) -> _T:
+    """Build `tp` from a decoded JSON payload, or from raw JSON bytes, without a decode context.
+
+    Only for types that hold no models, which is what skips the context's cost.
+    """
+    if isinstance(payload, msgspec.Raw):
+        return _decoder_for(tp).decode(payload)
+    return msgspec.convert(payload, tp, dec_hook=dec_hook, strict=False)
 
 
 def convert(
