@@ -164,7 +164,7 @@ class InviteGuild(guilds.PartialGuild, kw_only=True):
     description: str | None
     """The guild's description."""
 
-    verification_level: guilds.GuildVerificationLevel
+    verification_level: guilds.GuildVerificationLevel | None
     """The verification level required for a user to participate in this guild."""
 
     vanity_url_code: str | None
@@ -177,7 +177,7 @@ class InviteGuild(guilds.PartialGuild, kw_only=True):
     welcome_screen: guilds.WelcomeScreen | None = None
     """The welcome screen of a community guild shown to new members, if set."""
 
-    nsfw_level: guilds.GuildNSFWLevel
+    nsfw_level: guilds.GuildNSFWLevel | None
     """The NSFW level of the guild."""
 
     def make_splash_url(

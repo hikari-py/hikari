@@ -1404,7 +1404,8 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_vanity_url(self, payload: data_binding.JSONObject) -> invite_models.VanityURL:
-        return structs.convert(payload, invite_models.VanityURL, self._app)
+        # Built by hand to keep the null code of guilds without a vanity URL, which InviteCode types as str.
+        return invite_models.VanityURL(app=self._app, code=payload["code"], uses=int(payload["uses"]))
 
     def _deserialize_invite(self, payload: data_binding.JSONObject, tp: type[InviteT]) -> InviteT:
         payload = {**payload, "roles": [_role_payload(role) for role in payload.get("roles") or ()]}

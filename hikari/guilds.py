@@ -1423,7 +1423,7 @@ class IntegrationAccount(structs.Model, kw_only=True):
     id: str
     """The string ID of this (likely) third party account."""
 
-    name: str
+    name: str | None
     """The name of this account."""
 
     @typing_extensions.override
@@ -1444,7 +1444,7 @@ class IntegrationAccount(structs.Model, kw_only=True):
 
     @typing_extensions.override
     def __str__(self) -> str:
-        return self.name
+        return self.name if self.name is not None else f"Unnamed account ID {self.id}"
 
 
 # This is here rather than in applications.py to avoid circular imports
@@ -1538,7 +1538,7 @@ class PartialIntegration(snowflakes.Unique, structs.Model, kw_only=True):
     id: snowflakes.Snowflake
     """The ID of this entity."""
 
-    name: str
+    name: str | None
     """The name of this integration."""
 
     type: IntegrationType
@@ -1546,7 +1546,7 @@ class PartialIntegration(snowflakes.Unique, structs.Model, kw_only=True):
 
     @typing_extensions.override
     def __str__(self) -> str:
-        return self.name
+        return self.name if self.name is not None else f"Unnamed {self.__class__.__name__} ID {self.id}"
 
 
 class Integration(PartialIntegration, kw_only=True):

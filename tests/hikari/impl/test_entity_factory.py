@@ -3805,6 +3805,15 @@ class TestEntityFactoryImpl:
         assert partial_integration.account.name == "Blam"
         assert isinstance(partial_integration.account, guild_models.IntegrationAccount)
 
+    def test_deserialize_partial_integration_with_null_names(self, entity_factory_impl, partial_integration_payload):
+        partial_integration_payload["name"] = None
+        partial_integration_payload["account"]["name"] = None
+
+        partial_integration = entity_factory_impl.deserialize_partial_integration(partial_integration_payload)
+
+        assert partial_integration.name is None
+        assert partial_integration.account.name is None
+
     @pytest.fixture
     def integration_payload(self, user_payload):
         return {
@@ -3837,6 +3846,15 @@ class TestEntityFactoryImpl:
                 },
             },
         }
+
+    def test_deserialize_integration_with_null_names(self, entity_factory_impl, integration_payload):
+        integration_payload["name"] = None
+        integration_payload["account"]["name"] = None
+
+        integration = entity_factory_impl.deserialize_integration(integration_payload)
+
+        assert integration.name is None
+        assert integration.account.name is None
 
     def test_deserialize_integration(self, entity_factory_impl, integration_payload, user_payload):
         integration = entity_factory_impl.deserialize_integration(integration_payload)
@@ -5845,6 +5863,11 @@ class TestEntityFactoryImpl:
         assert vanity_url.uses == 42
         assert isinstance(vanity_url, invite_models.VanityURL)
 
+    def test_deserialize_vanity_url_with_null_code(self, entity_factory_impl, vanity_url_payload):
+        vanity_url_payload["code"] = None
+
+        assert entity_factory_impl.deserialize_vanity_url(vanity_url_payload).code is None
+
     @pytest.fixture
     def alternative_user_payload(self):
         return {"id": "1231231", "username": "soad", "discriminator": "3333", "avatar": None}
@@ -6218,6 +6241,15 @@ class TestEntityFactoryImpl:
 
         invite = entity_factory_impl.deserialize_invite_with_metadata(invite_with_metadata_payload)
         assert invite.guild.welcome_screen is None
+
+    def test_deserialize_invite_with_null_guild_levels(self, entity_factory_impl, invite_payload):
+        invite_payload["guild"]["verification_level"] = None
+        invite_payload["guild"]["nsfw_level"] = None
+
+        invite = entity_factory_impl.deserialize_invite(invite_payload)
+
+        assert invite.guild.verification_level is None
+        assert invite.guild.nsfw_level is None
 
     def test_max_age_when_zero(self, entity_factory_impl, invite_with_metadata_payload):
         invite_with_metadata_payload["max_age"] = 0

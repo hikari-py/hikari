@@ -108,6 +108,9 @@ class TestIntegrationAccount:
     def test_str_operator(self, model):
         assert str(model) == "bar"
 
+    def test_str_operator_when_name_is_none(self, model):
+        assert str(model.replace(name=None)) == "Unnamed account ID foo"
+
 
 class TestPartialIntegration:
     @pytest.fixture
@@ -121,6 +124,9 @@ class TestPartialIntegration:
 
     def test_str_operator(self, model):
         assert str(model) == "nice"
+
+    def test_str_operator_when_name_is_none(self, model):
+        assert str(model.replace(name=None)) == "Unnamed PartialIntegration ID 69420"
 
 
 class TestRole:
