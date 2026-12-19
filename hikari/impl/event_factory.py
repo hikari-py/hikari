@@ -545,7 +545,7 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_interaction_create_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> interaction_events.InteractionCreateEvent:
         interaction = self._app.entity_factory.deserialize_interaction(payload)
 

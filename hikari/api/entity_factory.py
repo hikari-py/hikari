@@ -1505,7 +1505,9 @@ class EntityFactory(abc.ABC):
         """
 
     @abc.abstractmethod
-    def deserialize_interaction(self, payload: data_binding.JSONObject) -> base_interactions.PartialInteraction:
+    def deserialize_interaction(
+        self, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> base_interactions.PartialInteraction:
         """Parse a raw payload from Discord into an interaction object.
 
         !!! note

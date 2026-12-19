@@ -688,7 +688,7 @@ class EventFactory(abc.ABC):
 
     @abc.abstractmethod
     def deserialize_interaction_create_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> interaction_events.InteractionCreateEvent:
         """Parse a raw payload from Discord into a interaction create event object.
 

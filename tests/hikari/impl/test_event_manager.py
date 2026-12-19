@@ -1339,6 +1339,9 @@ class TestEventManagerImpl:
         event_manager_impl._cache.get_message.assert_called_once_with(123)
         event_factory.deserialize_message_update_event.assert_called_once_with(shard, payload, old_message=old_message)
 
+    def test_on_interaction_create_accepts_raw(self, event_manager_impl):
+        assert event_manager_impl.on_interaction_create.__accepts_raw__ is True
+
     def test_on_message_create_and_update_accept_raw(self, event_manager_impl):
         assert event_manager_impl.on_message_create.__accepts_raw__ is True
         assert event_manager_impl.on_message_update.__accepts_raw__ is True

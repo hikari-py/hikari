@@ -4918,11 +4918,8 @@ class TestEntityFactoryImpl:
         interaction_member_payload,
         message_payload,
     ):
-        resolved = structs.convert(
-            entity_factory_impl._reshape_resolved_option_data(interaction_resolved_data_payload),
-            base_interactions.ResolvedOptionData,
-            entity_factory_impl._app,
-            guild_id=123321,
+        resolved = entity_factory_impl._deserialize_resolved_option_data(
+            interaction_resolved_data_payload, guild_id=snowflakes.Snowflake(123321)
         )
 
         assert len(resolved.channels) == 1
@@ -4963,11 +4960,7 @@ class TestEntityFactoryImpl:
         assert channel.thread_metadata is None
 
     def test__deserialize_resolved_option_data_with_empty_resolved_resources(self, entity_factory_impl):
-        resolved = structs.convert(
-            entity_factory_impl._reshape_resolved_option_data({}),
-            base_interactions.ResolvedOptionData,
-            entity_factory_impl._app,
-        )
+        resolved = entity_factory_impl._deserialize_resolved_option_data({})
 
         assert resolved.attachments == {}
         assert resolved.channels == {}
@@ -5079,11 +5072,8 @@ class TestEntityFactoryImpl:
         assert interaction.user is interaction.member.user
         assert interaction.command_id == 43123123
         assert interaction.command_name == "okokokok"
-        assert interaction.resolved == structs.convert(
-            entity_factory_impl._reshape_resolved_option_data(interaction_resolved_data_payload),
-            base_interactions.ResolvedOptionData,
-            entity_factory_impl._app,
-            guild_id=43123123,
+        assert interaction.resolved == entity_factory_impl._deserialize_resolved_option_data(
+            interaction_resolved_data_payload, guild_id=snowflakes.Snowflake(43123123)
         )
         assert interaction.app_permissions == 54123
         assert len(interaction.entitlements) == 1
@@ -5354,6 +5344,32 @@ class TestEntityFactoryImpl:
     def test_deserialize_interaction_handles_unknown_type(self, entity_factory_impl):
         with pytest.raises(errors.UnrecognisedEntityError):
             entity_factory_impl.deserialize_interaction({"type": -999})
+
+    @pytest.mark.parametrize(
+        "fixture",
+        [
+            "command_interaction_payload",
+            "autocomplete_interaction_payload",
+            "component_interaction_payload",
+            "modal_interaction_payload",
+        ],
+    )
+    def test_deserialize_interaction_from_raw_matches_dict(self, entity_factory_impl, request, fixture):
+        payload = request.getfixturevalue(fixture)
+
+        from_dict = entity_factory_impl.deserialize_interaction(payload)
+        from_raw = entity_factory_impl.deserialize_interaction(_maybe_raw(payload, True))
+
+        assert _deep_fields(from_raw) == _deep_fields(from_dict)
+        assert from_raw.app is from_dict.app
+
+    def test_deserialize_interaction_from_raw_handles_unknown_type(self, entity_factory_impl):
+        with pytest.raises(errors.UnrecognisedEntityError):
+            entity_factory_impl.deserialize_interaction(msgspec.Raw(b'{"id": "123", "type": -999}'))
+
+    def test_deserialize_interaction_from_raw_raises_for_invalid_known_type(self, entity_factory_impl):
+        with pytest.raises(msgspec.ValidationError):
+            entity_factory_impl.deserialize_interaction(msgspec.Raw(b'{"id": "123", "type": 2}'))
 
     def test_deserialize_interaction_callback_response(self, entity_factory_impl, message_payload):
         response = entity_factory_impl.deserialize_interaction_callback_response(
@@ -5633,11 +5649,8 @@ class TestEntityFactoryImpl:
         ] == snowflakes.Snowflake(456)
         assert interaction.context == application_models.ApplicationContextType.PRIVATE_CHANNEL
         # ResolvedData
-        assert interaction.resolved == structs.convert(
-            entity_factory_impl._reshape_resolved_option_data(interaction_resolved_data_payload),
-            base_interactions.ResolvedOptionData,
-            entity_factory_impl._app,
-            guild_id=290926798626357999,
+        assert interaction.resolved == entity_factory_impl._deserialize_resolved_option_data(
+            interaction_resolved_data_payload, guild_id=snowflakes.Snowflake(290926798626357999)
         )
         assert isinstance(interaction, component_interactions.ComponentInteraction)
 
@@ -7776,7 +7789,12 @@ class TestEntityFactoryImpl:
         assert _deep_fields(from_raw) == _deep_fields(from_dict)
 
     def test_deserialize_partial_message_from_raw_with_unset_fields(self, entity_factory_impl):
-        payload = {"id": "123", "channel_id": "456", "guild_id": "789", "author": {"id": "1", "username": "x", "discriminator": "0", "avatar": None}}
+        payload = {
+            "id": "123",
+            "channel_id": "456",
+            "guild_id": "789",
+            "author": {"id": "1", "username": "x", "discriminator": "0", "avatar": None},
+        }
 
         from_dict = entity_factory_impl.deserialize_partial_message(payload)
         from_raw = entity_factory_impl.deserialize_partial_message(_maybe_raw(payload, True))

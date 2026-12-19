@@ -260,6 +260,10 @@ class _WireBuilders(typing.NamedTuple):
     interaction_metadata: typing.Callable[[data_binding.JSONObject], base_interactions.PartialInteractionMetadata]
     poll: typing.Callable[[data_binding.JSONObject], poll_models.Poll]
     guild_thread: typing.Callable[..., channel_models.GuildThreadChannel]
+    modal_components: typing.Callable[
+        [data_binding.JSONArray], typing.Sequence[component_models.ModalActionRowComponent]
+    ]
+    role: typing.Callable[..., guild_models.Role]
 
 
 _BUILDERS: typing.Final[contextvars.ContextVar[_WireBuilders]] = contextvars.ContextVar("hikari_wire_builders")
@@ -584,6 +588,289 @@ class _MessageWire(message_models.Message, kw_only=True):
             msgspec.structs.force_setattr(self, "thread", None)
 
         structs.retype(self, message_models.Message)
+
+
+class _InteractionMemberWire(base_interactions.InteractionMember, kw_only=True):
+    # The interaction fills in the guild ID, and the user for resolved members.
+    if not typing.TYPE_CHECKING:
+        user: user_models.UserImpl | None = None
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        pass
+
+
+def _fix_interaction_member(
+    member: base_interactions.InteractionMember, guild_id: snowflakes.Snowflake | None
+) -> base_interactions.InteractionMember:
+    msgspec.structs.force_setattr(member, "guild_id", guild_id)
+    structs.retype(member, base_interactions.InteractionMember)
+    guild_models.Member.__post_init__(member)
+    return member
+
+
+class _ResolvedWire(base_interactions.ResolvedOptionData, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        attachments: dict[snowflakes.Snowflake, message_models.Attachment] | None = None
+        channels: dict[snowflakes.Snowflake, base_interactions.InteractionChannel] | None = None
+        members: dict[snowflakes.Snowflake, _InteractionMemberWire] | None = None
+        messages: dict[snowflakes.Snowflake, _MessageWire] | None = None
+        roles: dict[snowflakes.Snowflake, typing.Any] | None = None
+        users: dict[snowflakes.Snowflake, user_models.UserImpl] | None = None
+
+    def __post_init__(self) -> None:
+        for key in ("attachments", "channels", "members", "messages", "roles", "users"):
+            if getattr(self, key) is None:
+                msgspec.structs.force_setattr(self, key, {})
+
+
+def _fix_resolved(
+    resolved: base_interactions.ResolvedOptionData | None,
+    guild_id: snowflakes.Snowflake | None,
+    role: typing.Callable[..., guild_models.Role],
+) -> None:
+    # Members get their user from the resolved users, and members and roles the interaction's guild ID.
+    if resolved is None:
+        return
+
+    users = resolved.users
+    for member_id, member in resolved.members.items():
+        msgspec.structs.force_setattr(member, "user", users[member_id])
+        _fix_interaction_member(member, guild_id)
+
+    if roles := resolved.roles:
+        by_id = {role_id: role(payload, guild_id=guild_id) for role_id, payload in roles.items()}
+        msgspec.structs.force_setattr(resolved, "roles", by_id)
+
+    structs.retype(resolved, base_interactions.ResolvedOptionData)
+
+
+class _CommandOptionWire(command_interactions.CommandInteractionOption, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        value: str | int | float | bool | None = None
+        options: list[_CommandOptionWire] | None = None
+
+    def __post_init__(self) -> None:
+        if not self.options:
+            msgspec.structs.force_setattr(self, "options", None)
+
+        if modifier := _interaction_option_type_mapping.get(self.type):
+            msgspec.structs.force_setattr(self, "value", modifier(self.value))
+
+        structs.retype(self, command_interactions.CommandInteractionOption)
+
+
+class _AutocompleteOptionWire(command_interactions.AutocompleteInteractionOption, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        value: str | int | float | bool | None = None
+        options: list[_AutocompleteOptionWire] | None = None
+        is_focused: bool = msgspec.field(default=False, name="focused")
+
+    def __post_init__(self) -> None:
+        if not self.options:
+            msgspec.structs.force_setattr(self, "options", None)
+
+        # Only the focused option's value is parsed, the others are whatever the user typed.
+        if self.is_focused and (modifier := _interaction_option_type_mapping.get(self.type)):
+            msgspec.structs.force_setattr(self, "value", modifier(self.value))
+
+        structs.retype(self, command_interactions.AutocompleteInteractionOption)
+
+
+class _CommandDataWire(msgspec.Struct, kw_only=True):
+    id: snowflakes.Snowflake
+    name: str
+    type: commands.CommandType | None = None
+    guild_id: snowflakes.Snowflake | None = None
+    target_id: snowflakes.Snowflake | None = None
+    options: list[_CommandOptionWire] = []
+    resolved: _ResolvedWire | None = None
+
+
+class _AutocompleteDataWire(msgspec.Struct, kw_only=True):
+    id: snowflakes.Snowflake
+    name: str
+    type: commands.CommandType | None = None
+    guild_id: snowflakes.Snowflake | None = None
+    options: list[_AutocompleteOptionWire]
+
+
+class _ComponentDataWire(msgspec.Struct, kw_only=True):
+    custom_id: str
+    component_type: component_models.ComponentType
+    values: list[str] | None = None
+    resolved: _ResolvedWire | None = None
+
+
+class _ModalDataWire(msgspec.Struct, kw_only=True):
+    custom_id: str
+    components: list[typing.Any]
+
+
+def _fix_interaction_wire(
+    interaction: base_interactions.PartialInteraction, interaction_type: base_interactions.InteractionType
+) -> snowflakes.Snowflake | None:
+    # `data` decodes into a field the interaction doesn't get from the payload, and then fills the others from it.
+    wire: typing.Any = interaction
+    if wire.type is None:
+        msgspec.structs.force_setattr(interaction, "type", interaction_type)
+    owners = {
+        application_models.ApplicationIntegrationType(integration_type): owner_id
+        for integration_type, owner_id in wire.authorizing_integration_owners.items()
+    }
+    msgspec.structs.force_setattr(interaction, "authorizing_integration_owners", owners)
+    guild_id: snowflakes.Snowflake | None = wire.guild_id
+    if (member := wire.member) is not None:
+        _fix_interaction_member(member, guild_id)
+
+    return guild_id
+
+
+def _finish_interaction(interaction: base_interactions.PartialInteraction, tp: type[structs.Model]) -> None:
+    structs.retype(interaction, tp)
+    base_interactions.PartialInteraction.__post_init__(interaction)
+
+
+_TYPE_FIELD: typing.Final = msgspec.field(default=None, name="__hikari_type__")
+_OWNERS_FIELD: typing.Final = msgspec.field(name="authorizing_integration_owners")
+
+
+class _CommandInteractionWire(command_interactions.CommandInteraction, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        authorizing_integration_owners: dict[int, snowflakes.Snowflake] = _OWNERS_FIELD
+        member: _InteractionMemberWire | None = None
+        command_id: _CommandDataWire = msgspec.field(name="data")
+        command_name: str = ""
+        options: list[_CommandOptionWire] = []
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        guild_id = _fix_interaction_wire(self, base_interactions.InteractionType.APPLICATION_COMMAND)
+        data = typing.cast("_CommandDataWire", self.command_id)
+        msgspec.structs.force_setattr(self, "command_id", data.id)
+        msgspec.structs.force_setattr(self, "command_name", data.name)
+        msgspec.structs.force_setattr(self, "options", data.options)
+        if data.type is not None:
+            msgspec.structs.force_setattr(self, "command_type", data.type)
+        msgspec.structs.force_setattr(self, "registered_guild_id", data.guild_id)
+        msgspec.structs.force_setattr(self, "target_id", data.target_id)
+        _fix_resolved(data.resolved, guild_id, _BUILDERS.get().role)
+        msgspec.structs.force_setattr(self, "resolved", data.resolved)
+        _finish_interaction(self, command_interactions.CommandInteraction)
+
+
+class _AutocompleteInteractionWire(command_interactions.AutocompleteInteraction, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        authorizing_integration_owners: dict[int, snowflakes.Snowflake] = _OWNERS_FIELD
+        member: _InteractionMemberWire | None = None
+        command_id: _AutocompleteDataWire = msgspec.field(name="data")
+        command_name: str = ""
+        options: list[_AutocompleteOptionWire] = []
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _fix_interaction_wire(self, base_interactions.InteractionType.AUTOCOMPLETE)
+        data = typing.cast("_AutocompleteDataWire", self.command_id)
+        msgspec.structs.force_setattr(self, "command_id", data.id)
+        msgspec.structs.force_setattr(self, "command_name", data.name)
+        msgspec.structs.force_setattr(self, "options", data.options)
+        if data.type is not None:
+            msgspec.structs.force_setattr(self, "command_type", data.type)
+        msgspec.structs.force_setattr(self, "registered_guild_id", data.guild_id)
+        _finish_interaction(self, command_interactions.AutocompleteInteraction)
+
+
+class _ComponentInteractionWire(component_interactions.ComponentInteraction, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        authorizing_integration_owners: dict[int, snowflakes.Snowflake] = _OWNERS_FIELD
+        member: _InteractionMemberWire | None = None
+        custom_id: _ComponentDataWire = msgspec.field(name="data")
+        component_type: component_models.ComponentType = component_models.ComponentType.ACTION_ROW
+        message: _MessageWire
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        guild_id = _fix_interaction_wire(self, base_interactions.InteractionType.MESSAGE_COMPONENT)
+        data = typing.cast("_ComponentDataWire", self.custom_id)
+        msgspec.structs.force_setattr(self, "custom_id", data.custom_id)
+        msgspec.structs.force_setattr(self, "component_type", data.component_type)
+        if data.values:
+            msgspec.structs.force_setattr(self, "values", data.values)
+        _fix_resolved(data.resolved, guild_id, _BUILDERS.get().role)
+        msgspec.structs.force_setattr(self, "resolved", data.resolved)
+        _finish_interaction(self, component_interactions.ComponentInteraction)
+
+
+class _ModalInteractionWire(modal_interactions.ModalInteraction, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        authorizing_integration_owners: dict[int, snowflakes.Snowflake] = _OWNERS_FIELD
+        member: _InteractionMemberWire | None = None
+        custom_id: _ModalDataWire = msgspec.field(name="data")
+        message: _MessageWire | None = None
+        components: list[typing.Any] = []
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _fix_interaction_wire(self, base_interactions.InteractionType.MODAL_SUBMIT)
+        data = typing.cast("_ModalDataWire", self.custom_id)
+        msgspec.structs.force_setattr(self, "custom_id", data.custom_id)
+        msgspec.structs.force_setattr(self, "components", _BUILDERS.get().modal_components(data.components))
+        _finish_interaction(self, modal_interactions.ModalInteraction)
+
+
+# Tagged on `type` so a raw payload is dispatched while decoding, which needs the attribute renamed off the key.
+
+
+class _TaggedCommandInteractionWire(
+    _CommandInteractionWire,
+    kw_only=True,
+    tag_field="type",
+    tag=int(base_interactions.InteractionType.APPLICATION_COMMAND),
+):
+    if not typing.TYPE_CHECKING:
+        type: base_interactions.InteractionType = _TYPE_FIELD
+
+
+class _TaggedAutocompleteInteractionWire(
+    _AutocompleteInteractionWire,
+    kw_only=True,
+    tag_field="type",
+    tag=int(base_interactions.InteractionType.AUTOCOMPLETE),
+):
+    if not typing.TYPE_CHECKING:
+        type: base_interactions.InteractionType = _TYPE_FIELD
+
+
+class _TaggedComponentInteractionWire(
+    _ComponentInteractionWire,
+    kw_only=True,
+    tag_field="type",
+    tag=int(base_interactions.InteractionType.MESSAGE_COMPONENT),
+):
+    if not typing.TYPE_CHECKING:
+        type: base_interactions.InteractionType = _TYPE_FIELD
+
+
+class _TaggedModalInteractionWire(
+    _ModalInteractionWire, kw_only=True, tag_field="type", tag=int(base_interactions.InteractionType.MODAL_SUBMIT)
+):
+    if not typing.TYPE_CHECKING:
+        type: base_interactions.InteractionType = _TYPE_FIELD
+
+
+_INTERACTION_WIRES: typing.Final = (
+    _TaggedCommandInteractionWire
+    | _TaggedComponentInteractionWire
+    | _TaggedAutocompleteInteractionWire
+    | _TaggedModalInteractionWire
+)
+
+
+class _InteractionType(msgspec.Struct):
+    type: int
+
+
+_INTERACTION_TYPE_DECODER: typing.Final = msgspec.json.Decoder(_InteractionType)
 
 
 class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
@@ -960,6 +1247,8 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             interaction_metadata=self._deserialize_interaction_metadata,
             poll=self.deserialize_poll,
             guild_thread=self.deserialize_guild_thread,
+            modal_components=self._deserialize_modal_components,
+            role=self.deserialize_role,
         )
 
     @property
@@ -1935,126 +2224,47 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def serialize_command_permission(self, permission: commands.CommandPermission) -> data_binding.JSONObject:
         return {"id": str(permission.id), "type": permission.type, "permission": permission.has_access}
 
-    def _deserialize_interaction_command_option(
-        self, payload: data_binding.JSONObject
-    ) -> command_interactions.CommandInteractionOption:
-        suboptions: typing.Sequence[command_interactions.CommandInteractionOption] | None = None
-        if raw_suboptions := payload.get("options"):
-            suboptions = [self._deserialize_interaction_command_option(suboption) for suboption in raw_suboptions]
-
-        option_type = commands.OptionType(payload["type"])
-        value = payload.get("value")
-        if modifier := _interaction_option_type_mapping.get(option_type):
-            value = modifier(value)
-
-        return command_interactions.CommandInteractionOption(
-            name=payload["name"], type=option_type, value=value, options=suboptions
-        )
-
-    def _deserialize_autocomplete_interaction_option(
-        self, payload: data_binding.JSONObject
-    ) -> command_interactions.AutocompleteInteractionOption:
-        suboptions: typing.Sequence[command_interactions.AutocompleteInteractionOption] | None = None
-        if raw_suboptions := payload.get("options"):
-            suboptions = [self._deserialize_autocomplete_interaction_option(suboption) for suboption in raw_suboptions]
-
-        is_focused = payload.get("focused", False)
-
-        option_type = commands.OptionType(payload["type"])
-        value = payload.get("value")
-        if is_focused and (modifier := _interaction_option_type_mapping.get(option_type)):
-            value = modifier(value)
-
-        return command_interactions.AutocompleteInteractionOption(
-            name=payload["name"], type=option_type, value=value, options=suboptions, is_focused=is_focused
-        )
-
-    def _reshape_interaction_payload(self, payload: data_binding.JSONObject) -> dict[str, typing.Any]:
-        # Keys integration owners by int, since msgspec only decodes enum keys from ints.
-        return {
-            **payload,
-            "authorizing_integration_owners": {
-                int(integration_type): owner_id
-                for integration_type, owner_id in payload["authorizing_integration_owners"].items()
-            },
-        }
-
-    def _reshape_resolved_option_data(self, payload: data_binding.JSONObject) -> dict[str, typing.Any]:
-        # Members get their user from the resolved users, and messages and roles need their usual reshape.
-        reshaped = {key: value for key, value in payload.items() if value is not None}
-
-        if members := reshaped.get("members"):
-            users = payload["users"]
-            reshaped["members"] = {user_id: {**member, "user": users[user_id]} for user_id, member in members.items()}
-
-        if roles := reshaped.get("roles"):
-            reshaped["roles"] = {role_id: _role_payload(role) for role_id, role in roles.items()}
-
-        if messages := reshaped.get("messages"):
-            reshaped["messages"] = {
-                message_id: self.deserialize_message(message) for message_id, message in messages.items()
-            }
-
-        return reshaped
-
-    def _convert_interaction(self, payload: dict[str, typing.Any], tp: type[InteractionT]) -> InteractionT:
-        guild_id = snowflakes.Snowflake(raw_guild_id) if (raw_guild_id := payload.get("guild_id")) else None
-        return structs.convert(payload, tp, self._app, guild_id=guild_id)
+    def _deserialize_resolved_option_data(
+        self, payload: data_binding.JSONObject, *, guild_id: snowflakes.Snowflake | None = None
+    ) -> base_interactions.ResolvedOptionData:
+        resolved = self._convert_wire(payload, _ResolvedWire)
+        _fix_resolved(resolved, guild_id, self.deserialize_role)
+        return resolved
 
     @typing_extensions.override
     def deserialize_command_interaction(
         self, payload: data_binding.JSONObject
     ) -> command_interactions.CommandInteraction:
-        data_payload = payload["data"]
-        reshaped = self._reshape_interaction_payload(payload)
-        reshaped["command_id"] = data_payload["id"]
-        reshaped["command_name"] = data_payload["name"]
-        reshaped["options"] = [
-            self._deserialize_interaction_command_option(option) for option in data_payload.get("options", ())
-        ]
-        for key, name in (("type", "command_type"), ("guild_id", "registered_guild_id"), ("target_id", "target_id")):
-            if data_payload.get(key) is not None:
-                reshaped[name] = data_payload[key]
-
-        if resolved_payload := data_payload.get("resolved"):
-            reshaped["resolved"] = self._reshape_resolved_option_data(resolved_payload)
-
-        return self._convert_interaction(reshaped, command_interactions.CommandInteraction)
+        return self._convert_wire(payload, _CommandInteractionWire)
 
     @typing_extensions.override
     def deserialize_autocomplete_interaction(
         self, payload: data_binding.JSONObject
     ) -> command_interactions.AutocompleteInteraction:
-        data_payload = payload["data"]
-        reshaped = self._reshape_interaction_payload(payload)
-        reshaped["command_id"] = data_payload["id"]
-        reshaped["command_name"] = data_payload["name"]
-        reshaped["options"] = [
-            self._deserialize_autocomplete_interaction_option(option) for option in data_payload["options"]
-        ]
-        for key, name in (("type", "command_type"), ("guild_id", "registered_guild_id")):
-            if data_payload.get(key) is not None:
-                reshaped[name] = data_payload[key]
-
-        return self._convert_interaction(reshaped, command_interactions.AutocompleteInteraction)
+        return self._convert_wire(payload, _AutocompleteInteractionWire)
 
     @typing_extensions.override
     def deserialize_modal_interaction(self, payload: data_binding.JSONObject) -> modal_interactions.ModalInteraction:
-        data_payload = payload["data"]
-        reshaped = self._reshape_interaction_payload(payload)
-        reshaped["custom_id"] = data_payload["custom_id"]
-        reshaped["components"] = self._deserialize_modal_components(data_payload["components"])
-        if message_payload := payload.get("message"):
-            reshaped["message"] = self.deserialize_message(message_payload)
-
-        return self._convert_interaction(reshaped, modal_interactions.ModalInteraction)
+        return self._convert_wire(payload, _ModalInteractionWire)
 
     @typing_extensions.override
-    def deserialize_interaction(self, payload: data_binding.JSONObject) -> base_interactions.PartialInteraction:
-        interaction_type = base_interactions.InteractionType(payload["type"])
-
-        if deserialize := self._interaction_type_mapping.get(interaction_type):
-            return deserialize(payload)
+    def deserialize_interaction(
+        self, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> base_interactions.PartialInteraction:
+        if isinstance(payload, msgspec.Raw):
+            # The wire classes are a tagged union, so the type is dispatched while decoding.
+            try:
+                return self._convert_wire(
+                    payload, typing.cast("type[base_interactions.PartialInteraction]", _INTERACTION_WIRES)
+                )
+            except msgspec.ValidationError:
+                interaction_type = base_interactions.InteractionType(_INTERACTION_TYPE_DECODER.decode(payload).type)
+                if interaction_type in self._interaction_type_mapping:
+                    raise
+        else:
+            interaction_type = base_interactions.InteractionType(payload["type"])
+            if deserialize := self._interaction_type_mapping.get(interaction_type):
+                return deserialize(payload)
 
         _LOGGER.debug("Unknown interaction type %s", interaction_type)
         msg = f"Unrecognised interaction type {interaction_type}"
@@ -2111,21 +2321,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def deserialize_component_interaction(
         self, payload: data_binding.JSONObject
     ) -> component_interactions.ComponentInteraction:
-        data_payload = payload["data"]
-        reshaped = self._reshape_interaction_payload(payload)
-        reshaped["custom_id"] = data_payload["custom_id"]
-        reshaped["component_type"] = data_payload["component_type"]
-        if values := data_payload.get("values"):
-            reshaped["values"] = values
-        reshaped["message"] = self.deserialize_message(payload["message"])
-        if resolved_payload := data_payload.get("resolved"):
-            reshaped["resolved"] = self._reshape_resolved_option_data(resolved_payload)
-
-        return self._convert_interaction(reshaped, component_interactions.ComponentInteraction)
-
-    ##################
-    # STICKER MODELS #
-    ##################
+        return self._convert_wire(payload, _ComponentInteractionWire)
 
     @typing_extensions.override
     def deserialize_sticker_pack(self, payload: data_binding.JSONObject) -> sticker_models.StickerPack:
@@ -2385,7 +2581,9 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             msg = f"Unrecognised interaction metadata type: {interaction_metadata_type}"
             raise errors.UnrecognisedEntityError(msg)
 
-        reshaped = self._reshape_interaction_payload(payload)
+        # Keys integration owners by int, since msgspec only decodes enum keys from ints.
+        owners = payload["authorizing_integration_owners"]
+        reshaped = {**payload, "authorizing_integration_owners": {int(key): value for key, value in owners.items()}}
         if triggering_metadata := payload.get("triggering_interaction_metadata"):
             reshaped["triggering_interaction_metadata"] = self._deserialize_interaction_metadata(triggering_metadata)
 
