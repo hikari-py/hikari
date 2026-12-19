@@ -44,7 +44,6 @@ import abc
 import dataclasses
 import typing
 
-from hikari import embeds as embeds_
 from hikari import emojis
 from hikari import guilds
 from hikari import invites
@@ -70,12 +69,9 @@ if typing.TYPE_CHECKING:
 
     from hikari import applications
     from hikari import channels as channels_
-    from hikari import components as components_
-    from hikari import polls as polls_
     from hikari import scheduled_events as scheduled_events_
     from hikari import traits
     from hikari import users as users_
-    from hikari.interactions import base_interactions
 
 ChannelT = typing.TypeVar("ChannelT", bound="channels_.PermissibleGuildChannel")
 DataT = typing.TypeVar("DataT", bound="BaseData[typing.Any]")
@@ -405,68 +401,28 @@ class InviteData(BaseData[invites.InviteWithMetadata]):
         )
 
 
-@dataclasses.dataclass(slots=True, kw_only=True, repr=False)
+@dataclasses.dataclass(slots=True, repr=False)
 class MemberData(BaseData[guilds.Member]):
     """A data model for storing member data in an in-memory cache."""
 
+    member: guilds.Member
     user: RefCell[users_.User]
-    guild_id: snowflakes.Snowflake
-    nickname: str | None
-    guild_avatar_decoration: users_.AvatarDecoration | None
-    guild_avatar_hash: str | None
-    guild_banner_hash: str | None
-    role_ids: tuple[snowflakes.Snowflake, ...]
-    joined_at: datetime.datetime | None
-    premium_since: datetime.datetime | None
-    is_deaf: undefined.UndefinedOr[bool]
-    is_mute: undefined.UndefinedOr[bool]
-    is_pending: undefined.UndefinedOr[bool]
-    raw_communication_disabled_until: datetime.datetime | None
-    guild_flags: guilds.GuildMemberFlags
     # meta-attribute
     has_been_deleted: bool = dataclasses.field(default=False, init=False)
 
     @classmethod
     @typing_extensions.override
     def build_from_entity(cls, member: guilds.Member, /, *, user: RefCell[users_.User] | None = None) -> MemberData:
-        return cls(
-            guild_id=member.guild_id,
-            nickname=member.nickname,
-            joined_at=member.joined_at,
-            premium_since=member.premium_since,
-            guild_avatar_decoration=member.guild_avatar_decoration,
-            guild_avatar_hash=member.guild_avatar_hash,
-            guild_banner_hash=member.guild_banner_hash,
-            is_deaf=member.is_deaf,
-            is_mute=member.is_mute,
-            is_pending=member.is_pending,
-            user=user or RefCell(member.user),
-            raw_communication_disabled_until=member.raw_communication_disabled_until,
-            guild_flags=member.guild_flags,
-            # role_ids is a special case as it may be mutable so we want to ensure it's
-            # immutable when cached.
-            role_ids=tuple(member.role_ids),
-        )
+        return cls(member, user or RefCell(member.user))
 
     @typing_extensions.override
     def build_entity(self, _: traits.RESTAware, /) -> guilds.Member:
-        return guilds.Member(
-            guild_id=self.guild_id,
-            nickname=self.nickname,
-            role_ids=self.role_ids,
-            joined_at=self.joined_at,
-            guild_avatar_decoration=self.guild_avatar_decoration,
-            guild_avatar_hash=self.guild_avatar_hash,
-            guild_banner_hash=self.guild_banner_hash,
-            premium_since=self.premium_since,
-            is_deaf=self.is_deaf,
-            is_mute=self.is_mute,
-            is_pending=self.is_pending,
-            raw_communication_disabled_until=self.raw_communication_disabled_until,
-            # The user cache shares this cell, and only ever holds full users for members.
-            user=typing.cast("users_.UserImpl", self.user.object),
-            guild_flags=self.guild_flags,
-        )
+        # The user cache shares this cell, and only ever holds full users for members.
+        user = typing.cast("users_.UserImpl", self.user.object)
+        if self.member.user is not user:
+            self.member = self.member.replace(user=user)
+
+        return self.member
 
 
 @dataclasses.dataclass(slots=True, kw_only=True, repr=False)
@@ -572,44 +528,34 @@ class GuildStickerData(BaseData[stickers_.GuildSticker]):
         )
 
 
+_PARTIAL_MESSAGE_UPDATE_FIELDS: typing.Final[typing.Sequence[str]] = (
+    "content",
+    "edited_timestamp",
+    "is_pinned",
+    "attachments",
+    "embeds",
+    "components",
+    "user_mentions",
+    "role_mention_ids",
+    "channel_mentions",
+    "mentions_everyone",
+)
+
+
 @dataclasses.dataclass(slots=True, kw_only=True, repr=False)
 class MessageData(BaseData[messages.Message]):
-    """A model for storing message data in an in-memory cache."""
+    """A model for storing message data in an in-memory cache.
 
-    id: snowflakes.Snowflake
-    channel_id: snowflakes.Snowflake
-    guild_id: snowflakes.Snowflake | None
-    channel_type: channels_.ChannelType | None
+    The parts shared with other cache entries live in reference cells and are
+    swapped into the stored message when they change.
+    """
+
+    message: messages.Message
     author: RefCell[users_.User]
     actor: RefCell[users_.User] | None
     member: RefCell[MemberData] | None
-    content: str | None
-    timestamp: datetime.datetime
-    edited_timestamp: datetime.datetime | None
-    is_tts: bool
     user_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, RefCell[users_.User]]]
-    role_mention_ids: undefined.UndefinedOr[tuple[snowflakes.Snowflake, ...]]
-    channel_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, channels_.PartialChannel]]
-    mentions_everyone: undefined.UndefinedOr[bool]
-    attachments: tuple[messages.Attachment, ...]
-    embeds: tuple[embeds_.Embed, ...]
-    reactions: tuple[messages.Reaction, ...]
-    poll: polls_.Poll | None
-    is_pinned: bool
-    webhook_id: snowflakes.Snowflake | None
-    type: messages.MessageType
-    activity: messages.MessageActivity | None
-    application: messages.MessageApplication | None
-    message_reference: messages.MessageReference | None
-    flags: messages.MessageFlag
-    stickers: tuple[stickers_.PartialSticker, ...]
-    nonce: str | int | None
     referenced_message: RefCell[MessageData] | None
-    message_snapshots: tuple[messages.MessageSnapshot, ...]
-    application_id: snowflakes.Snowflake | None
-    components: tuple[components_.TopLevelComponentTypesT, ...]
-    thread: channels_.GuildThreadChannel | None
-    interaction_metadata: base_interactions.PartialInteractionMetadata | None
 
     @classmethod
     @typing_extensions.override
@@ -635,102 +581,60 @@ class MessageData(BaseData[messages.Message]):
         if not user_mentions and message.user_mentions is not undefined.UNDEFINED:
             user_mentions = {user_id: RefCell(user) for user_id, user in message.user_mentions.items()}
 
-        channel_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, channels_.PartialChannel]] = (
-            dict(message.channel_mentions)
-            if message.channel_mentions is not undefined.UNDEFINED
-            else undefined.UNDEFINED
-        )
-        role_mention_ids: undefined.UndefinedOr[tuple[snowflakes.Snowflake, ...]] = (
-            tuple(message.role_mention_ids)
-            if message.role_mention_ids is not undefined.UNDEFINED
-            else undefined.UNDEFINED
-        )
-
         return cls(
-            id=message.id,
-            channel_id=message.channel_id,
-            guild_id=message.guild_id,
-            channel_type=message.channel_type,
+            message=message,
             author=author or RefCell(message.author),
             actor=actor,
             member=member,
-            content=message.content,
-            timestamp=message.timestamp,
-            edited_timestamp=message.edited_timestamp,
-            is_tts=message.is_tts,
             user_mentions=user_mentions,
-            channel_mentions=channel_mentions,
-            role_mention_ids=role_mention_ids,
-            mentions_everyone=message.mentions_everyone,
-            attachments=tuple(message.attachments),
-            embeds=tuple(message.embeds),
-            poll=message.poll,
-            reactions=tuple(message.reactions),
-            is_pinned=message.is_pinned,
-            webhook_id=message.webhook_id,
-            type=message.type,
-            activity=message.activity,
-            application=message.application,
-            message_reference=message.message_reference,
-            flags=message.flags,
-            stickers=tuple(message.stickers),
-            nonce=message.nonce,
             referenced_message=referenced_message,
-            message_snapshots=tuple(message.message_snapshots),
-            application_id=message.application_id,
-            components=tuple(message.components),
-            thread=message.thread,
-            interaction_metadata=message.interaction_metadata,
         )
 
     @typing_extensions.override
     def build_entity(self, app: traits.RESTAware, /) -> messages.Message:
-        channel_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, channels_.PartialChannel]] = (
-            dict(self.channel_mentions) if self.channel_mentions is not undefined.UNDEFINED else undefined.UNDEFINED
-        )
-        user_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, users_.UserImpl]] = (
-            {user_id: typing.cast("users_.UserImpl", user.object) for user_id, user in self.user_mentions.items()}
-            if self.user_mentions is not undefined.UNDEFINED
-            else undefined.UNDEFINED
-        )
+        # The user cache shares these cells, and only ever holds full users for messages.
+        message = self.message
+        author = typing.cast("users_.UserImpl", self.author.object)
+        actor = typing.cast("users_.UserImpl", self.actor.object) if self.actor else None
+        member = self.member.object.build_entity(app) if self.member else None
+        referenced_message = self.referenced_message.object.build_entity(app) if self.referenced_message else None
 
-        return messages.Message(
-            id=self.id,
-            app=app,
-            channel_id=self.channel_id,
-            guild_id=self.guild_id,
-            channel_type=self.channel_type,
-            author=typing.cast("users_.UserImpl", self.author.object),
-            actor=typing.cast("users_.UserImpl", self.actor.object) if self.actor else None,
-            member=self.member.object.build_entity(app) if self.member else None,
-            content=self.content,
-            timestamp=self.timestamp,
-            edited_timestamp=self.edited_timestamp,
-            is_tts=self.is_tts,
-            user_mentions=user_mentions,
-            channel_mentions=channel_mentions,
-            role_mention_ids=self.role_mention_ids,
-            mentions_everyone=self.mentions_everyone,
-            attachments=self.attachments,
-            embeds=tuple(self.embeds),
-            poll=self.poll,
-            reactions=self.reactions,
-            is_pinned=self.is_pinned,
-            webhook_id=self.webhook_id,
-            type=self.type,
-            activity=self.activity,
-            application=self.application,
-            message_reference=self.message_reference,
-            flags=self.flags,
-            stickers=self.stickers,
-            nonce=self.nonce,
-            referenced_message=self.referenced_message.object.build_entity(app) if self.referenced_message else None,
-            message_snapshots=self.message_snapshots,
-            application_id=self.application_id,
-            components=self.components,
-            thread=self.thread,
-            interaction_metadata=self.interaction_metadata,
-        )
+        mention_cells = self.user_mentions
+        user_mentions = message.user_mentions
+        if mention_cells is undefined.UNDEFINED:
+            mentions_changed = user_mentions is not undefined.UNDEFINED
+        else:
+            mentions_changed = (
+                user_mentions is undefined.UNDEFINED
+                or len(user_mentions) != len(mention_cells)
+                or any(user_mentions.get(user_id) is not cell.object for user_id, cell in mention_cells.items())
+            )
+
+        if (
+            mentions_changed
+            or message.app is not app
+            or message.author is not author
+            or message.actor is not actor
+            or message.member is not member
+            or message.referenced_message is not referenced_message
+        ):
+            if mentions_changed:
+                user_mentions = (
+                    {user_id: typing.cast("users_.UserImpl", cell.object) for user_id, cell in mention_cells.items()}
+                    if mention_cells is not undefined.UNDEFINED
+                    else undefined.UNDEFINED
+                )
+
+            message = self.message = message.replace(
+                app=app,
+                author=author,
+                actor=actor,
+                member=member,
+                user_mentions=user_mentions,
+                referenced_message=referenced_message,
+            )
+
+        return message
 
     def update(
         self,
@@ -741,97 +645,42 @@ class MessageData(BaseData[messages.Message]):
             typing.Mapping[snowflakes.Snowflake, RefCell[users_.User]]
         ] = undefined.UNDEFINED,
     ) -> None:
-        if message.content is not undefined.UNDEFINED:
-            self.content = message.content
-
-        if message.edited_timestamp is not undefined.UNDEFINED:
-            self.edited_timestamp = message.edited_timestamp
-
-        if message.is_pinned is not undefined.UNDEFINED:
-            self.is_pinned = message.is_pinned
-
-        if message.attachments is not undefined.UNDEFINED:
-            self.attachments = tuple(message.attachments)
-
-        if message.embeds is not undefined.UNDEFINED:
-            self.embeds = tuple(message.embeds)
-
-        if message.components is not undefined.UNDEFINED:
-            self.components = tuple(message.components)
+        changes = {
+            field: value
+            for field in _PARTIAL_MESSAGE_UPDATE_FIELDS
+            if (value := getattr(message, field)) is not undefined.UNDEFINED
+        }
 
         if user_mentions is not undefined.UNDEFINED:
             self.user_mentions = user_mentions
         elif message.user_mentions is not undefined.UNDEFINED:
             self.user_mentions = {user_id: RefCell(user) for user_id, user in message.user_mentions.items()}
 
-        if message.role_mention_ids is not undefined.UNDEFINED:
-            self.role_mention_ids = tuple(message.role_mention_ids)
-
-        if message.channel_mentions is not undefined.UNDEFINED:
-            self.channel_mentions = dict(message.channel_mentions)
-
-        if message.mentions_everyone is not undefined.UNDEFINED:
-            self.mentions_everyone = message.mentions_everyone
+        if changes:
+            self.message = self.message.replace(**changes)
 
 
-@dataclasses.dataclass(slots=True, kw_only=True, repr=False)
+@dataclasses.dataclass(slots=True, repr=False)
 class VoiceStateData(BaseData[voices.VoiceState]):
     """A data model for storing voice state data in an in-memory cache."""
 
-    channel_id: snowflakes.Snowflake | None
-    guild_id: snowflakes.Snowflake
-    user_id: snowflakes.Snowflake
-    is_guild_deafened: bool
-    is_guild_muted: bool
-    is_self_deafened: bool
-    is_self_muted: bool
-    is_streaming: bool
-    is_suppressed: bool
-    is_video_enabled: bool
+    voice_state: voices.VoiceState
     member: RefCell[MemberData] | None
-    session_id: str
-    requested_to_speak_at: datetime.datetime | None
 
     @typing_extensions.override
     def build_entity(self, app: traits.RESTAware, /) -> voices.VoiceState:
         member = self.member.object.build_entity(app) if self.member else None
-        return voices.VoiceState(
-            app=app,
-            channel_id=self.channel_id,
-            guild_id=self.guild_id,
-            is_guild_deafened=self.is_guild_deafened,
-            is_guild_muted=self.is_guild_muted,
-            is_self_deafened=self.is_self_deafened,
-            is_self_muted=self.is_self_muted,
-            is_streaming=self.is_streaming,
-            is_suppressed=self.is_suppressed,
-            is_video_enabled=self.is_video_enabled,
-            user_id=self.user_id,
-            session_id=self.session_id,
-            member=member,
-            requested_to_speak_at=self.requested_to_speak_at,
-        )
+        if self.voice_state.member is not member or self.voice_state.app is not app:
+            self.voice_state = self.voice_state.replace(app=app, member=member)
+
+        return self.voice_state
 
     @classmethod
     @typing_extensions.override
     def build_from_entity(
         cls, voice_state: voices.VoiceState, /, *, member: RefCell[MemberData] | None = None
     ) -> VoiceStateData:
-        return cls(
-            channel_id=voice_state.channel_id,
-            guild_id=voice_state.guild_id,
-            user_id=voice_state.user_id,
-            is_self_deafened=voice_state.is_self_deafened,
-            is_self_muted=voice_state.is_self_muted,
-            is_guild_deafened=voice_state.is_guild_deafened,
-            is_guild_muted=voice_state.is_guild_muted,
-            is_streaming=voice_state.is_streaming,
-            is_suppressed=voice_state.is_suppressed,
-            is_video_enabled=voice_state.is_video_enabled,
-            member=member,
-            session_id=voice_state.session_id,
-            requested_to_speak_at=voice_state.requested_to_speak_at,
-        )
+        return cls(voice_state, member)
 
 
 @dataclasses.dataclass(slots=True, repr=False)

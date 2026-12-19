@@ -1126,7 +1126,7 @@ class CacheImpl(cache.MutableCache):
 
         if not guild_record.members:
             guild_record.members = None
-            self._remove_guild_record_if_empty(member.object.guild_id, guild_record)
+            self._remove_guild_record_if_empty(member.object.member.guild_id, guild_record)
 
         return member
 
@@ -1574,7 +1574,7 @@ class CacheImpl(cache.MutableCache):
         cached_voice_states = {}
 
         for user_id, voice_state in guild_record.voice_states.items():
-            if voice_state.channel_id == channel_id:
+            if voice_state.voice_state.channel_id == channel_id:
                 cached_voice_states[user_id] = voice_state
                 if voice_state.member:
                     self._garbage_collect_member(guild_record, voice_state.member, decrement=1)
@@ -1688,7 +1688,7 @@ class CacheImpl(cache.MutableCache):
         cached_voice_states = {
             user_id: voice_state
             for user_id, voice_state in guild_record.voice_states.items()
-            if voice_state.channel_id == channel_id
+            if voice_state.voice_state.channel_id == channel_id
         }
 
         return cache_utility.CacheMappingView(cached_voice_states, builder=self._build_voice_state)
@@ -1744,7 +1744,7 @@ class CacheImpl(cache.MutableCache):
         return message_data.object.build_entity(self._app)
 
     def _can_remove_message(self, message: cache_utility.RefCell[cache_utility.MessageData]) -> bool:
-        return message.object.id not in self._message_entries and message.ref_count < 1
+        return message.object.message.id not in self._message_entries and message.ref_count < 1
 
     def _garbage_collect_message(
         self, message: cache_utility.RefCell[cache_utility.MessageData], *, decrement: int | None = None
@@ -1761,7 +1761,7 @@ class CacheImpl(cache.MutableCache):
             self._garbage_collect_user(message.object.actor, decrement=1)
 
         if message.object.member:
-            guild_record = self._guild_entries.get(message.object.member.object.guild_id)
+            guild_record = self._guild_entries.get(message.object.member.object.member.guild_id)
             if guild_record:
                 self._garbage_collect_member(guild_record, message.object.member, decrement=1)
 
@@ -1774,14 +1774,14 @@ class CacheImpl(cache.MutableCache):
 
         # If we got this far the message won't be in _message_entries as that'd infer that it hasn't been marked as
         # deleted yet.
-        if message.object.id in self._referenced_messages:
-            del self._referenced_messages[message.object.id]
+        if message.object.message.id in self._referenced_messages:
+            del self._referenced_messages[message.object.message.id]
 
         return message
 
     def _on_message_expire(self, message: cache_utility.RefCell[cache_utility.MessageData], /) -> None:
         if not self._garbage_collect_message(message):
-            self._referenced_messages[message.object.id] = message
+            self._referenced_messages[message.object.message.id] = message
 
     @typing_extensions.override
     def clear_messages(self) -> cache.CacheView[snowflakes.Snowflake, messages.Message]:
