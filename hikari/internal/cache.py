@@ -341,11 +341,11 @@ class InviteData(BaseData[invites.InviteWithMetadata]):
     """A data model for storing invite data in an in-memory cache."""
 
     code: str = attrs.field()
-    type: invites.InviteType | int = attrs.field()
+    type: invites.InviteType = attrs.field()
     guild_id: snowflakes.Snowflake | None = attrs.field()
     channel_id: snowflakes.Snowflake | None = attrs.field()
     inviter: RefCell[users_.User] | None = attrs.field()
-    target_type: invites.TargetType | int | None = attrs.field()
+    target_type: invites.TargetType | None = attrs.field()
     target_user: RefCell[users_.User] | None = attrs.field()
     target_application: applications.InviteApplication | None = attrs.field()
     guild_scheduled_event: scheduled_events_.ScheduledEvent | None = attrs.field()
@@ -381,8 +381,8 @@ class InviteData(BaseData[invites.InviteWithMetadata]):
             channel=None,
             guild=None,
             app=app,
-            inviter=self.inviter.copy() if self.inviter else None,
-            target_user=self.target_user.copy() if self.target_user else None,
+            inviter=typing.cast("users_.UserImpl", self.inviter.copy()) if self.inviter else None,
+            target_user=typing.cast("users_.UserImpl", self.target_user.copy()) if self.target_user else None,
             expires_at=self.created_at + self.max_age if self.max_age else None,
         )
 

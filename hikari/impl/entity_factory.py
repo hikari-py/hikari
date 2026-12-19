@@ -79,6 +79,7 @@ if typing.TYPE_CHECKING:
         "ThreadOnlyChannelT", channel_models.GuildForumChannel, channel_models.GuildMediaChannel
     )
     ThreadChannelT = typing.TypeVar("ThreadChannelT", bound=channel_models.GuildThreadChannel)
+    InviteT = typing.TypeVar("InviteT", bound=invite_models.Invite)
     EmojiModelT = typing.TypeVar(
         "EmojiModelT", presence_models.RichActivity, component_models.ButtonComponent, component_models.SelectMenuOption
     )
@@ -1405,102 +1406,26 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def deserialize_vanity_url(self, payload: data_binding.JSONObject) -> invite_models.VanityURL:
         return structs.convert(payload, invite_models.VanityURL, self._app)
 
-    def _deserialize_invite_fields(self, payload: data_binding.JSONObject) -> dict[str, typing.Any]:
-        guild: invite_models.InviteGuild | None = None
-        guild_id: snowflakes.Snowflake | None = None
-        if "guild" in payload:
-            guild = structs.convert(payload["guild"], invite_models.InviteGuild, self._app)
-            guild_id = guild.id
-        elif "guild_id" in payload:
-            guild_id = snowflakes.Snowflake(payload["guild_id"])
+    def _deserialize_invite(self, payload: data_binding.JSONObject, tp: type[InviteT]) -> InviteT:
+        payload = {**payload, "roles": [_role_payload(role) for role in payload.get("roles") or ()]}
+        if target_application := payload.get("target_application"):
+            payload["target_application"] = _application_payload(target_application)
 
-        channel: channel_models.PartialChannel | None = None
-        channel_id: snowflakes.Snowflake | None = None
-        if (raw_channel := payload.get("channel")) is not None:
-            channel = self.deserialize_partial_channel(raw_channel)
-            channel_id = channel.id
-        elif (raw_channel_id := payload.get("channel_id")) is not None:
-            channel_id = snowflakes.Snowflake(raw_channel_id)
+        # Scheduled events are dispatched on their type, so they are built separately.
+        scheduled_event = payload.pop("guild_scheduled_event", None)
+        invite = structs.convert(payload, tp, self._app)
+        if scheduled_event is not None:
+            invite = invite.replace(guild_scheduled_event=self.deserialize_scheduled_event(scheduled_event))
 
-        target_application: application_models.InviteApplication | None = None
-        if (invite_payload := payload.get("target_application")) is not None:
-            target_application = application_models.InviteApplication(
-                app=self._app,
-                id=snowflakes.Snowflake(invite_payload["id"]),
-                name=invite_payload["name"],
-                description=invite_payload["description"] or None,
-                public_key=bytes.fromhex(invite_payload["verify_key"]),
-                icon_hash=invite_payload.get("icon"),
-                cover_image_hash=invite_payload.get("cover_image"),
-            )
-
-        approximate_active_member_count = (
-            int(payload["approximate_presence_count"]) if "approximate_presence_count" in payload else None
-        )
-        approximate_member_count = (
-            int(payload["approximate_member_count"]) if "approximate_member_count" in payload else None
-        )
-        raw_scheduled_event = payload.get("guild_scheduled_event")
-        roles = [
-            structs.convert(_role_payload(role_payload), invite_models.InviteRole, self._app)
-            for role_payload in payload.get("roles") or []
-        ]
-
-        if raw_role_ids := payload.get("role_ids"):
-            role_ids = [snowflakes.Snowflake(role_id) for role_id in raw_role_ids]
-        else:
-            role_ids = [role.id for role in roles]
-
-        return {
-            "app": self._app,
-            "code": payload["code"],
-            "type": invite_models.InviteType(payload.get("type", invite_models.InviteType.GUILD)),
-            "guild": guild,
-            "guild_id": guild_id,
-            "channel": channel,
-            "channel_id": channel_id,
-            "inviter": self.deserialize_user(payload["inviter"]) if "inviter" in payload else None,
-            "target_type": invite_models.TargetType(payload["target_type"]) if "target_type" in payload else None,
-            "target_user": self.deserialize_user(payload["target_user"]) if "target_user" in payload else None,
-            "target_application": target_application,
-            "guild_scheduled_event": self.deserialize_scheduled_event(raw_scheduled_event)
-            if raw_scheduled_event is not None
-            else None,
-            "flags": invite_models.InviteFlags(payload.get("flags", 0)),
-            "roles": roles,
-            "role_ids": role_ids,
-            "approximate_active_member_count": approximate_active_member_count,
-            "approximate_member_count": approximate_member_count,
-        }
+        return invite
 
     @typing_extensions.override
     def deserialize_invite(self, payload: data_binding.JSONObject) -> invite_models.Invite:
-        expires_at: datetime.datetime | None = None
-        if raw_expires_at := payload.get("expires_at"):
-            expires_at = time.iso8601_datetime_string_to_datetime(raw_expires_at)
-
-        return invite_models.Invite(**self._deserialize_invite_fields(payload), expires_at=expires_at)
+        return self._deserialize_invite(payload, invite_models.Invite)
 
     @typing_extensions.override
     def deserialize_invite_with_metadata(self, payload: data_binding.JSONObject) -> invite_models.InviteWithMetadata:
-        created_at = time.iso8601_datetime_string_to_datetime(payload["created_at"])
-        max_uses = int(payload["max_uses"])
-
-        expires_at: datetime.datetime | None = None
-        max_age: datetime.timedelta | None = None
-        if (raw_max_age := payload["max_age"]) > 0:
-            max_age = datetime.timedelta(seconds=raw_max_age)
-            expires_at = created_at + max_age
-
-        return invite_models.InviteWithMetadata(
-            **self._deserialize_invite_fields(payload),
-            uses=int(payload["uses"]),
-            max_uses=max_uses if max_uses > 0 else None,
-            max_age=max_age,
-            is_temporary=payload["temporary"],
-            created_at=created_at,
-            expires_at=expires_at,
-        )
+        return self._deserialize_invite(payload, invite_models.InviteWithMetadata)
 
     ######################
     # INTERACTION MODELS #

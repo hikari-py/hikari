@@ -35,33 +35,30 @@ __all__: typing.Sequence[str] = (
 )
 
 import abc
+import datetime
 import typing
 
-import attrs
 import msgspec
 
+from hikari import applications
+from hikari import channels
 from hikari import colors as colors_
 from hikari import emojis as emojis_
 from hikari import guilds
+from hikari import scheduled_events as scheduled_events_
 from hikari import snowflakes
 from hikari import traits
 from hikari import undefined
 from hikari import urls
-from hikari.internal import attrs_extensions
+from hikari import users
 from hikari.internal import enums
 from hikari.internal import routes
 from hikari.internal import structs
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    import datetime
-
-    from hikari import applications
-    from hikari import channels
     from hikari import colours as colours_
     from hikari import files
-    from hikari import scheduled_events as scheduled_events_
-    from hikari import users
 
 
 @typing.final
@@ -365,20 +362,18 @@ class InviteRole(guilds.PartialRole, kw_only=True):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class Invite(InviteCode):
+class Invite(InviteCode, structs.AppAware, kw_only=True):
     """Represents an invite that's used to add users to a guild or group dm."""
 
-    app: traits.RESTAware = attrs.field(
-        repr=False, eq=False, hash=False, metadata={attrs_extensions.SKIP_DEEP_COPY: True}
-    )
+    __repr_fields__: typing.ClassVar[tuple[str, ...]] = ("code", "type", "guild_id", "channel_id")
+
+    app: traits.RESTAware = structs.APP_FIELD
     """Client application that models may use for procedures."""
 
-    code: str = attrs.field(hash=True, repr=True)
+    code: str
     """The code for this invite."""
 
-    type: InviteType | int = attrs.field(eq=False, hash=False, repr=True)
+    type: InviteType = InviteType.GUILD
     """The type of this invite.
 
     !!! note
@@ -386,52 +381,52 @@ class Invite(InviteCode):
         in which case this will default to [`hikari.invites.InviteType.GUILD`][].
     """
 
-    guild: InviteGuild | None = attrs.field(eq=False, hash=False, repr=False)
+    guild: InviteGuild | None = None
     """The partial object of the guild this invite belongs to.
 
     Will be [`None`][] for group DM invites and when attached to a gateway event;
     for invites received over the gateway you should refer to [`hikari.invites.Invite.guild_id`][].
     """
 
-    guild_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    guild_id: snowflakes.Snowflake | None = None
     """The ID of the guild this invite belongs to.
 
     Will be [`None`][] for group DM invites.
     """
 
-    channel: channels.PartialChannel | None = attrs.field(eq=False, hash=False, repr=False)
+    channel: channels.PartialChannel | None = None
     """The partial object of the channel this invite targets.
 
     Will be [`None`][] for invite objects that are attached to gateway events,
     in which case you should refer to [`hikari.invites.Invite.channel_id`][].
     """
 
-    channel_id: snowflakes.Snowflake | None = attrs.field(eq=False, hash=False, repr=True)
+    channel_id: snowflakes.Snowflake | None = None
     """The ID of the channel this invite targets.
 
     Will be [`None`][] for friend invites, which target a user directly
     instead of a channel.
     """
 
-    inviter: users.User | None = attrs.field(eq=False, hash=False, repr=False)
+    inviter: users.UserImpl | None = None
     """The object of the user who created this invite."""
 
-    target_type: TargetType | int | None = attrs.field(eq=False, hash=False, repr=False)
+    target_type: TargetType | None = None
     """The type of the target of this invite, if applicable."""
 
-    target_user: users.User | None = attrs.field(eq=False, hash=False, repr=False)
+    target_user: users.UserImpl | None = None
     """The object of the user who this invite targets, if set."""
 
-    target_application: applications.InviteApplication | None = attrs.field(eq=False, hash=False, repr=False)
+    target_application: applications.InviteApplication | None = None
     """The embedded application this invite targets, if applicable."""
 
-    guild_scheduled_event: scheduled_events_.ScheduledEvent | None = attrs.field(eq=False, hash=False, repr=False)
+    guild_scheduled_event: scheduled_events_.ScheduledEvent | None = None
     """The scheduled event data attached to this invite, if any."""
 
-    flags: InviteFlags = attrs.field(eq=False, hash=False, repr=False)
+    flags: InviteFlags = InviteFlags.NONE
     """The flags of this guild invite."""
 
-    roles: typing.Sequence[InviteRole] = attrs.field(eq=False, hash=False, repr=False)
+    roles: typing.Sequence[InviteRole] = msgspec.field(default=[])
     """The partial objects of the roles assigned to the user upon accepting this invite.
 
     !!! note
@@ -440,22 +435,22 @@ class Invite(InviteCode):
         [`hikari.invites.Invite.role_ids`][].
     """
 
-    role_ids: typing.Sequence[snowflakes.Snowflake] = attrs.field(eq=False, hash=False, repr=False)
+    role_ids: typing.Sequence[snowflakes.Snowflake] = msgspec.field(default=[])
     """The IDs of the roles assigned to the user upon accepting this invite."""
 
-    approximate_active_member_count: int | None = attrs.field(eq=False, hash=False, repr=False)
+    approximate_active_member_count: int | None = msgspec.field(default=None, name="approximate_presence_count")
     """The approximate amount of presences in this invite's guild.
 
     This is only returned by the GET REST Invites endpoint.
     """
 
-    approximate_member_count: int | None = attrs.field(eq=False, hash=False, repr=False)
+    approximate_member_count: int | None = None
     """The approximate amount of members in this invite's guild.
 
     This is only returned by the GET Invites REST endpoint.
     """
 
-    expires_at: datetime.datetime | None = attrs.field(eq=False, hash=False, repr=False)
+    expires_at: datetime.datetime | None = None
     """When this invite will expire.
 
     This field is only returned by the GET Invite REST endpoint and will be
@@ -463,19 +458,50 @@ class Invite(InviteCode):
     expiry date. Other places will always return this as [`None`][].
     """
 
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if structs.current_context() is None:
+            return
 
-@attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
-class InviteWithMetadata(Invite):
+        # Discord sends either the guild and channel objects or just their IDs, and role IDs only on gateway events.
+        if self.guild_id is None and self.guild is not None:
+            msgspec.structs.force_setattr(self, "guild_id", self.guild.id)
+        if self.channel_id is None and self.channel is not None:
+            msgspec.structs.force_setattr(self, "channel_id", self.channel.id)
+        if not self.role_ids:
+            msgspec.structs.force_setattr(self, "role_ids", [role.id for role in self.roles])
+
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.code == other.code
+
+    @typing_extensions.override
+    def __ne__(self, other: object) -> bool:
+        # Needed so msgspec's own __ne__ on Structs doesn't take over.
+        result = self.__eq__(other)
+        return result if result is NotImplemented else not result
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash(self.code)
+
+
+class InviteWithMetadata(Invite, kw_only=True):
     """Extends the base [`hikari.invites.Invite`][] object with metadata.
 
     The metadata is only returned when getting an invite with
     guild permissions, rather than it's code.
     """
 
-    uses: int = attrs.field(eq=False, hash=False, repr=True)
+    __repr_fields__ = ("code", "type", "guild_id", "channel_id", "uses", "max_uses", "is_temporary")
+
+    uses: int
     """The amount of times this invite has been used."""
 
-    max_uses: int | None = attrs.field(eq=False, hash=False, repr=True)
+    max_uses: int | None
     """The limit for how many times this invite can be used before it expires.
 
     If set to [`None`][] then this is unlimited.
@@ -483,23 +509,47 @@ class InviteWithMetadata(Invite):
 
     # TODO: can we use a non-None value to represent infinity here somehow, or
     # make a timedelta that is infinite for comparisons?
-    max_age: datetime.timedelta | None = attrs.field(eq=False, hash=False, repr=False)
+    max_age: datetime.timedelta | None
     """The timedelta of how long this invite will be valid for.
 
     If set to [`None`][] then this is unlimited.
     """
 
-    is_temporary: bool = attrs.field(eq=False, hash=False, repr=True)
+    is_temporary: bool = msgspec.field(name="temporary")
     """Whether this invite grants temporary membership."""
 
-    created_at: datetime.datetime = attrs.field(eq=False, hash=False, repr=False)
+    created_at: datetime.datetime
     """When this invite was created."""
 
-    expires_at: datetime.datetime | None
+    expires_at: datetime.datetime | None = None
     """When this invite will expire.
 
     If this invite doesn't have a set expiry then this will be [`None`][].
     """
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if structs.current_context() is None:
+            return
+
+        # Zero means unlimited, and the expiry is derived from the age rather than read from the payload.
+        if self.max_uses == 0:
+            msgspec.structs.force_setattr(self, "max_uses", None)
+        max_age = self.max_age or None
+        msgspec.structs.force_setattr(self, "max_age", max_age)
+        msgspec.structs.force_setattr(self, "expires_at", self.created_at + max_age if max_age else None)
+
+    # Compares expires_at too, for compatibility with how this model always compared.
+    @typing_extensions.override
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.code == other.code and self.expires_at == other.expires_at
+
+    @typing_extensions.override
+    def __hash__(self) -> int:
+        return hash((self.code, self.expires_at))
 
     @property
     def uses_left(self) -> int | None:

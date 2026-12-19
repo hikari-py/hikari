@@ -20,6 +20,8 @@
 # SOFTWARE.
 from __future__ import annotations
 
+import datetime
+
 import mock
 import pytest
 
@@ -169,14 +171,20 @@ class TestInviteRole:
 
 
 class TestInviteWithMetadata:
-    def test_uses_left(self):
-        mock_invite = hikari_test_helpers.mock_class_namespace(
-            invites.InviteWithMetadata, init_=False, max_uses=123, uses=55
-        )()
+    @pytest.fixture
+    def invite(self):
+        return invites.InviteWithMetadata(
+            app=mock.Mock(),
+            code="code",
+            uses=55,
+            max_uses=123,
+            max_age=None,
+            is_temporary=False,
+            created_at=datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc),
+        )
 
-        assert mock_invite.uses_left == 68
+    def test_uses_left(self, invite):
+        assert invite.uses_left == 68
 
-    def test_uses_left_when_none(self):
-        mock_invite = hikari_test_helpers.mock_class_namespace(invites.InviteWithMetadata, init_=False, max_uses=None)()
-
-        assert mock_invite.uses_left is None
+    def test_uses_left_when_none(self, invite):
+        assert invite.replace(max_uses=None).uses_left is None
