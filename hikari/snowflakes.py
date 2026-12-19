@@ -72,6 +72,8 @@ class Snowflake(_SnowflakeBase, metaclass=_SnowflakeMeta):
     [`hikari.snowflakes.created_at`][] and friends for the parts of an ID.
     """
 
+    __slots__: typing.Sequence[str] = ()
+
     # msgspec unwraps types carrying this like a `typing.NewType`, so it decodes snowflakes as ints in C.
     __supertype__: typing.ClassVar[type[int]] = int
 
