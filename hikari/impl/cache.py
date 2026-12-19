@@ -24,7 +24,6 @@ from __future__ import annotations
 
 __all__: typing.Sequence[str] = ("CacheImpl",)
 
-import copy
 import logging
 import typing
 
@@ -79,7 +78,6 @@ class CacheImpl(cache.MutableCache):
         "_role_entries",
         "_settings",
         "_sticker_entries",
-        "_unknown_custom_emoji_entries",
         "_user_entries",
     )
 
@@ -93,9 +91,6 @@ class CacheImpl(cache.MutableCache):
     _invite_entries: collections.ExtendedMutableMapping[str, cache_utility.InviteData]
     _role_entries: collections.ExtendedMutableMapping[snowflakes.Snowflake, guilds.Role]
     _sticker_entries: collections.ExtendedMutableMapping[snowflakes.Snowflake, cache_utility.GuildStickerData]
-    _unknown_custom_emoji_entries: collections.ExtendedMutableMapping[
-        snowflakes.Snowflake, cache_utility.RefCell[emojis.CustomEmoji]
-    ]
     _user_entries: collections.ExtendedMutableMapping[snowflakes.Snowflake, cache_utility.RefCell[users.User]]
     _message_entries: collections.ExtendedMutableMapping[
         snowflakes.Snowflake, cache_utility.RefCell[cache_utility.MessageData]
@@ -124,9 +119,6 @@ class CacheImpl(cache.MutableCache):
         self._invite_entries = collections.FreezableDict()
         self._role_entries = collections.FreezableDict()
         self._sticker_entries = collections.FreezableDict()
-        # This is a purely internal cache used for handling the caching and de-duplicating of the unknown custom emojis
-        # found attached to cached presence activities.
-        self._unknown_custom_emoji_entries = collections.FreezableDict()
         self._user_entries = collections.FreezableDict()
         self._message_entries = collections.LimitedCapacityCacheMap(
             limit=self._settings.max_messages, on_expire=self._on_message_expire
@@ -496,7 +488,7 @@ class CacheImpl(cache.MutableCache):
         if not guild_record or not guild_record.guild or guild_record.is_available is not availability:
             return None
 
-        return copy.copy(guild_record.guild)
+        return guild_record.guild
 
     @typing_extensions.override
     def get_guild(self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], /) -> guilds.GatewayGuild | None:
@@ -504,7 +496,7 @@ class CacheImpl(cache.MutableCache):
             return None
 
         guild_record = self._guild_entries.get(snowflakes.Snowflake(guild))
-        return copy.copy(guild_record.guild) if guild_record and guild_record.guild else None
+        return guild_record.guild if guild_record else None
 
     @typing_extensions.override
     def get_available_guild(
@@ -560,7 +552,7 @@ class CacheImpl(cache.MutableCache):
             return
 
         guild_record = self._get_or_create_guild_record(guild.id)
-        guild_record.guild = copy.copy(guild)
+        guild_record.guild = guild
         guild_record.is_available = True
 
     @typing_extensions.override
@@ -684,8 +676,7 @@ class CacheImpl(cache.MutableCache):
         if not self._is_cache_enabled_for(config_api.CacheComponents.GUILD_THREADS):
             return None
 
-        thread = self._guild_thread_entries.get(snowflakes.Snowflake(thread))
-        return copy.copy(thread) if thread else None
+        return self._guild_thread_entries.get(snowflakes.Snowflake(thread))
 
     @typing_extensions.override
     def get_threads_view(self) -> cache.CacheView[snowflakes.Snowflake, channels_.GuildThreadChannel]:
@@ -727,7 +718,7 @@ class CacheImpl(cache.MutableCache):
         if not self._is_cache_enabled_for(config_api.CacheComponents.GUILD_THREADS):
             return
 
-        self._guild_thread_entries[thread.id] = copy.copy(thread)
+        self._guild_thread_entries[thread.id] = thread
         guild_record = self._get_or_create_guild_record(thread.guild_id)
 
         if guild_record.threads is None:
@@ -1083,13 +1074,13 @@ class CacheImpl(cache.MutableCache):
 
     @typing_extensions.override
     def get_me(self) -> users.OwnUser | None:
-        return copy.copy(self._me)
+        return self._me
 
     @typing_extensions.override
     def set_me(self, user: users.OwnUser, /) -> None:
         if self._is_cache_enabled_for(config_api.CacheComponents.ME):
             _LOGGER.debug("setting my user to %s", user)
-            self._me = copy.copy(user)
+            self._me = user
 
     @typing_extensions.override
     def update_me(self, user: users.OwnUser, /) -> tuple[users.OwnUser | None, users.OwnUser | None]:
@@ -1225,7 +1216,7 @@ class CacheImpl(cache.MutableCache):
             for guild_id, view in self._guild_entries.items()
             if view.members
         }
-        return cache_utility.Cache3DMappingView(views)
+        return cache_utility.CacheMappingView(views)
 
     @typing_extensions.override
     def get_members_view_for_guild(
@@ -1287,23 +1278,6 @@ class CacheImpl(cache.MutableCache):
         self.set_member(member)
         return cached_member, self.get_member(member.guild_id, member.user.id)
 
-    def _build_presence(self, presence_data: cache_utility.MemberPresenceData) -> presences.MemberPresence:
-        return presence_data.build_entity(self._app)
-
-    def _garbage_collect_unknown_custom_emoji(
-        self, emoji: cache_utility.RefCell[emojis.CustomEmoji], *, decrement: int | None = None
-    ) -> None:
-        if decrement is not None:
-            self._increment_ref_count(emoji, -decrement)
-
-        if emoji.ref_count < 1 and emoji.object.id in self._unknown_custom_emoji_entries:
-            del self._unknown_custom_emoji_entries[emoji.object.id]
-
-    def _remove_presence_assets(self, presence_data: cache_utility.MemberPresenceData) -> None:
-        for activity_data in presence_data.activities:
-            if isinstance(activity_data.emoji, cache_utility.RefCell):
-                self._garbage_collect_unknown_custom_emoji(activity_data.emoji, decrement=1)
-
     @typing_extensions.override
     def clear_presences(
         self,
@@ -1328,12 +1302,8 @@ class CacheImpl(cache.MutableCache):
 
         cached_presences = guild_record.presences
         guild_record.presences = None
-
-        for presence in cached_presences.values():
-            self._remove_presence_assets(presence)
-
         self._remove_guild_record_if_empty(guild_id, guild_record)
-        return cache_utility.CacheMappingView(cached_presences, builder=self._build_presence)
+        return cache_utility.CacheMappingView(cached_presences)
 
     @typing_extensions.override
     def delete_presence(
@@ -1351,18 +1321,16 @@ class CacheImpl(cache.MutableCache):
         if not guild_record or not guild_record.presences:
             return None
 
-        presence_data = guild_record.presences.pop(user_id, None)
+        presence = guild_record.presences.pop(user_id, None)
 
-        if not presence_data:
+        if not presence:
             return None
-
-        self._remove_presence_assets(presence_data)
 
         if not guild_record.presences:
             guild_record.presences = None
             self._remove_guild_record_if_empty(guild_id, guild_record)
 
-        return self._build_presence(presence_data)
+        return presence
 
     @typing_extensions.override
     def get_presence(
@@ -1380,7 +1348,7 @@ class CacheImpl(cache.MutableCache):
         if not guild_record or not guild_record.presences:
             return None
 
-        return self._build_presence(guild_record.presences[user_id]) if user_id in guild_record.presences else None
+        return guild_record.presences.get(user_id)
 
     @typing_extensions.override
     def get_presences_view(
@@ -1390,11 +1358,11 @@ class CacheImpl(cache.MutableCache):
             return cache_utility.EmptyCacheView()
 
         views = {
-            guild_id: cache_utility.CacheMappingView(guild_record.presences.freeze(), builder=self._build_presence)
+            guild_id: cache_utility.CacheMappingView(guild_record.presences.freeze())
             for guild_id, guild_record in self._guild_entries.items()
             if guild_record.presences
         }
-        return cache_utility.Cache3DMappingView(views)
+        return cache_utility.CacheMappingView(views)
 
     @typing_extensions.override
     def get_presences_view_for_guild(
@@ -1407,35 +1375,18 @@ class CacheImpl(cache.MutableCache):
         if not guild_record or not guild_record.presences:
             return cache_utility.EmptyCacheView()
 
-        return cache_utility.CacheMappingView(guild_record.presences.freeze(), builder=self._build_presence)
+        return cache_utility.CacheMappingView(guild_record.presences.freeze())
 
     @typing_extensions.override
     def set_presence(self, presence: presences.MemberPresence, /) -> None:
         if not self._is_cache_enabled_for(config_api.CacheComponents.PRESENCES):
             return
 
-        presence_data = cache_utility.MemberPresenceData.build_from_entity(presence)
-        for activity, activity_data in zip(presence.activities, presence_data.activities, strict=True):
-            emoji = activity.emoji
-            if not isinstance(emoji, emojis.CustomEmoji):
-                continue
-
-            if emoji.id in self._unknown_custom_emoji_entries:
-                self._unknown_custom_emoji_entries[emoji.id].object = copy.copy(emoji)
-                emoji_data = self._unknown_custom_emoji_entries[emoji.id]
-
-            else:
-                emoji_data = cache_utility.RefCell(copy.copy(emoji))
-                self._unknown_custom_emoji_entries[emoji.id] = emoji_data
-
-            self._increment_ref_count(emoji_data)
-            activity_data.emoji = emoji_data
-
         guild_record = self._get_or_create_guild_record(presence.guild_id)
         if guild_record.presences is None:
             guild_record.presences = collections.FreezableDict()
 
-        guild_record.presences[presence.user_id] = presence_data
+        guild_record.presences[presence.user_id] = presence
 
     @typing_extensions.override
     def update_presence(
@@ -1507,8 +1458,7 @@ class CacheImpl(cache.MutableCache):
         if not self._is_cache_enabled_for(config_api.CacheComponents.ROLES):
             return None
 
-        role = self._role_entries.get(snowflakes.Snowflake(role))
-        return copy.copy(role) if role else None
+        return self._role_entries.get(snowflakes.Snowflake(role))
 
     @typing_extensions.override
     def get_roles_view(self) -> cache.CacheView[snowflakes.Snowflake, guilds.Role]:
@@ -1567,7 +1517,7 @@ class CacheImpl(cache.MutableCache):
     @typing_extensions.override
     def get_user(self, user: snowflakes.SnowflakeishOr[users.PartialUser], /) -> users.User | None:
         user = self._user_entries.get(snowflakes.Snowflake(user))
-        return user.copy() if user else None
+        return user.object if user else None
 
     @typing_extensions.override
     def get_users_view(self) -> cache.CacheView[snowflakes.Snowflake, users.User]:
@@ -1582,10 +1532,10 @@ class CacheImpl(cache.MutableCache):
 
     def _set_user(self, user: users.User, /) -> cache_utility.RefCell[users.User]:
         try:
-            self._user_entries[user.id].object = copy.copy(user)
+            self._user_entries[user.id].object = user
             cell = self._user_entries[user.id]
         except KeyError:
-            cell = cache_utility.RefCell(copy.copy(user))
+            cell = cache_utility.RefCell(user)
             self._user_entries[user.id] = cell
 
         return cell
@@ -1715,7 +1665,7 @@ class CacheImpl(cache.MutableCache):
             for guild_id, guild_record in self._guild_entries.items()
             if guild_record.voice_states
         }
-        return cache_utility.Cache3DMappingView(views)
+        return cache_utility.CacheMappingView(views)
 
     @typing_extensions.override
     def get_voice_states_view_for_channel(

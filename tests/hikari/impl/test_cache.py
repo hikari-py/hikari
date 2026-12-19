@@ -34,6 +34,7 @@ from hikari import locales
 from hikari import scheduled_events
 from hikari import messages
 from hikari import polls
+from hikari import presences
 from hikari import snowflakes
 from hikari import stickers
 from hikari import undefined
@@ -157,7 +158,7 @@ class TestCacheImpl:
         assert emoji.name == "OKOKOKOKOK"
         assert emoji.guild_id == snowflakes.Snowflake(65234123)
         assert emoji.user == mock_user
-        assert emoji.user is not mock_user
+        assert emoji.user is mock_user
         assert emoji.is_animated is True
         assert emoji.is_colons_required is False
         assert emoji.is_managed is False
@@ -554,7 +555,7 @@ class TestCacheImpl:
         assert sticker.name == "OKOKOKOKOK"
         assert sticker.guild_id == snowflakes.Snowflake(65234123)
         assert sticker.user == mock_user
-        assert sticker.user is not mock_user
+        assert sticker.user is mock_user
         assert sticker.tag == "lol"
         assert sticker.format_type == 1
         assert sticker.is_available is True
@@ -1248,7 +1249,7 @@ class TestCacheImpl:
 
         assert 5123123 in cache_impl._guild_entries
         assert cache_impl._guild_entries[snowflakes.Snowflake(5123123)].guild == mock_guild
-        assert cache_impl._guild_entries[snowflakes.Snowflake(5123123)].guild is not mock_guild
+        assert cache_impl._guild_entries[snowflakes.Snowflake(5123123)].guild is mock_guild
         assert cache_impl._guild_entries[snowflakes.Snowflake(5123123)].is_available is True
 
     def test_set_guild_availability_for_cached_guild(self, cache_impl):
@@ -1363,12 +1364,12 @@ class TestCacheImpl:
         assert invite.channel_id == snowflakes.Snowflake(87345234)
         assert invite.inviter == mock_inviter
         assert invite.target_user == mock_target_user
-        assert invite.inviter is not mock_inviter
-        assert invite.target_user is not mock_target_user
+        assert invite.inviter is mock_inviter
+        assert invite.target_user is mock_target_user
         assert invite.guild_scheduled_event == mock_scheduled_event
-        assert invite.guild_scheduled_event is not mock_scheduled_event
+        assert invite.guild_scheduled_event is mock_scheduled_event
         assert invite.roles == (mock_role,)
-        assert invite.roles[0] is not mock_role
+        assert invite.roles[0] is mock_role
         assert invite.role_ids == (123321123,)
         assert invite.target_type is invites.TargetType.STREAM
         assert invite.target_application is mock_application
@@ -1880,7 +1881,7 @@ class TestCacheImpl:
         cached_me = cache_impl.get_me()
 
         assert cached_me == mock_own_user
-        assert cached_me is not mock_own_user
+        assert cached_me is mock_own_user
 
     def test_get_me_for_unknown_me(self, cache_impl):
         assert cache_impl.get_me() is None
@@ -1891,7 +1892,7 @@ class TestCacheImpl:
         cache_impl.set_me(mock_own_user)
 
         assert cache_impl._me == mock_own_user
-        assert cache_impl._me is not mock_own_user
+        assert cache_impl._me is mock_own_user
 
     def test_set_me_when_not_enabled(self, cache_impl):
         cache_impl._settings.components = 0
@@ -1951,7 +1952,7 @@ class TestCacheImpl:
         member = cache_impl._build_member(cache_utilities.RefCell(member_data))
 
         assert member.user == mock_user
-        assert member.user is not mock_user
+        assert member.user is mock_user
         assert member.guild_id == 6434435234
         assert member.nickname == "NICK"
         assert member.guild_avatar_hash == "only slightly gay"
@@ -2330,6 +2331,31 @@ class TestCacheImpl:
         )
         assert member_entry.object.guild_flags == guilds.GuildMemberFlags.DID_REJOIN
 
+    def test_set_member_then_user_update_is_reflected_in_member(self, cache_impl):
+        old_user = mock.Mock(users.User, id=snowflakes.Snowflake(645234123))
+        new_user = mock.Mock(users.User, id=snowflakes.Snowflake(645234123))
+        member_model = guilds.Member(
+            guild_id=snowflakes.Snowflake(67345234),
+            user=old_user,
+            nickname=None,
+            role_ids=[],
+            joined_at=None,
+            premium_since=None,
+            is_deaf=False,
+            guild_avatar_decoration=None,
+            guild_avatar_hash=None,
+            guild_banner_hash=None,
+            is_mute=False,
+            is_pending=False,
+            raw_communication_disabled_until=None,
+            guild_flags=guilds.GuildMemberFlags.NONE,
+        )
+        cache_impl.set_member(member_model)
+
+        cache_impl._set_user(new_user)
+
+        assert cache_impl.get_member(67345234, 645234123).user is new_user
+
     def test_set_member_doesnt_increment_user_ref_count_for_pre_cached_member(self, cache_impl):
         mock_user = mock.Mock(users.User, id=snowflakes.Snowflake(645234123))
         member_model = mock.MagicMock(guilds.Member, user=mock_user, guild_id=snowflakes.Snowflake(67345234))
@@ -2373,11 +2399,31 @@ class TestCacheImpl:
     @pytest.mark.skip(reason="TODO")
     def test_clear_presences_for_guild(self, cache_impl): ...
 
-    @pytest.mark.skip(reason="TODO")
-    def test_delete_presence(self, cache_impl): ...
+    def test_delete_presence(self, cache_impl):
+        mock_presence = mock.Mock(presences.MemberPresence)
+        cache_impl._guild_entries = collections.FreezableDict(
+            {
+                snowflakes.Snowflake(123): cache_utilities.GuildRecord(
+                    presences=collections.FreezableDict({snowflakes.Snowflake(456): mock_presence})
+                )
+            }
+        )
 
-    @pytest.mark.skip(reason="TODO")
-    def test_get_presence(self, cache_impl): ...
+        assert cache_impl.delete_presence(123, 456) is mock_presence
+        assert 123 not in cache_impl._guild_entries
+
+    def test_get_presence(self, cache_impl):
+        mock_presence = mock.Mock(presences.MemberPresence)
+        cache_impl._guild_entries = collections.FreezableDict(
+            {
+                snowflakes.Snowflake(123): cache_utilities.GuildRecord(
+                    presences=collections.FreezableDict({snowflakes.Snowflake(456): mock_presence})
+                )
+            }
+        )
+
+        assert cache_impl.get_presence(123, 456) is mock_presence
+        assert cache_impl.get_presence(123, 789) is None
 
     @pytest.mark.skip(reason="TODO")
     def test_get_presences_view(self, cache_impl): ...
@@ -2385,8 +2431,14 @@ class TestCacheImpl:
     @pytest.mark.skip(reason="TODO")
     def test_get_presences_view_for_guild(self, cache_impl): ...
 
-    @pytest.mark.skip(reason="TODO")
-    def test_set_presence(self, cache_impl): ...
+    def test_set_presence(self, cache_impl):
+        mock_presence = mock.Mock(
+            presences.MemberPresence, guild_id=snowflakes.Snowflake(123), user_id=snowflakes.Snowflake(456)
+        )
+
+        cache_impl.set_presence(mock_presence)
+
+        assert cache_impl._guild_entries[snowflakes.Snowflake(123)].presences == {456: mock_presence}
 
     @pytest.mark.skip(reason="TODO")
     def test_update_presence(self, cache_impl): ...
@@ -2504,7 +2556,7 @@ class TestCacheImpl:
         assert result is cache_impl._user_entries[snowflakes.Snowflake(6451234123)]
         assert 6451234123 in cache_impl._user_entries
         assert cache_impl._user_entries[snowflakes.Snowflake(6451234123)].object == mock_user
-        assert cache_impl._user_entries[snowflakes.Snowflake(6451234123)].object is not mock_user
+        assert cache_impl._user_entries[snowflakes.Snowflake(6451234123)].object is mock_user
 
     def test__set_user_carries_over_ref_count(self, cache_impl):
         mock_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(6451234123))
@@ -2520,7 +2572,7 @@ class TestCacheImpl:
         assert result is cache_impl._user_entries[snowflakes.Snowflake(6451234123)]
         assert 6451234123 in cache_impl._user_entries
         assert cache_impl._user_entries[snowflakes.Snowflake(6451234123)].object == mock_user
-        assert cache_impl._user_entries[snowflakes.Snowflake(6451234123)].object is not mock_user
+        assert cache_impl._user_entries[snowflakes.Snowflake(6451234123)].object is mock_user
         assert cache_impl._user_entries[snowflakes.Snowflake(6451234123)].ref_count == 42
 
     def test__build_voice_state(self, cache_impl):
@@ -2892,9 +2944,9 @@ class TestCacheImpl:
         assert result.guild_id == 5555555
         assert result.channel_type is channels.ChannelType.GUILD_TEXT
         assert result.author == mock_author
-        assert result.author is not mock_author
+        assert result.author is mock_author
         assert result.actor == mock_actor
-        assert result.actor is not mock_actor
+        assert result.actor is mock_actor
         assert result.member is mock_member
         assert result.content == "OKOKOK"
         assert result.timestamp == datetime.datetime(2020, 7, 30, 7, 10, 9, 550233, tzinfo=datetime.UTC)
@@ -2913,11 +2965,11 @@ class TestCacheImpl:
         assert result.webhook_id == 3123123
         assert result.type is messages.MessageType.REPLY
         assert result.activity == mock_activity
-        assert result.activity is not mock_activity
+        assert result.activity is mock_activity
         assert result.application == mock_application
-        assert result.application is not mock_application
+        assert result.application is mock_application
         assert result.message_reference == mock_reference
-        assert result.message_reference is not mock_reference
+        assert result.message_reference is mock_reference
         assert result.flags == messages.MessageFlag.CROSSPOSTED
         assert result.stickers == (mock_sticker,)
         assert result.nonce == "aNonce"
@@ -3495,7 +3547,7 @@ class TestCacheImpl:
         cached_message = cache_impl.get_message(message.id)
         assert cached_message is not None
         assert cached_message.actor == mock_actor
-        assert cached_message.actor is not mock_actor
+        assert cached_message.actor is mock_actor
         assert cache_impl.get_user(mock_actor.id) == mock_actor
         assert cache_impl._user_entries[mock_actor.id].ref_count == 1
 

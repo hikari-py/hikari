@@ -20,7 +20,6 @@
 # SOFTWARE.
 from __future__ import annotations
 
-import copy
 import datetime
 
 import mock
@@ -87,13 +86,11 @@ class TestStickerData:
             user=mock_user,
         )
 
-        with mock.patch.object(copy, "copy") as mock_copy:
-            with mock.patch.object(cache, "RefCell") as refcell:
-                data = cache.GuildStickerData.build_from_entity(mock_sticker)
+        with mock.patch.object(cache, "RefCell") as refcell:
+            data = cache.GuildStickerData.build_from_entity(mock_sticker)
 
         assert data.user is refcell.return_value
-        mock_copy.assert_called_once_with(mock_user)
-        refcell.assert_called_once_with(mock_copy.return_value)
+        refcell.assert_called_once_with(mock_user)
 
 
 class TestMessageData:
@@ -141,5 +138,4 @@ class TestMessageData:
         data = cache.MessageData.build_from_entity(message)
 
         assert data.actor is not None
-        assert data.actor.object == mock_actor
-        assert data.actor.object is not mock_actor
+        assert data.actor.object is mock_actor

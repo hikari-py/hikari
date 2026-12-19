@@ -24,7 +24,6 @@ from __future__ import annotations
 
 __all__: typing.Sequence[str] = (
     "BaseData",
-    "Cache3DMappingView",
     "CacheMappingView",
     "DataT",
     "EmptyCacheView",
@@ -33,10 +32,8 @@ __all__: typing.Sequence[str] = (
     "KeyT",
     "KnownCustomEmojiData",
     "MemberData",
-    "MemberPresenceData",
     "MessageData",
     "RefCell",
-    "RichActivityData",
     "ValueT",
     "VoiceStateData",
     "copy_guild_channel",
@@ -44,10 +41,8 @@ __all__: typing.Sequence[str] = (
 )
 
 import abc
-import copy
+import dataclasses
 import typing
-
-import attrs
 
 from hikari import embeds as embeds_
 from hikari import emojis
@@ -60,7 +55,6 @@ from hikari import stickers as stickers_
 from hikari import undefined
 from hikari import voices
 from hikari.api import cache
-from hikari.internal import attrs_extensions
 from hikari.internal import collections
 
 if not typing.TYPE_CHECKING:
@@ -122,10 +116,6 @@ class CacheMappingView(cache.CacheView[KeyT, ValueT]):
         self._builder = builder
         self._data = items
 
-    @staticmethod
-    def _copy(value: ValueT) -> ValueT:
-        return copy.copy(value)
-
     @typing_extensions.override
     def __contains__(self, key: object) -> bool:
         return key in self._data
@@ -137,7 +127,7 @@ class CacheMappingView(cache.CacheView[KeyT, ValueT]):
         if self._builder:
             return self._builder(entry)  # type: ignore[arg-type]
 
-        return self._copy(entry)  # type: ignore[arg-type]
+        return entry  # type: ignore[return-value]
 
     @typing_extensions.override
     def __iter__(self) -> typing.Iterator[KeyT]:
@@ -184,8 +174,7 @@ class EmptyCacheView(cache.CacheView[typing.Any, typing.Any]):
         raise IndexError(index)
 
 
-@attrs_extensions.with_copy
-@attrs.define(repr=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, repr=False)
 class GuildRecord:
     """An object used for storing guild specific cached information in-memory.
 
@@ -194,74 +183,68 @@ class GuildRecord:
     guild.
     """
 
-    is_available: bool | None = attrs.field(default=None)
+    is_available: bool | None = None
     """Whether the cached guild is available or not.
 
     This will be [`None`][] when no `guild` is also
     [`None`][] else [`bool`][].
     """
 
-    guild: guilds.GatewayGuild | None = attrs.field(default=None)
+    guild: guilds.GatewayGuild | None = None
     """A cached guild object.
 
     This will be [`None`][] if not cached.
     """
 
-    channels: typing.MutableSet[snowflakes.Snowflake] | None = attrs.field(default=None)
+    channels: typing.MutableSet[snowflakes.Snowflake] | None = None
     """A set of the IDs of the guild channels cached for this guild.
 
     This will be [`None`][] if no channels are cached for this guild.
     """
 
-    threads: typing.MutableSet[snowflakes.Snowflake] | None = attrs.field(default=None)
+    threads: typing.MutableSet[snowflakes.Snowflake] | None = None
     """A set of the IDs of the guild threads cached for this guild.
 
     This will be [`None`][] if no threads are cached for this guild.
     """
 
-    emojis: typing.MutableSet[snowflakes.Snowflake] | None = attrs.field(default=None)
+    emojis: typing.MutableSet[snowflakes.Snowflake] | None = None
     """A set of the IDs of the emojis cached for this guild.
 
     This will be [`None`][] if no emojis are cached for this guild.
     """
 
-    stickers: typing.MutableSet[snowflakes.Snowflake] | None = attrs.field(default=None)
+    stickers: typing.MutableSet[snowflakes.Snowflake] | None = None
     """A sequence of sticker IDs cached for this guild.
 
     This will be [`None`][] if no stickers are cached for this guild.
     """
 
-    invites: typing.MutableSequence[str] | None = attrs.field(default=None)
+    invites: typing.MutableSequence[str] | None = None
     """A set of the [`str`][] codes of the invites cached for this guild.
 
     This will be [`None`][] if no invites are cached for this guild.
     """
 
-    members: collections.ExtendedMutableMapping[snowflakes.Snowflake, RefCell[MemberData]] | None = attrs.field(
-        default=None
-    )
+    members: collections.ExtendedMutableMapping[snowflakes.Snowflake, RefCell[MemberData]] | None = None
     """A mapping of user IDs to the objects of members cached for this guild.
 
     This will be [`None`][] if no members are cached for this guild.
     """
 
-    presences: collections.ExtendedMutableMapping[snowflakes.Snowflake, MemberPresenceData] | None = attrs.field(
-        default=None
-    )
+    presences: collections.ExtendedMutableMapping[snowflakes.Snowflake, presences.MemberPresence] | None = None
     """A mapping of user IDs to objects of the presences cached for this guild.
 
     This will be [`None`][] if no presences are cached for this guild.
     """
 
-    roles: typing.MutableSet[snowflakes.Snowflake] | None = attrs.field(default=None)
+    roles: typing.MutableSet[snowflakes.Snowflake] | None = None
     """A set of the IDs of the roles cached for this guild.
 
     This will be [`None`][] if no roles are cached for this guild.
     """
 
-    voice_states: collections.ExtendedMutableMapping[snowflakes.Snowflake, VoiceStateData] | None = attrs.field(
-        default=None
-    )
+    voice_states: collections.ExtendedMutableMapping[snowflakes.Snowflake, VoiceStateData] | None = None
     """A mapping of user IDs to objects of the voice states cached for this guild.
 
     This will be [`None`][] if no voice states are cached for this guild.
@@ -335,28 +318,27 @@ class BaseData(abc.ABC, typing.Generic[ValueT]):
         """
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, kw_only=True, repr=False)
 class InviteData(BaseData[invites.InviteWithMetadata]):
     """A data model for storing invite data in an in-memory cache."""
 
-    code: str = attrs.field()
-    type: invites.InviteType = attrs.field()
-    guild_id: snowflakes.Snowflake | None = attrs.field()
-    channel_id: snowflakes.Snowflake | None = attrs.field()
-    inviter: RefCell[users_.User] | None = attrs.field()
-    target_type: invites.TargetType | None = attrs.field()
-    target_user: RefCell[users_.User] | None = attrs.field()
-    target_application: applications.InviteApplication | None = attrs.field()
-    guild_scheduled_event: scheduled_events_.ScheduledEvent | None = attrs.field()
-    flags: invites.InviteFlags = attrs.field()
-    roles: tuple[invites.InviteRole, ...] = attrs.field()
-    role_ids: tuple[snowflakes.Snowflake, ...] = attrs.field()
-    uses: int = attrs.field()
-    max_uses: int | None = attrs.field()
-    max_age: datetime.timedelta | None = attrs.field()
-    is_temporary: bool = attrs.field()
-    created_at: datetime.datetime = attrs.field()
+    code: str
+    type: invites.InviteType
+    guild_id: snowflakes.Snowflake | None
+    channel_id: snowflakes.Snowflake | None
+    inviter: RefCell[users_.User] | None
+    target_type: invites.TargetType | None
+    target_user: RefCell[users_.User] | None
+    target_application: applications.InviteApplication | None
+    guild_scheduled_event: scheduled_events_.ScheduledEvent | None
+    flags: invites.InviteFlags
+    roles: tuple[invites.InviteRole, ...]
+    role_ids: tuple[snowflakes.Snowflake, ...]
+    uses: int
+    max_uses: int | None
+    max_age: datetime.timedelta | None
+    is_temporary: bool
+    created_at: datetime.datetime
 
     @typing_extensions.override
     def build_entity(self, app: traits.RESTAware, /) -> invites.InviteWithMetadata:
@@ -367,9 +349,9 @@ class InviteData(BaseData[invites.InviteWithMetadata]):
             channel_id=self.channel_id,
             target_type=self.target_type,
             target_application=self.target_application,
-            guild_scheduled_event=copy.copy(self.guild_scheduled_event) if self.guild_scheduled_event else None,
+            guild_scheduled_event=self.guild_scheduled_event,
             flags=self.flags,
-            roles=tuple(map(copy.copy, self.roles)),
+            roles=self.roles,
             role_ids=self.role_ids,
             uses=self.uses,
             max_uses=self.max_uses,
@@ -381,8 +363,8 @@ class InviteData(BaseData[invites.InviteWithMetadata]):
             channel=None,
             guild=None,
             app=app,
-            inviter=typing.cast("users_.UserImpl", self.inviter.copy()) if self.inviter else None,
-            target_user=typing.cast("users_.UserImpl", self.target_user.copy()) if self.target_user else None,
+            inviter=typing.cast("users_.UserImpl", self.inviter.object) if self.inviter else None,
+            target_user=typing.cast("users_.UserImpl", self.target_user.object) if self.target_user else None,
             expires_at=self.created_at + self.max_age if self.max_age else None,
         )
 
@@ -397,10 +379,10 @@ class InviteData(BaseData[invites.InviteWithMetadata]):
         target_user: RefCell[users_.User] | None = None,
     ) -> InviteData:
         if not inviter and invite.inviter:
-            inviter = RefCell(copy.copy(invite.inviter))
+            inviter = RefCell(invite.inviter)
 
         if not target_user and invite.target_user:
-            target_user = RefCell(copy.copy(invite.target_user))
+            target_user = RefCell(invite.target_user)
 
         return cls(
             code=invite.code,
@@ -409,9 +391,9 @@ class InviteData(BaseData[invites.InviteWithMetadata]):
             channel_id=invite.channel_id,
             target_type=invite.target_type,
             target_application=invite.target_application,
-            guild_scheduled_event=copy.copy(invite.guild_scheduled_event) if invite.guild_scheduled_event else None,
+            guild_scheduled_event=invite.guild_scheduled_event,
             flags=invite.flags,
-            roles=tuple(map(copy.copy, invite.roles)),
+            roles=tuple(invite.roles),
             role_ids=tuple(invite.role_ids),
             uses=invite.uses,
             max_uses=invite.max_uses,
@@ -423,27 +405,26 @@ class InviteData(BaseData[invites.InviteWithMetadata]):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, kw_only=True, repr=False)
 class MemberData(BaseData[guilds.Member]):
     """A data model for storing member data in an in-memory cache."""
 
-    user: RefCell[users_.User] = attrs.field()
-    guild_id: snowflakes.Snowflake = attrs.field()
-    nickname: str | None = attrs.field()
-    guild_avatar_decoration: users_.AvatarDecoration | None = attrs.field()
-    guild_avatar_hash: str | None = attrs.field()
-    guild_banner_hash: str | None = attrs.field()
-    role_ids: tuple[snowflakes.Snowflake, ...] = attrs.field()
-    joined_at: datetime.datetime | None = attrs.field()
-    premium_since: datetime.datetime | None = attrs.field()
-    is_deaf: undefined.UndefinedOr[bool] = attrs.field()
-    is_mute: undefined.UndefinedOr[bool] = attrs.field()
-    is_pending: undefined.UndefinedOr[bool] = attrs.field()
-    raw_communication_disabled_until: datetime.datetime | None = attrs.field()
-    guild_flags: guilds.GuildMemberFlags = attrs.field()
+    user: RefCell[users_.User]
+    guild_id: snowflakes.Snowflake
+    nickname: str | None
+    guild_avatar_decoration: users_.AvatarDecoration | None
+    guild_avatar_hash: str | None
+    guild_banner_hash: str | None
+    role_ids: tuple[snowflakes.Snowflake, ...]
+    joined_at: datetime.datetime | None
+    premium_since: datetime.datetime | None
+    is_deaf: undefined.UndefinedOr[bool]
+    is_mute: undefined.UndefinedOr[bool]
+    is_pending: undefined.UndefinedOr[bool]
+    raw_communication_disabled_until: datetime.datetime | None
+    guild_flags: guilds.GuildMemberFlags
     # meta-attribute
-    has_been_deleted: bool = attrs.field(default=False, init=False)
+    has_been_deleted: bool = dataclasses.field(default=False, init=False)
 
     @classmethod
     @typing_extensions.override
@@ -459,7 +440,7 @@ class MemberData(BaseData[guilds.Member]):
             is_deaf=member.is_deaf,
             is_mute=member.is_mute,
             is_pending=member.is_pending,
-            user=user or RefCell(copy.copy(member.user)),
+            user=user or RefCell(member.user),
             raw_communication_disabled_until=member.raw_communication_disabled_until,
             guild_flags=member.guild_flags,
             # role_ids is a special case as it may be mutable so we want to ensure it's
@@ -483,25 +464,24 @@ class MemberData(BaseData[guilds.Member]):
             is_pending=self.is_pending,
             raw_communication_disabled_until=self.raw_communication_disabled_until,
             # The user cache shares this cell, and only ever holds full users for members.
-            user=typing.cast("users_.UserImpl", self.user.copy()),
+            user=typing.cast("users_.UserImpl", self.user.object),
             guild_flags=self.guild_flags,
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, kw_only=True, repr=False)
 class KnownCustomEmojiData(BaseData[emojis.KnownCustomEmoji]):
     """A data model for storing known custom emoji data in an in-memory cache."""
 
-    id: snowflakes.Snowflake = attrs.field()
-    name: str = attrs.field()
-    is_animated: bool = attrs.field()
-    guild_id: snowflakes.Snowflake = attrs.field()
-    role_ids: tuple[snowflakes.Snowflake, ...] = attrs.field()
-    user: RefCell[users_.User] | None = attrs.field()
-    is_colons_required: bool = attrs.field()
-    is_managed: bool = attrs.field()
-    is_available: bool = attrs.field()
+    id: snowflakes.Snowflake
+    name: str
+    is_animated: bool
+    guild_id: snowflakes.Snowflake
+    role_ids: tuple[snowflakes.Snowflake, ...]
+    user: RefCell[users_.User] | None
+    is_colons_required: bool
+    is_managed: bool
+    is_available: bool
 
     @classmethod
     @typing_extensions.override
@@ -509,7 +489,7 @@ class KnownCustomEmojiData(BaseData[emojis.KnownCustomEmoji]):
         cls, emoji: emojis.KnownCustomEmoji, /, *, user: RefCell[users_.User] | None = None
     ) -> KnownCustomEmojiData:
         if not user and emoji.user:
-            user = RefCell(copy.copy(emoji.user))
+            user = RefCell(emoji.user)
 
         # We ensure that all emojis that will get cached are guild based
         assert emoji.guild_id is not None
@@ -541,23 +521,22 @@ class KnownCustomEmojiData(BaseData[emojis.KnownCustomEmoji]):
             is_available=self.is_available,
             app=app,
             # The user cache shares this cell, and only ever holds full users for emojis.
-            user=typing.cast("users_.UserImpl", self.user.copy()) if self.user else None,
+            user=typing.cast("users_.UserImpl", self.user.object) if self.user else None,
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, kw_only=True, repr=False)
 class GuildStickerData(BaseData[stickers_.GuildSticker]):
     """A data model for storing sticker data in an in-memory cache."""
 
-    id: snowflakes.Snowflake = attrs.field()
-    name: str = attrs.field()
-    description: str | None = attrs.field()
-    tag: str = attrs.field()
-    format_type: stickers_.StickerFormatType | None = attrs.field()
-    is_available: bool = attrs.field()
-    guild_id: snowflakes.Snowflake = attrs.field()
-    user: RefCell[users_.User] | None = attrs.field()
+    id: snowflakes.Snowflake
+    name: str
+    description: str | None
+    tag: str
+    format_type: stickers_.StickerFormatType | None
+    is_available: bool
+    guild_id: snowflakes.Snowflake
+    user: RefCell[users_.User] | None
 
     @classmethod
     @typing_extensions.override
@@ -565,7 +544,7 @@ class GuildStickerData(BaseData[stickers_.GuildSticker]):
         cls, sticker: stickers_.GuildSticker, /, *, user: RefCell[users_.User] | None = None
     ) -> GuildStickerData:
         if not user and sticker.user:
-            user = RefCell(copy.copy(sticker.user))
+            user = RefCell(sticker.user)
 
         return cls(
             id=sticker.id,
@@ -589,172 +568,48 @@ class GuildStickerData(BaseData[stickers_.GuildSticker]):
             is_available=self.is_available,
             format_type=self.format_type,
             # The user cache shares this cell, and only ever holds full users for stickers.
-            user=typing.cast("users_.UserImpl", self.user.copy()) if self.user else None,
+            user=typing.cast("users_.UserImpl", self.user.object) if self.user else None,
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
-class RichActivityData(BaseData[presences.RichActivity]):
-    """A data model for storing rich activity data in an in-memory cache."""
-
-    name: str = attrs.field()
-    url: str | None = attrs.field()
-    type: presences.ActivityType = attrs.field()
-    created_at: datetime.datetime = attrs.field()
-    timestamps: presences.ActivityTimestamps | None = attrs.field()
-    application_id: snowflakes.Snowflake | None = attrs.field()
-    details: str | None = attrs.field()
-    state: str | None = attrs.field()
-    emoji: RefCell[emojis.CustomEmoji] | str | None = attrs.field()
-    party: presences.ActivityParty | None = attrs.field()
-    assets: presences.ActivityAssets | None = attrs.field()
-    secrets: presences.ActivitySecret | None = attrs.field()
-    is_instance: bool | None = attrs.field()
-    flags: presences.ActivityFlag | None = attrs.field()
-    buttons: tuple[str, ...] = attrs.field()
-
-    @classmethod
-    @typing_extensions.override
-    def build_from_entity(
-        cls, activity: presences.RichActivity, /, *, emoji: RefCell[emojis.CustomEmoji] | str | None = None
-    ) -> RichActivityData:
-        if emoji:
-            pass
-
-        elif isinstance(activity.emoji, emojis.CustomEmoji):
-            emoji = RefCell(copy.copy(activity.emoji))
-
-        elif activity.emoji:
-            emoji = activity.emoji.name
-
-        timestamps = copy.copy(activity.timestamps) if activity.timestamps is not None else None
-        party = copy.copy(activity.party) if activity.party is not None else None
-        assets = copy.copy(activity.assets) if activity.assets is not None else None
-        secrets = copy.copy(activity.secrets) if activity.secrets is not None else None
-        return cls(
-            name=activity.name,
-            url=activity.url,
-            type=activity.type,
-            created_at=activity.created_at,
-            application_id=activity.application_id,
-            details=activity.details,
-            state=activity.state,
-            is_instance=activity.is_instance,
-            flags=activity.flags,
-            emoji=emoji,
-            timestamps=timestamps,
-            party=party,
-            assets=assets,
-            secrets=secrets,
-            buttons=tuple(activity.buttons),
-        )
-
-    @typing_extensions.override
-    def build_entity(self, _: traits.RESTAware, /) -> presences.RichActivity:
-        emoji: emojis.Emoji | None = None
-        if isinstance(self.emoji, RefCell):
-            emoji = self.emoji.copy()
-
-        elif self.emoji is not None:
-            emoji = emojis.UnicodeEmoji(self.emoji)
-
-        return presences.RichActivity(
-            name=self.name,
-            url=self.url,
-            type=self.type,
-            created_at=self.created_at,
-            application_id=self.application_id,
-            details=self.details,
-            is_instance=self.is_instance,
-            flags=self.flags,
-            state=self.state,
-            timestamps=copy.copy(self.timestamps) if self.timestamps is not None else None,
-            party=copy.copy(self.party) if self.party is not None else None,
-            assets=copy.copy(self.assets) if self.assets is not None else None,
-            secrets=copy.copy(self.secrets) if self.secrets is not None else None,
-            emoji=emoji,
-            buttons=self.buttons,
-        )
-
-
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
-class MemberPresenceData(BaseData[presences.MemberPresence]):
-    """A data model for storing presence data in an in-memory cache."""
-
-    user_id: snowflakes.Snowflake = attrs.field()
-    guild_id: snowflakes.Snowflake = attrs.field()
-    visible_status: presences.Status = attrs.field()
-    activities: tuple[RichActivityData, ...] = attrs.field()
-    client_status: presences.ClientStatus = attrs.field()
-
-    @classmethod
-    @typing_extensions.override
-    def build_from_entity(cls, presence: presences.MemberPresence, /) -> MemberPresenceData:
-        # role_ids and activities are special cases as may be mutable sequences, therefore we want to ensure they're
-        # stored in immutable sequences (tuples). Plus activities need to be converted to Data objects.
-        return cls(
-            user_id=presence.user_id,
-            guild_id=presence.guild_id,
-            visible_status=presence.visible_status,
-            activities=tuple(RichActivityData.build_from_entity(activity) for activity in presence.activities),
-            client_status=copy.copy(presence.client_status),
-        )
-
-    @typing_extensions.override
-    def build_entity(self, app: traits.RESTAware, /) -> presences.MemberPresence:
-        return presences.MemberPresence(
-            user_id=self.user_id,
-            guild_id=self.guild_id,
-            visible_status=self.visible_status,
-            app=app,
-            activities=[activity.build_entity(app) for activity in self.activities],
-            client_status=copy.copy(self.client_status),
-        )
-
-
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, kw_only=True, repr=False)
 class MessageData(BaseData[messages.Message]):
     """A model for storing message data in an in-memory cache."""
 
-    id: snowflakes.Snowflake = attrs.field()
-    channel_id: snowflakes.Snowflake = attrs.field()
-    guild_id: snowflakes.Snowflake | None = attrs.field()
-    channel_type: channels_.ChannelType | None = attrs.field()
-    author: RefCell[users_.User] = attrs.field()
-    actor: RefCell[users_.User] | None = attrs.field()
-    member: RefCell[MemberData] | None = attrs.field()
-    content: str | None = attrs.field()
-    timestamp: datetime.datetime = attrs.field()
-    edited_timestamp: datetime.datetime | None = attrs.field()
-    is_tts: bool = attrs.field()
-    user_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, RefCell[users_.User]]] = attrs.field()
-    role_mention_ids: undefined.UndefinedOr[tuple[snowflakes.Snowflake, ...]] = attrs.field()
-    channel_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, channels_.PartialChannel]] = (
-        attrs.field()
-    )
-    mentions_everyone: undefined.UndefinedOr[bool] = attrs.field()
-    attachments: tuple[messages.Attachment, ...] = attrs.field()
-    embeds: tuple[embeds_.Embed, ...] = attrs.field()
-    reactions: tuple[messages.Reaction, ...] = attrs.field()
-    poll: polls_.Poll | None = attrs.field()
-    is_pinned: bool = attrs.field()
-    webhook_id: snowflakes.Snowflake | None = attrs.field()
-    type: messages.MessageType = attrs.field()
-    activity: messages.MessageActivity | None = attrs.field()
-    application: messages.MessageApplication | None = attrs.field()
-    message_reference: messages.MessageReference | None = attrs.field()
-    flags: messages.MessageFlag = attrs.field()
-    stickers: tuple[stickers_.PartialSticker, ...] = attrs.field()
-    nonce: str | int | None = attrs.field()
-    referenced_message: RefCell[MessageData] | None = attrs.field()
-    message_snapshots: tuple[messages.MessageSnapshot, ...] = attrs.field()
-    application_id: snowflakes.Snowflake | None = attrs.field()
-    components: tuple[components_.TopLevelComponentTypesT, ...] = attrs.field()
-    thread: channels_.GuildThreadChannel | None = attrs.field()
-    interaction_metadata: base_interactions.PartialInteractionMetadata | None = attrs.field()
+    id: snowflakes.Snowflake
+    channel_id: snowflakes.Snowflake
+    guild_id: snowflakes.Snowflake | None
+    channel_type: channels_.ChannelType | None
+    author: RefCell[users_.User]
+    actor: RefCell[users_.User] | None
+    member: RefCell[MemberData] | None
+    content: str | None
+    timestamp: datetime.datetime
+    edited_timestamp: datetime.datetime | None
+    is_tts: bool
+    user_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, RefCell[users_.User]]]
+    role_mention_ids: undefined.UndefinedOr[tuple[snowflakes.Snowflake, ...]]
+    channel_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, channels_.PartialChannel]]
+    mentions_everyone: undefined.UndefinedOr[bool]
+    attachments: tuple[messages.Attachment, ...]
+    embeds: tuple[embeds_.Embed, ...]
+    reactions: tuple[messages.Reaction, ...]
+    poll: polls_.Poll | None
+    is_pinned: bool
+    webhook_id: snowflakes.Snowflake | None
+    type: messages.MessageType
+    activity: messages.MessageActivity | None
+    application: messages.MessageApplication | None
+    message_reference: messages.MessageReference | None
+    flags: messages.MessageFlag
+    stickers: tuple[stickers_.PartialSticker, ...]
+    nonce: str | int | None
+    referenced_message: RefCell[MessageData] | None
+    message_snapshots: tuple[messages.MessageSnapshot, ...]
+    application_id: snowflakes.Snowflake | None
+    components: tuple[components_.TopLevelComponentTypesT, ...]
+    thread: channels_.GuildThreadChannel | None
+    interaction_metadata: base_interactions.PartialInteractionMetadata | None
 
     @classmethod
     @typing_extensions.override
@@ -772,16 +627,16 @@ class MessageData(BaseData[messages.Message]):
         referenced_message: RefCell[MessageData] | None = None,
     ) -> MessageData:
         if not actor and message.actor:
-            actor = RefCell(copy.copy(message.actor))
+            actor = RefCell(message.actor)
 
         if not member and message.member:
             member = RefCell(MemberData.build_from_entity(message.member))
 
         if not user_mentions and message.user_mentions is not undefined.UNDEFINED:
-            user_mentions = {user_id: RefCell(copy.copy(user)) for user_id, user in message.user_mentions.items()}
+            user_mentions = {user_id: RefCell(user) for user_id, user in message.user_mentions.items()}
 
         channel_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, channels_.PartialChannel]] = (
-            {channel_id: copy.copy(channel) for channel_id, channel in message.channel_mentions.items()}
+            dict(message.channel_mentions)
             if message.channel_mentions is not undefined.UNDEFINED
             else undefined.UNDEFINED
         )
@@ -796,7 +651,7 @@ class MessageData(BaseData[messages.Message]):
             channel_id=message.channel_id,
             guild_id=message.guild_id,
             channel_type=message.channel_type,
-            author=author or RefCell(copy.copy(message.author)),
+            author=author or RefCell(message.author),
             actor=actor,
             member=member,
             content=message.content,
@@ -807,21 +662,21 @@ class MessageData(BaseData[messages.Message]):
             channel_mentions=channel_mentions,
             role_mention_ids=role_mention_ids,
             mentions_everyone=message.mentions_everyone,
-            attachments=tuple(map(copy.copy, message.attachments)),
+            attachments=tuple(message.attachments),
             embeds=tuple(message.embeds),
             poll=message.poll,
-            reactions=tuple(map(copy.copy, message.reactions)),
+            reactions=tuple(message.reactions),
             is_pinned=message.is_pinned,
             webhook_id=message.webhook_id,
             type=message.type,
-            activity=copy.copy(message.activity) if message.activity else None,
-            application=copy.copy(message.application) if message.application else None,
-            message_reference=copy.copy(message.message_reference) if message.message_reference else None,
-            flags=copy.copy(message.flags),
-            stickers=tuple(map(copy.copy, message.stickers)),
+            activity=message.activity,
+            application=message.application,
+            message_reference=message.message_reference,
+            flags=message.flags,
+            stickers=tuple(message.stickers),
             nonce=message.nonce,
             referenced_message=referenced_message,
-            message_snapshots=tuple(map(copy.copy, message.message_snapshots)),
+            message_snapshots=tuple(message.message_snapshots),
             application_id=message.application_id,
             components=tuple(message.components),
             thread=message.thread,
@@ -831,12 +686,10 @@ class MessageData(BaseData[messages.Message]):
     @typing_extensions.override
     def build_entity(self, app: traits.RESTAware, /) -> messages.Message:
         channel_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, channels_.PartialChannel]] = (
-            {channel_id: copy.copy(channel) for channel_id, channel in self.channel_mentions.items()}
-            if self.channel_mentions is not undefined.UNDEFINED
-            else undefined.UNDEFINED
+            dict(self.channel_mentions) if self.channel_mentions is not undefined.UNDEFINED else undefined.UNDEFINED
         )
         user_mentions: undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, users_.UserImpl]] = (
-            {user_id: typing.cast("users_.UserImpl", user.copy()) for user_id, user in self.user_mentions.items()}
+            {user_id: typing.cast("users_.UserImpl", user.object) for user_id, user in self.user_mentions.items()}
             if self.user_mentions is not undefined.UNDEFINED
             else undefined.UNDEFINED
         )
@@ -847,8 +700,8 @@ class MessageData(BaseData[messages.Message]):
             channel_id=self.channel_id,
             guild_id=self.guild_id,
             channel_type=self.channel_type,
-            author=typing.cast("users_.UserImpl", self.author.copy()),
-            actor=typing.cast("users_.UserImpl", self.actor.copy()) if self.actor else None,
+            author=typing.cast("users_.UserImpl", self.author.object),
+            actor=typing.cast("users_.UserImpl", self.actor.object) if self.actor else None,
             member=self.member.object.build_entity(app) if self.member else None,
             content=self.content,
             timestamp=self.timestamp,
@@ -856,20 +709,20 @@ class MessageData(BaseData[messages.Message]):
             is_tts=self.is_tts,
             user_mentions=user_mentions,
             channel_mentions=channel_mentions,
-            role_mention_ids=copy.copy(self.role_mention_ids),
+            role_mention_ids=self.role_mention_ids,
             mentions_everyone=self.mentions_everyone,
-            attachments=tuple(map(copy.copy, self.attachments)),
+            attachments=self.attachments,
             embeds=tuple(self.embeds),
             poll=self.poll,
-            reactions=tuple(map(copy.copy, self.reactions)),
+            reactions=self.reactions,
             is_pinned=self.is_pinned,
             webhook_id=self.webhook_id,
             type=self.type,
-            activity=copy.copy(self.activity) if self.activity else None,
-            application=copy.copy(self.application) if self.application else None,
-            message_reference=copy.copy(self.message_reference) if self.message_reference else None,
+            activity=self.activity,
+            application=self.application,
+            message_reference=self.message_reference,
             flags=self.flags,
-            stickers=tuple(map(copy.copy, self.stickers)),
+            stickers=self.stickers,
             nonce=self.nonce,
             referenced_message=self.referenced_message.object.build_entity(app) if self.referenced_message else None,
             message_snapshots=self.message_snapshots,
@@ -898,7 +751,7 @@ class MessageData(BaseData[messages.Message]):
             self.is_pinned = message.is_pinned
 
         if message.attachments is not undefined.UNDEFINED:
-            self.attachments = tuple(map(copy.copy, message.attachments))
+            self.attachments = tuple(message.attachments)
 
         if message.embeds is not undefined.UNDEFINED:
             self.embeds = tuple(message.embeds)
@@ -909,38 +762,35 @@ class MessageData(BaseData[messages.Message]):
         if user_mentions is not undefined.UNDEFINED:
             self.user_mentions = user_mentions
         elif message.user_mentions is not undefined.UNDEFINED:
-            self.user_mentions = {user_id: RefCell(copy.copy(user)) for user_id, user in message.user_mentions.items()}
+            self.user_mentions = {user_id: RefCell(user) for user_id, user in message.user_mentions.items()}
 
         if message.role_mention_ids is not undefined.UNDEFINED:
             self.role_mention_ids = tuple(message.role_mention_ids)
 
         if message.channel_mentions is not undefined.UNDEFINED:
-            self.channel_mentions = {
-                channel_id: copy.copy(channel) for channel_id, channel in message.channel_mentions.items()
-            }
+            self.channel_mentions = dict(message.channel_mentions)
 
         if message.mentions_everyone is not undefined.UNDEFINED:
             self.mentions_everyone = message.mentions_everyone
 
 
-@attrs_extensions.with_copy
-@attrs.define(kw_only=True, repr=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, kw_only=True, repr=False)
 class VoiceStateData(BaseData[voices.VoiceState]):
     """A data model for storing voice state data in an in-memory cache."""
 
-    channel_id: snowflakes.Snowflake | None = attrs.field()
-    guild_id: snowflakes.Snowflake = attrs.field()
-    user_id: snowflakes.Snowflake = attrs.field()
-    is_guild_deafened: bool = attrs.field()
-    is_guild_muted: bool = attrs.field()
-    is_self_deafened: bool = attrs.field()
-    is_self_muted: bool = attrs.field()
-    is_streaming: bool = attrs.field()
-    is_suppressed: bool = attrs.field()
-    is_video_enabled: bool = attrs.field()
-    member: RefCell[MemberData] | None = attrs.field()
-    session_id: str = attrs.field()
-    requested_to_speak_at: datetime.datetime | None = attrs.field()
+    channel_id: snowflakes.Snowflake | None
+    guild_id: snowflakes.Snowflake
+    user_id: snowflakes.Snowflake
+    is_guild_deafened: bool
+    is_guild_muted: bool
+    is_self_deafened: bool
+    is_self_muted: bool
+    is_streaming: bool
+    is_suppressed: bool
+    is_video_enabled: bool
+    member: RefCell[MemberData] | None
+    session_id: str
+    requested_to_speak_at: datetime.datetime | None
 
     @typing_extensions.override
     def build_entity(self, app: traits.RESTAware, /) -> voices.VoiceState:
@@ -984,47 +834,17 @@ class VoiceStateData(BaseData[voices.VoiceState]):
         )
 
 
-@attrs_extensions.with_copy
-@attrs.define(repr=True, weakref_slot=True)
-class Cell(typing.Generic[ValueT]):
-    """Object used to store mutable references to a value in multiple places."""
-
-    object: ValueT = attrs.field(repr=True)
-
-    def copy(self) -> ValueT:
-        """Get a copy of the contents of this cell.
-
-        Returns
-        -------
-        ValueT
-            The copied contents of this cell.
-        """
-        return copy.copy(self.object)
-
-
-@attrs_extensions.with_copy
-@attrs.define(repr=False, weakref_slot=False)
+@dataclasses.dataclass(slots=True, repr=False)
 class RefCell(typing.Generic[ValueT]):
     """Object used to track mutable references to a value in multiple places.
 
     This is intended to enable reference counting for entities that are only kept
-    alive by reference (e.g. the unknown emoji objects attached to presence
-    activities and user objects) without the use of a "Data" object which lowers
-    the time spent building these entities for the objects that reference them.
+    alive by reference (e.g. user objects) without the use of a "Data" object which
+    lowers the time spent building these entities for the objects that reference them.
     """
 
-    object: ValueT = attrs.field(repr=True)
-    ref_count: int = attrs.field(default=0, kw_only=True)
-
-    def copy(self) -> ValueT:
-        """Get a copy of the contents of this cell.
-
-        Returns
-        -------
-        ValueT
-            The copied contents of this cell.
-        """
-        return copy.copy(self.object)
+    object: ValueT
+    ref_count: int = dataclasses.field(default=0, kw_only=True)
 
 
 def unwrap_ref_cell(cell: RefCell[ValueT]) -> ValueT:
@@ -1040,7 +860,7 @@ def unwrap_ref_cell(cell: RefCell[ValueT]) -> ValueT:
     ValueT
         The reference cell's content.
     """
-    return cell.copy()
+    return cell.object
 
 
 def copy_guild_channel(channel: ChannelT) -> ChannelT:
@@ -1050,14 +870,3 @@ def copy_guild_channel(channel: ChannelT) -> ChannelT:
     channel objects, since the (frozen) channel only holds a reference to it.
     """
     return channel.replace(permission_overwrites=dict(channel.permission_overwrites))
-
-
-class Cache3DMappingView(CacheMappingView[snowflakes.Snowflake, cache.CacheView[KeyT, ValueT]]):
-    """A special case of the Mapping View which avoids copying the immutable values contained within it."""
-
-    __slots__: typing.Sequence[str] = ()
-
-    @staticmethod
-    @typing_extensions.override
-    def _copy(value: cache.CacheView[KeyT, ValueT]) -> cache.CacheView[KeyT, ValueT]:
-        return value
