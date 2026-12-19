@@ -88,15 +88,23 @@ class _GuildIdPayload(msgspec.Struct):
     guild_id: snowflakes.Snowflake
 
 
-class _MemberChunkPayload(msgspec.Struct, kw_only=True):
+_PresencePayloadT = typing.TypeVar("_PresencePayloadT", msgspec.Raw, dict[str, typing.Any])
+
+
+class _MemberChunkPayload(msgspec.Struct, typing.Generic[_PresencePayloadT], kw_only=True):
     guild_id: snowflakes.Snowflake
     chunk_index: int
     chunk_count: int
     members: list[guild_models.Member]
     # These IDs may be ints or strings depending on whether they're over a certain value.
     not_found: list[snowflakes.Snowflake] = msgspec.field(default_factory=list[snowflakes.Snowflake])
-    presences: list[dict[str, typing.Any]] = msgspec.field(default_factory=list[dict[str, typing.Any]])
+    # Raw payloads keep each presence raw, so the entity factory decodes it straight from the bytes.
+    presences: list[_PresencePayloadT] = msgspec.field(default_factory=list[_PresencePayloadT])
     nonce: str | None = None
+
+
+class _PresenceUserPayload(msgspec.Struct):
+    user: dict[str, typing.Any]
 
 
 class EventFactoryImpl(event_factory.EventFactory):
@@ -505,13 +513,17 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_presence_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_presence: presences_models.MemberPresence | None = None,
     ) -> guild_events.PresenceUpdateEvent:
         presence = self._app.entity_factory.deserialize_member_presence(payload)
 
-        user_payload = payload["user"]
+        if isinstance(payload, msgspec.Raw):
+            user_payload = structs.convert(payload, _PresenceUserPayload, self._app).user
+        else:
+            user_payload = payload["user"]
+
         user: user_models.PartialUser | None = None
         # Here we're told that the only guaranteed field is "id", so if we only get 1 field in the user payload then
         # then we've only got an ID and there's no reason to form a user object.
@@ -939,19 +951,19 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_guild_member_chunk_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> shard_events.MemberChunkEvent:
+        chunk: _MemberChunkPayload[msgspec.Raw] | _MemberChunkPayload[dict[str, typing.Any]]
         if isinstance(payload, msgspec.Raw):
             # Members don't carry the guild ID, so read it first; msgspec skips the rest of the payload.
             guild_id = structs.convert(payload, _GuildIdPayload, self._app).guild_id
+            chunk = structs.convert(payload, _MemberChunkPayload[msgspec.Raw], self._app, guild_id=guild_id)
         else:
             guild_id = snowflakes.Snowflake(payload["guild_id"])
+            chunk = structs.convert(payload, _MemberChunkPayload[dict[str, typing.Any]], self._app, guild_id=guild_id)
 
-        chunk = structs.convert(payload, _MemberChunkPayload, self._app, guild_id=guild_id)
-        presences = {
-            snowflakes.Snowflake(p["user"]["id"]): self._app.entity_factory.deserialize_member_presence(
-                p, guild_id=guild_id
-            )
-            for p in chunk.presences
-        }
+        presences = (
+            self._app.entity_factory.deserialize_member_presence(presence, guild_id=guild_id)
+            for presence in chunk.presences
+        )
         return shard_events.MemberChunkEvent(
             app=self._app,
             shard=shard,
@@ -960,7 +972,7 @@ class EventFactoryImpl(event_factory.EventFactory):
             chunk_index=chunk.chunk_index,
             chunk_count=chunk.chunk_count,
             not_found=chunk.not_found,
-            presences=presences,
+            presences={presence.user_id: presence for presence in presences},
             nonce=chunk.nonce,
         )
 

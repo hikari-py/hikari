@@ -24,6 +24,7 @@ import datetime
 import typing
 
 import mock
+import msgspec
 import pytest
 
 from hikari import applications as application_models
@@ -62,6 +63,10 @@ from hikari.interactions import component_interactions
 from hikari.interactions import modal_interactions
 from hikari.internal import structs
 from tests.hikari import hikari_test_helpers
+
+
+def _maybe_raw(payload: typing.Any, as_raw: bool) -> typing.Any:
+    return msgspec.Raw(msgspec.json.encode(payload)) if as_raw else payload
 
 
 @pytest.fixture
@@ -7764,10 +7769,11 @@ class TestEntityFactoryImpl:
     # PRESENCE MODELS #
     ###################
 
+    @pytest.mark.parametrize("as_raw", [False, True])
     def test_deserialize_member_presence(
-        self, entity_factory_impl, mock_app, member_presence_payload, custom_emoji_payload, user_payload
+        self, entity_factory_impl, mock_app, member_presence_payload, custom_emoji_payload, user_payload, as_raw
     ):
-        presence = entity_factory_impl.deserialize_member_presence(member_presence_payload)
+        presence = entity_factory_impl.deserialize_member_presence(_maybe_raw(member_presence_payload, as_raw))
         assert presence.app is mock_app
         assert presence.user_id == 115590097100865541
         assert presence.guild_id == 44004040
@@ -7821,17 +7827,21 @@ class TestEntityFactoryImpl:
         assert activity.buttons == ["owo", "no"]
         assert isinstance(presence, presence_models.MemberPresence)
 
+    @pytest.mark.parametrize("as_raw", [False, True])
     def test_deserialize_member_presence_with_unset_fields(
-        self, entity_factory_impl, user_payload, presence_activity_payload
+        self, entity_factory_impl, user_payload, presence_activity_payload, as_raw
     ):
         presence = entity_factory_impl.deserialize_member_presence(
-            {
-                "user": {"id": "42"},
-                "game": presence_activity_payload,
-                "status": "dnd",
-                "activities": [],
-                "client_status": {},
-            },
+            _maybe_raw(
+                {
+                    "user": {"id": "42"},
+                    "game": presence_activity_payload,
+                    "status": "dnd",
+                    "activities": [],
+                    "client_status": {},
+                },
+                as_raw,
+            ),
             guild_id=snowflakes.Snowflake(9654234123),
         )
         assert presence.guild_id == snowflakes.Snowflake(9654234123)
@@ -7841,16 +7851,20 @@ class TestEntityFactoryImpl:
         assert presence.client_status.web is presence_models.Status.OFFLINE
         assert presence.client_status.vr is presence_models.Status.OFFLINE
 
-    def test_deserialize_member_presence_with_unset_activity_fields(self, entity_factory_impl, user_payload):
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_member_presence_with_unset_activity_fields(self, entity_factory_impl, user_payload, as_raw):
         presence = entity_factory_impl.deserialize_member_presence(
-            {
-                "user": user_payload,
-                "game": None,
-                "guild_id": "44004040",
-                "status": "dnd",
-                "activities": [{"name": "an activity", "type": 1, "created_at": 1584996792798}],
-                "client_status": {},
-            }
+            _maybe_raw(
+                {
+                    "user": user_payload,
+                    "game": None,
+                    "guild_id": "44004040",
+                    "status": "dnd",
+                    "activities": [{"name": "an activity", "type": 1, "created_at": 1584996792798}],
+                    "client_status": {},
+                },
+                as_raw,
+            )
         )
         assert len(presence.activities) == 1
         activity = presence.activities[0]
@@ -7867,38 +7881,46 @@ class TestEntityFactoryImpl:
         assert activity.flags is None
         assert activity.buttons == []
 
-    def test_deserialize_member_presence_with_null_activity_fields(self, entity_factory_impl, user_payload):
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_member_presence_with_null_activity_fields(self, entity_factory_impl, user_payload, as_raw):
         presence = entity_factory_impl.deserialize_member_presence(
-            {
-                "user": user_payload,
-                "game": None,
-                "guild_id": "44004040",
-                "status": "dnd",
-                "activities": [
-                    {
-                        "name": "an activity",
-                        "type": 1,
-                        "url": None,
-                        "created_at": 1584996792798,
-                        "timestamps": {"start": 1584996792798, "end": 1999999792798},
-                        "application_id": "40404040404040",
-                        "details": None,
-                        "state": None,
-                        "emoji": None,
-                        "party": {"id": "spotify:3234234234", "size": [2, 5]},
-                        "assets": {
-                            "large_image": "34234234234243",
-                            "large_text": "LARGE TEXT",
-                            "small_image": "3939393",
-                            "small_text": "small text",
-                        },
-                        "secrets": {"join": "who's a good secret?", "spectate": "I'm a good secret", "match": "No."},
-                        "instance": True,
-                        "flags": 3,
-                    }
-                ],
-                "client_status": {},
-            }
+            _maybe_raw(
+                {
+                    "user": user_payload,
+                    "game": None,
+                    "guild_id": "44004040",
+                    "status": "dnd",
+                    "activities": [
+                        {
+                            "name": "an activity",
+                            "type": 1,
+                            "url": None,
+                            "created_at": 1584996792798,
+                            "timestamps": {"start": 1584996792798, "end": 1999999792798},
+                            "application_id": "40404040404040",
+                            "details": None,
+                            "state": None,
+                            "emoji": None,
+                            "party": {"id": "spotify:3234234234", "size": [2, 5]},
+                            "assets": {
+                                "large_image": "34234234234243",
+                                "large_text": "LARGE TEXT",
+                                "small_image": "3939393",
+                                "small_text": "small text",
+                            },
+                            "secrets": {
+                                "join": "who's a good secret?",
+                                "spectate": "I'm a good secret",
+                                "match": "No.",
+                            },
+                            "instance": True,
+                            "flags": 3,
+                        }
+                    ],
+                    "client_status": {},
+                },
+                as_raw,
+            )
         )
         assert len(presence.activities) == 1
         activity = presence.activities[0]
@@ -7907,33 +7929,39 @@ class TestEntityFactoryImpl:
         assert activity.state is None
         assert activity.emoji is None
 
-    def test_deserialize_member_presence_with_unset_activity_sub_fields(self, entity_factory_impl, user_payload):
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_member_presence_with_unset_activity_sub_fields(
+        self, entity_factory_impl, user_payload, as_raw
+    ):
         presence = entity_factory_impl.deserialize_member_presence(
-            {
-                "user": user_payload,
-                "game": None,
-                "guild_id": "44004040",
-                "status": "dnd",
-                "activities": [
-                    {
-                        "name": "an activity",
-                        "type": 1,
-                        "url": "https://69.420.owouwunyaa",
-                        "created_at": 1584996792798,
-                        "timestamps": {},
-                        "application_id": "40404040404040",
-                        "details": "They are doing stuff",
-                        "state": "STATED",
-                        "emoji": None,
-                        "party": {},
-                        "assets": {},
-                        "secrets": {},
-                        "instance": True,
-                        "flags": 3,
-                    }
-                ],
-                "client_status": {},
-            }
+            _maybe_raw(
+                {
+                    "user": user_payload,
+                    "game": None,
+                    "guild_id": "44004040",
+                    "status": "dnd",
+                    "activities": [
+                        {
+                            "name": "an activity",
+                            "type": 1,
+                            "url": "https://69.420.owouwunyaa",
+                            "created_at": 1584996792798,
+                            "timestamps": {},
+                            "application_id": "40404040404040",
+                            "details": "They are doing stuff",
+                            "state": "STATED",
+                            "emoji": None,
+                            "party": {},
+                            "assets": {},
+                            "secrets": {},
+                            "instance": True,
+                            "flags": 3,
+                        }
+                    ],
+                    "client_status": {},
+                },
+                as_raw,
+            )
         )
         activity = presence.activities[0]
         # ActivityTimestamps

@@ -643,23 +643,29 @@ class TestEventFactoryImpl:
         assert event.shard is mock_shard
         assert event.integration is mock_app.entity_factory.deserialize_integration.return_value
 
-    def test_deserialize_presence_update_event_with_only_user_id(self, event_factory, mock_app, mock_shard):
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_presence_update_event_with_only_user_id(
+        self, event_factory, mock_app, mock_shard, as_raw: bool
+    ):
         mock_payload = {"user": {"id": "1231312"}}
         mock_old_presence = object()
         mock_app.entity_factory.deserialize_member_presence.return_value = mock.Mock(app=mock_app)
 
-        event = event_factory.deserialize_presence_update_event(
-            mock_shard, mock_payload, old_presence=mock_old_presence
-        )
+        payload = msgspec.Raw(msgspec.json.encode(mock_payload)) if as_raw else mock_payload
 
-        mock_app.entity_factory.deserialize_member_presence.assert_called_once_with(mock_payload)
+        event = event_factory.deserialize_presence_update_event(mock_shard, payload, old_presence=mock_old_presence)
+
+        mock_app.entity_factory.deserialize_member_presence.assert_called_once_with(payload)
         assert isinstance(event, guild_events.PresenceUpdateEvent)
         assert event.shard is mock_shard
         assert event.old_presence is mock_old_presence
         assert event.user is None
         assert event.presence is mock_app.entity_factory.deserialize_member_presence.return_value
 
-    def test_deserialize_presence_update_event_with_full_user_object(self, event_factory, mock_app, mock_shard):
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_presence_update_event_with_full_user_object(
+        self, event_factory, mock_app, mock_shard, as_raw: bool
+    ):
         mock_payload = {
             "user": {
                 "id": "1231312",
@@ -676,11 +682,11 @@ class TestEventFactoryImpl:
         }
         mock_old_presence = mock.Mock(app=mock_app)
 
-        event = event_factory.deserialize_presence_update_event(
-            mock_shard, mock_payload, old_presence=mock_old_presence
-        )
+        payload = msgspec.Raw(msgspec.json.encode(mock_payload)) if as_raw else mock_payload
 
-        mock_app.entity_factory.deserialize_member_presence.assert_called_once_with(mock_payload)
+        event = event_factory.deserialize_presence_update_event(mock_shard, payload, old_presence=mock_old_presence)
+
+        mock_app.entity_factory.deserialize_member_presence.assert_called_once_with(payload)
         assert isinstance(event, guild_events.PresenceUpdateEvent)
         assert event.shard is mock_shard
         assert event.old_presence is mock_old_presence
@@ -699,16 +705,19 @@ class TestEventFactoryImpl:
 
         assert event.presence is mock_app.entity_factory.deserialize_member_presence.return_value
 
-    def test_deserialize_presence_update_event_with_partial_user_object(self, event_factory, mock_app, mock_shard):
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_presence_update_event_with_partial_user_object(
+        self, event_factory, mock_app, mock_shard, as_raw: bool
+    ):
         mock_payload = {"user": {"id": "1231312", "e": "OK"}}
         mock_old_presence = object()
         mock_app.entity_factory.deserialize_member_presence.return_value = mock.Mock(app=mock_app)
 
-        event = event_factory.deserialize_presence_update_event(
-            mock_shard, mock_payload, old_presence=mock_old_presence
-        )
+        payload = msgspec.Raw(msgspec.json.encode(mock_payload)) if as_raw else mock_payload
 
-        mock_app.entity_factory.deserialize_member_presence.assert_called_once_with(mock_payload)
+        event = event_factory.deserialize_presence_update_event(mock_shard, payload, old_presence=mock_old_presence)
+
+        mock_app.entity_factory.deserialize_member_presence.assert_called_once_with(payload)
         assert isinstance(event, guild_events.PresenceUpdateEvent)
         assert event.shard is mock_shard
         assert event.old_presence is mock_old_presence
@@ -1439,12 +1448,14 @@ class TestEventFactoryImpl:
             "nonce": "OKOKOKOK",
         }
 
+        mock_app.entity_factory.deserialize_member_presence.return_value = mock.Mock(user_id=43123123)
+
         event = event_factory.deserialize_guild_member_chunk_event(
             mock_shard, msgspec.Raw(msgspec.json.encode(payload)) if as_raw else payload
         )
 
         mock_app.entity_factory.deserialize_member_presence.assert_called_once_with(
-            presence_payload, guild_id=123432123
+            msgspec.Raw(msgspec.json.encode(presence_payload)) if as_raw else presence_payload, guild_id=123432123
         )
         assert isinstance(event, shard_events.MemberChunkEvent)
         assert event.app is mock_app

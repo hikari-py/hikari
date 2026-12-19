@@ -806,15 +806,23 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://discord.com/developers/docs/topics/gateway-events#message-reaction-remove-emoji for more info."""
         self.dispatch(self._event_factory.deserialize_message_reaction_remove_emoji_event(shard, payload))
 
-    @event_manager_base.filtered(guild_events.PresenceUpdateEvent, config.CacheComponents.PRESENCES)
-    def on_presence_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    @event_manager_base.filtered(guild_events.PresenceUpdateEvent, config.CacheComponents.PRESENCES, accepts_raw=True)
+    def on_presence_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#presence-update for more info."""
         old: presences_.MemberPresence | None = None
 
         if self._cache:
-            old = self._cache.get_presence(
-                snowflakes.Snowflake(payload["guild_id"]), snowflakes.Snowflake(payload["user"]["id"])
-            )
+            if isinstance(payload, msgspec.Raw):
+                ids = _MEMBER_IDS_DECODER.decode(payload)
+                guild_id, user_id = ids.guild_id, ids.user.id
+            else:
+                guild_id, user_id = (
+                    snowflakes.Snowflake(payload["guild_id"]),
+                    snowflakes.Snowflake(payload["user"]["id"]),
+                )
+            old = self._cache.get_presence(guild_id, user_id)
 
         event = self._event_factory.deserialize_presence_update_event(shard, payload, old_presence=old)
 

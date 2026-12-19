@@ -28,6 +28,8 @@ import datetime
 import logging
 import typing
 
+import msgspec
+
 from hikari import applications as application_models
 from hikari import audit_logs as audit_log_models
 from hikari import auto_mod as auto_mod_models
@@ -68,8 +70,6 @@ from hikari.internal import time
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
-    import msgspec
-
     ValueT = typing.TypeVar("ValueT")
     EntityT = typing.TypeVar("EntityT")
     UndefinedSnowflakeMapping = undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, EntityT]]
@@ -80,9 +80,7 @@ if typing.TYPE_CHECKING:
     ThreadChannelT = typing.TypeVar("ThreadChannelT", bound=channel_models.GuildThreadChannel)
     InviteT = typing.TypeVar("InviteT", bound=invite_models.Invite)
     InteractionT = typing.TypeVar("InteractionT", bound=base_interactions.PartialInteraction)
-    EmojiModelT = typing.TypeVar(
-        "EmojiModelT", presence_models.RichActivity, component_models.ButtonComponent, component_models.SelectMenuOption
-    )
+    EmojiModelT = typing.TypeVar("EmojiModelT", component_models.ButtonComponent, component_models.SelectMenuOption)
 
 
 _LOGGER: typing.Final[logging.Logger] = logging.getLogger("hikari.entity_factory")
@@ -170,6 +168,99 @@ def _application_payload(payload: data_binding.JSONObject) -> data_binding.JSONO
 
 def _guild_payload(payload: data_binding.JSONObject) -> data_binding.JSONObject:
     return {**payload, "incidents_data": payload.get("incidents_data") or {}}
+
+
+def _from_millis(millis: int | None) -> datetime.datetime | None:
+    return None if millis is None else time.unix_epoch_to_datetime(millis)
+
+
+class _UserIdPayload(msgspec.Struct):
+    id: snowflakes.Snowflake
+
+
+class _ActivityTimestampsPayload(msgspec.Struct, kw_only=True):
+    start: int | None = None
+    end: int | None = None
+
+
+class _ActivityPartyPayload(msgspec.Struct, kw_only=True):
+    id: str | None = None
+    size: tuple[int, int] | None = None
+
+
+class _RichActivityPayload(msgspec.Struct, kw_only=True):
+    # Discord sends millisecond timestamps, the party size as a pair and the application ID outside the assets.
+    name: str
+    type: presence_models.ActivityType = presence_models.ActivityType.PLAYING
+    created_at: int
+    state: str | None = None
+    url: str | None = None
+    timestamps: _ActivityTimestampsPayload | None = None
+    application_id: snowflakes.Snowflake | None = None
+    details: str | None = None
+    emoji: dict[str, typing.Any] | None = None
+    party: _ActivityPartyPayload | None = None
+    assets: presence_models.ActivityAssets | None = None
+    secrets: presence_models.ActivitySecret | None = None
+    instance: bool | None = None
+    flags: presence_models.ActivityFlag | None = None
+    buttons: list[str] = msgspec.field(default_factory=list[str])
+
+    def build(self, factory: EntityFactoryImpl) -> presence_models.RichActivity:
+        timestamps = party = None
+        if self.timestamps is not None:
+            timestamps = presence_models.ActivityTimestamps(
+                start=_from_millis(self.timestamps.start), end=_from_millis(self.timestamps.end)
+            )
+
+        if self.party is not None:
+            current_size, max_size = self.party.size or (None, None)
+            party = presence_models.ActivityParty(id=self.party.id, current_size=current_size, max_size=max_size)
+
+        return presence_models.RichActivity(
+            name=self.name,
+            state=self.state,
+            url=self.url,
+            type=self.type,
+            created_at=time.unix_epoch_to_datetime(self.created_at),
+            timestamps=timestamps,
+            application_id=self.application_id,
+            details=self.details,
+            emoji=factory.deserialize_emoji(self.emoji) if self.emoji else None,
+            party=party,
+            assets=None if self.assets is None else self.assets.replace(application_id=self.application_id),
+            secrets=self.secrets,
+            is_instance=self.instance,
+            flags=self.flags,
+            buttons=self.buttons,
+        )
+
+
+class _MemberPresencePayload(msgspec.Struct, kw_only=True):
+    user: _UserIdPayload
+    guild_id: snowflakes.Snowflake | None = None
+    status: presence_models.Status
+    activities: list[_RichActivityPayload]
+    client_status: presence_models.ClientStatus
+
+    def build(
+        self, factory: EntityFactoryImpl, guild_id: undefined.UndefinedOr[snowflakes.Snowflake]
+    ) -> presence_models.MemberPresence:
+        if guild_id is undefined.UNDEFINED:
+            if self.guild_id is None:
+                msg = "guild_id"
+                raise KeyError(msg)
+
+            guild_id = self.guild_id
+
+        return presence_models.MemberPresence(
+            app=factory.app,
+            user_id=self.user.id,
+            guild_id=guild_id,
+            visible_status=self.status,
+            activities=[activity.build(factory) for activity in self.activities],
+            client_status=self.client_status,
+        )
 
 
 class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
@@ -2111,40 +2202,14 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     # PRESENCE MODELS #
     ###################
 
-    def _deserialize_rich_activity(self, payload: data_binding.JSONObject) -> presence_models.RichActivity:
-        # Discord sends millisecond timestamps, the party size as a pair and the application ID outside the assets.
-        activity = {**payload, "created_at": time.unix_epoch_to_datetime(payload["created_at"])}
-
-        if "timestamps" in payload:
-            activity["timestamps"] = {
-                key: time.unix_epoch_to_datetime(value)
-                for key, value in payload["timestamps"].items()
-                if key in {"start", "end"}
-            }
-
-        if "party" in payload and "size" in (party := payload["party"]):
-            current_size, max_size = party["size"]
-            activity["party"] = {**party, "current_size": current_size, "max_size": max_size}
-
-        if "assets" in payload:
-            activity["assets"] = {**payload["assets"], "application_id": payload.get("application_id")}
-
-        return self._convert_with_emoji(activity, presence_models.RichActivity)
-
     @typing_extensions.override
     def deserialize_member_presence(
         self,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> presence_models.MemberPresence:
-        payload = {
-            **payload,
-            "user_id": payload["user"]["id"],
-            "guild_id": payload["guild_id"] if guild_id is undefined.UNDEFINED else guild_id,
-            "activities": [self._deserialize_rich_activity(activity) for activity in payload["activities"]],
-        }
-        return structs.convert(payload, presence_models.MemberPresence, self._app)
+        return structs.convert(payload, _MemberPresencePayload, self._app).build(self, guild_id)
 
     ##########################
     # SCHEDULED EVENT MODELS #

@@ -1773,7 +1773,7 @@ class EntityFactory(abc.ABC):
     @abc.abstractmethod
     def deserialize_member_presence(
         self,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> presence_models.MemberPresence:

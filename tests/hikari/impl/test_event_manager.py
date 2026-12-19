@@ -1398,6 +1398,23 @@ class TestEventManagerImpl:
         )
         event_manager_impl.dispatch.assert_called_once_with(event)
 
+    def test_on_presence_update_stateful_with_raw_payload(self, event_manager_impl, shard, event_factory):
+        payload = msgspec.Raw(b'{"user": {"id": "123", "username": "x"}, "guild_id": "456", "activities": []}')
+        old_presence = object()
+        event = mock.Mock(presence=mock.Mock(visible_status=presences.Status.ONLINE))
+        event_factory.deserialize_presence_update_event.return_value = event
+        event_manager_impl._cache.get_presence.return_value = old_presence
+
+        event_manager_impl.on_presence_update(shard, payload)
+
+        event_manager_impl._cache.get_presence.assert_called_once_with(456, 123)
+        event_factory.deserialize_presence_update_event.assert_called_once_with(
+            shard, payload, old_presence=old_presence
+        )
+
+    def test_on_presence_update_accepts_raw(self, event_manager_impl):
+        assert event_manager_impl.on_presence_update.__accepts_raw__ is True
+
     def test_on_presence_update_stateful_delete(self, event_manager_impl, shard, event_factory):
         payload = {"user": {"id": 123}, "guild_id": 456}
         old_presence = object()

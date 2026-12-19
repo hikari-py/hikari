@@ -642,7 +642,7 @@ class EventFactory(abc.ABC):
     def deserialize_presence_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_presence: presences_models.MemberPresence | None = None,
     ) -> guild_events.PresenceUpdateEvent:
