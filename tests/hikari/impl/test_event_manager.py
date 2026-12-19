@@ -1328,6 +1328,21 @@ class TestEventManagerImpl:
         event_factory.deserialize_message_update_event.assert_called_once_with(shard, payload, old_message=old_message)
         event_manager_impl.dispatch.assert_called_once_with(event)
 
+    def test_on_message_update_stateful_with_raw_payload(self, event_manager_impl, shard, event_factory):
+        payload = msgspec.Raw(b'{"content": "hi", "id": "123", "channel_id": "456"}')
+        old_message = object()
+        event_factory.deserialize_message_update_event.return_value = mock.Mock(message=mock.Mock())
+        event_manager_impl._cache.get_message.return_value = old_message
+
+        event_manager_impl.on_message_update(shard, payload)
+
+        event_manager_impl._cache.get_message.assert_called_once_with(123)
+        event_factory.deserialize_message_update_event.assert_called_once_with(shard, payload, old_message=old_message)
+
+    def test_on_message_create_and_update_accept_raw(self, event_manager_impl):
+        assert event_manager_impl.on_message_create.__accepts_raw__ is True
+        assert event_manager_impl.on_message_update.__accepts_raw__ is True
+
     def test_on_message_update_stateless(self, stateless_event_manager_impl, shard, event_factory):
         payload = {"id": 123}
 

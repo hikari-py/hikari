@@ -705,7 +705,7 @@ class EventFactoryImpl(event_factory.EventFactory):
 
     @typing_extensions.override
     def deserialize_message_create_event(
-        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> message_events.MessageCreateEvent:
         message = self._app.entity_factory.deserialize_message(payload)
 
@@ -718,7 +718,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_message_update_event(
         self,
         shard: gateway_shard.GatewayShard,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         old_message: messages_models.PartialMessage | None = None,
     ) -> message_events.MessageUpdateEvent:

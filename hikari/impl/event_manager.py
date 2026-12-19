@@ -73,15 +73,16 @@ if typing.TYPE_CHECKING:
 _LOGGER: typing.Final[logging.Logger] = logging.getLogger("hikari.event_manager")
 
 
-class _UserId(msgspec.Struct):
+class _Id(msgspec.Struct):
     id: snowflakes.Snowflake
 
 
 class _MemberIds(msgspec.Struct):
     guild_id: snowflakes.Snowflake
-    user: _UserId
+    user: _Id
 
 
+_ID_DECODER: typing.Final = msgspec.json.Decoder(_Id, dec_hook=structs.dec_hook)
 _MEMBER_IDS_DECODER: typing.Final = msgspec.json.Decoder(_MemberIds, dec_hook=structs.dec_hook)
 
 _GUILD_COLLECTIONS: typing.Final = frozenset(
@@ -753,9 +754,13 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         self.dispatch(event)
 
     @event_manager_base.filtered(
-        (message_events.GuildMessageCreateEvent, message_events.DMMessageCreateEvent), config.CacheComponents.MESSAGES
+        (message_events.GuildMessageCreateEvent, message_events.DMMessageCreateEvent),
+        config.CacheComponents.MESSAGES,
+        accepts_raw=True,
     )
-    def on_message_create(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    def on_message_create(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#message-create for more info."""
         event = self._event_factory.deserialize_message_create_event(shard, payload)
 
@@ -765,11 +770,21 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         self.dispatch(event)
 
     @event_manager_base.filtered(
-        (message_events.GuildMessageUpdateEvent, message_events.DMMessageUpdateEvent), config.CacheComponents.MESSAGES
+        (message_events.GuildMessageUpdateEvent, message_events.DMMessageUpdateEvent),
+        config.CacheComponents.MESSAGES,
+        accepts_raw=True,
     )
-    def on_message_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
+    def on_message_update(
+        self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#message-update for more info."""
-        old = self._cache.get_message(snowflakes.Snowflake(payload["id"])) if self._cache else None
+        old = None
+        if self._cache:
+            if isinstance(payload, msgspec.Raw):
+                message_id = _ID_DECODER.decode(payload).id
+            else:
+                message_id = snowflakes.Snowflake(payload["id"])
+            old = self._cache.get_message(message_id)
         event = self._event_factory.deserialize_message_update_event(shard, payload, old_message=old)
 
         if self._cache:
