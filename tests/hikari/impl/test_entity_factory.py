@@ -3476,6 +3476,18 @@ class TestEntityFactoryImpl:
         assert emoji.is_animated is False
         assert emoji.name is None
 
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_known_custom_emojis(self, entity_factory_impl, known_custom_emoji_payload, as_raw):
+        guild_id = snowflakes.Snowflake(1235123)
+        emojis = entity_factory_impl.deserialize_known_custom_emojis(
+            _maybe_raw([known_custom_emoji_payload], as_raw), guild_id=guild_id
+        )
+
+        assert emojis == [
+            entity_factory_impl.deserialize_known_custom_emoji(known_custom_emoji_payload, guild_id=guild_id)
+        ]
+        assert emojis[0].guild_id == guild_id
+
     def test_deserialize_known_custom_emoji(
         self, entity_factory_impl, mock_app, user_payload, known_custom_emoji_payload
     ):
@@ -3801,6 +3813,22 @@ class TestEntityFactoryImpl:
         assert type(role) is guild_models.Role
         assert role.guild_id == guild_id
         assert role.app is entity_factory_impl.app
+
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_roles(self, entity_factory_impl, guild_role_payload, as_raw):
+        guild_id = snowflakes.Snowflake(76534453)
+        roles = entity_factory_impl.deserialize_roles(_maybe_raw([guild_role_payload], as_raw), guild_id=guild_id)
+
+        assert roles == [entity_factory_impl.deserialize_role(guild_role_payload, guild_id=guild_id)]
+        assert type(roles[0]) is guild_models.Role
+
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_members(self, entity_factory_impl, member_payload, as_raw):
+        guild_id = snowflakes.Snowflake(76534453)
+        members = entity_factory_impl.deserialize_members(_maybe_raw([member_payload], as_raw), guild_id=guild_id)
+
+        assert members == [entity_factory_impl.deserialize_member(member_payload, guild_id=guild_id)]
+        assert members[0].guild_id == guild_id
 
     def test_deserialize_role(self, entity_factory_impl, mock_app, guild_role_payload):
         guild_role = entity_factory_impl.deserialize_role(guild_role_payload, guild_id=snowflakes.Snowflake(76534453))
@@ -7659,6 +7687,14 @@ class TestEntityFactoryImpl:
         assert message_snapshot.role_mention_ids == []
         assert message_snapshot.components == []
         assert message_snapshot.edited_timestamp is None
+
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_messages(self, entity_factory_impl, message_payload, as_raw):
+        messages = entity_factory_impl.deserialize_messages(_maybe_raw([message_payload, message_payload], as_raw))
+
+        expected = entity_factory_impl.deserialize_message(message_payload)
+        assert [msgspec.structs.asdict(message) for message in messages] == [msgspec.structs.asdict(expected)] * 2
+        assert all(type(message) is message_models.Message for message in messages)
 
     def test_deserialize_message(
         self,

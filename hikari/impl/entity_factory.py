@@ -2431,11 +2431,17 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     @typing_extensions.override
     def deserialize_known_custom_emoji(
         self,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> emoji_models.KnownCustomEmoji:
         return structs.convert(payload, emoji_models.KnownCustomEmoji, self._app, guild_id=guild_id or None)
+
+    @typing_extensions.override
+    def deserialize_known_custom_emojis(
+        self, payload: data_binding.JSONArray | msgspec.Raw, *, guild_id: snowflakes.Snowflake
+    ) -> typing.Sequence[emoji_models.KnownCustomEmoji]:
+        return structs.convert(payload, list[emoji_models.KnownCustomEmoji], self._app, guild_id=guild_id)
 
     @typing_extensions.override
     def deserialize_emoji(
@@ -2527,10 +2533,22 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         )
 
     @typing_extensions.override
+    def deserialize_members(
+        self, payload: data_binding.JSONArray | msgspec.Raw, *, guild_id: snowflakes.Snowflake
+    ) -> typing.Sequence[guild_models.Member]:
+        return structs.convert(payload, list[guild_models.Member], self._app, guild_id=guild_id)
+
+    @typing_extensions.override
     def deserialize_role(
         self, payload: data_binding.JSONObject | msgspec.Raw, *, guild_id: snowflakes.Snowflake
     ) -> guild_models.Role:
         return structs.convert(payload, _RoleWire, self._app, guild_id=guild_id)
+
+    @typing_extensions.override
+    def deserialize_roles(
+        self, payload: data_binding.JSONArray | msgspec.Raw, *, guild_id: snowflakes.Snowflake
+    ) -> typing.Sequence[guild_models.Role]:
+        return structs.convert(payload, list[_RoleWire], self._app, guild_id=guild_id)
 
     @typing_extensions.override
     def deserialize_partial_integration(self, payload: data_binding.JSONObject) -> guild_models.PartialIntegration:
@@ -3008,7 +3026,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     def _convert_wire(
         self,
-        payload: data_binding.JSONObject | msgspec.Raw,
+        payload: data_binding.JSONObject | data_binding.JSONArray | msgspec.Raw,
         tp: type[ValueT],
         *,
         guild_id: snowflakes.Snowflake | None = None,
@@ -3057,6 +3075,12 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     @typing_extensions.override
     def deserialize_message(self, payload: data_binding.JSONObject | msgspec.Raw) -> message_models.Message:
         return self._convert_wire(payload, _MessageWire)
+
+    @typing_extensions.override
+    def deserialize_messages(
+        self, payload: data_binding.JSONArray | msgspec.Raw
+    ) -> typing.Sequence[message_models.Message]:
+        return self._convert_wire(payload, list[_MessageWire])
 
     @typing_extensions.override
     def deserialize_message_search_result(self, payload: data_binding.JSONObject) -> message_models.MessageSearchResult:

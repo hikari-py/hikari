@@ -73,6 +73,8 @@ import copy
 import dataclasses
 import typing
 
+import msgspec
+
 from hikari import auto_mod
 from hikari import channels
 from hikari import commands
@@ -126,7 +128,8 @@ if typing.TYPE_CHECKING:
             json: data_binding.JSONObjectBuilder | data_binding.JSONArray | None = None,
             reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
             auth: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
-        ) -> data_binding.JSONObject | data_binding.JSONArray | None: ...
+            raw_response: bool = False,
+        ) -> data_binding.JSONObject | data_binding.JSONArray | msgspec.Raw | None: ...
 
     _GuildThreadChannelT_co = typing.TypeVar(
         "_GuildThreadChannelT_co", bound=channels.GuildThreadChannel, covariant=True
@@ -407,16 +410,17 @@ class MessageIterator(iterators.BufferedLazyIterator["messages.Message"]):
         query.put(self._direction, self._first_id)
         query.put("limit", 100)
 
-        chunk = await self._request_call(compiled_route=self._route, query=query)
-        assert isinstance(chunk, list)
+        chunk = await self._request_call(compiled_route=self._route, query=query, raw_response=True)
+        assert isinstance(chunk, msgspec.Raw)
+        messages = list(self._entity_factory.deserialize_messages(chunk))
 
-        if not chunk:
+        if not messages:
             return None
         if self._direction == "after":
-            chunk.reverse()
+            messages.reverse()
 
-        self._first_id = chunk[-1]["id"]
-        return (self._entity_factory.deserialize_message(m) for m in chunk)
+        self._first_id = str(messages[-1].id)
+        return (message for message in messages)
 
 
 # We use an explicit forward reference for this, since this breaks potential
@@ -678,15 +682,15 @@ class MemberIterator(iterators.BufferedLazyIterator["guilds.Member"]):
         query.put("after", self._first_id)
         query.put("limit", 1000)
 
-        chunk = await self._request_call(compiled_route=self._route, query=query)
-        assert isinstance(chunk, list)
+        chunk = await self._request_call(compiled_route=self._route, query=query, raw_response=True)
+        assert isinstance(chunk, msgspec.Raw)
+        members = self._entity_factory.deserialize_members(chunk, guild_id=self._guild_id)
 
-        if not chunk:
+        if not members:
             return None
 
-        self._first_id = chunk[-1]["user"]["id"]
-
-        return (self._entity_factory.deserialize_member(m, guild_id=self._guild_id) for m in chunk)
+        self._first_id = str(members[-1].user.id)
+        return (member for member in members)
 
 
 # We use an explicit forward reference for this, since this breaks potential

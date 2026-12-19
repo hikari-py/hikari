@@ -991,7 +991,7 @@ class EntityFactory(abc.ABC):
     @abc.abstractmethod
     def deserialize_known_custom_emoji(
         self,
-        payload: data_binding.JSONObject,
+        payload: data_binding.JSONObject | msgspec.Raw,
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> emoji_models.KnownCustomEmoji:
@@ -1014,6 +1014,25 @@ class EntityFactory(abc.ABC):
         -------
         hikari.emojis.KnownCustomEmoji
             The deserialized "known custom emoji" object.
+        """
+
+    @abc.abstractmethod
+    def deserialize_known_custom_emojis(
+        self, payload: data_binding.JSONArray | msgspec.Raw, *, guild_id: snowflakes.Snowflake
+    ) -> typing.Sequence[emoji_models.KnownCustomEmoji]:
+        """Parse a raw payload from Discord into a sequence of known custom emoji objects.
+
+        Parameters
+        ----------
+        payload
+            The JSON array payload to deserialize.
+        guild_id
+            The ID of the guild these emojis belong to.
+
+        Returns
+        -------
+        typing.Sequence[hikari.emojis.KnownCustomEmoji]
+            The deserialized "known custom emoji" objects.
         """
 
     @abc.abstractmethod
@@ -1155,6 +1174,25 @@ class EntityFactory(abc.ABC):
         """
 
     @abc.abstractmethod
+    def deserialize_members(
+        self, payload: data_binding.JSONArray | msgspec.Raw, *, guild_id: snowflakes.Snowflake
+    ) -> typing.Sequence[guild_models.Member]:
+        """Parse a raw payload from Discord into a sequence of member objects.
+
+        Parameters
+        ----------
+        payload
+            The JSON array payload to deserialize.
+        guild_id
+            The ID of the guild these members belong to.
+
+        Returns
+        -------
+        typing.Sequence[hikari.guilds.Member]
+            The deserialized member objects.
+        """
+
+    @abc.abstractmethod
     def deserialize_role(
         self, payload: data_binding.JSONObject | msgspec.Raw, *, guild_id: snowflakes.Snowflake
     ) -> guild_models.Role:
@@ -1173,6 +1211,25 @@ class EntityFactory(abc.ABC):
         -------
         hikari.guilds.Role
             The deserialized role object.
+        """
+
+    @abc.abstractmethod
+    def deserialize_roles(
+        self, payload: data_binding.JSONArray | msgspec.Raw, *, guild_id: snowflakes.Snowflake
+    ) -> typing.Sequence[guild_models.Role]:
+        """Parse a raw payload from Discord into a sequence of role objects.
+
+        Parameters
+        ----------
+        payload
+            The JSON array payload to deserialize.
+        guild_id
+            The ID of the guild these roles belong to.
+
+        Returns
+        -------
+        typing.Sequence[hikari.guilds.Role]
+            The deserialized role objects.
         """
 
     @abc.abstractmethod
@@ -1756,6 +1813,23 @@ class EntityFactory(abc.ABC):
         -------
         hikari.messages.Message
             The deserialized message object.
+        """
+
+    @abc.abstractmethod
+    def deserialize_messages(
+        self, payload: data_binding.JSONArray | msgspec.Raw
+    ) -> typing.Sequence[message_models.Message]:
+        """Parse a raw payload from Discord into a sequence of message objects.
+
+        Parameters
+        ----------
+        payload
+            The JSON array payload to deserialize.
+
+        Returns
+        -------
+        typing.Sequence[hikari.messages.Message]
+            The deserialized message objects.
         """
 
     @abc.abstractmethod

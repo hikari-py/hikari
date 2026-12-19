@@ -30,6 +30,7 @@ import typing
 
 import aiohttp
 import mock
+import msgspec
 import pytest
 
 from hikari import applications
@@ -72,6 +73,10 @@ from tests.hikari import hikari_test_helpers
 #################
 # _RESTProvider #
 #################
+
+
+def _raw_json(payload: typing.Any) -> msgspec.Raw:
+    return msgspec.Raw(msgspec.json.encode(payload))
 
 
 class TestRestProvider:
@@ -2338,6 +2343,26 @@ class TestRESTClientImplAsync:
         assert (await rest_client._request(route)) == {"something": None}
 
     @hikari_test_helpers.timeout()
+    async def test_request_when_raw_response(self, rest_client):
+        class StubResponse:
+            status = http.HTTPStatus.OK
+            content_type = rest._APPLICATION_JSON
+            reason = "cause why not"
+            headers = {"HEADER": "value"}
+
+            async def read(self):
+                return b'{"something": null}'
+
+        route = routes.Route("GET", "/something/{channel}/somewhere").compile(channel=123)
+        rest_client._client_session.request.return_value = StubResponse()
+        rest_client._parse_ratelimits = mock.AsyncMock(return_value=None)
+
+        response = await rest_client._request(route, raw_response=True)
+
+        assert isinstance(response, msgspec.Raw)
+        assert bytes(response) == b'{"something": null}'
+
+    @hikari_test_helpers.timeout()
     async def test_request_when_response_is_not_JSON(self, rest_client):
         class StubResponse:
             status = http.HTTPStatus.IM_USED
@@ -3074,12 +3099,12 @@ class TestRESTClientImplAsync:
     async def test_fetch_message(self, rest_client):
         message_obj = mock.Mock()
         expected_route = routes.GET_CHANNEL_MESSAGE.compile(channel=123, message=456)
-        rest_client._request = mock.AsyncMock(return_value={"id": "456"})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"id": "456"}))
         rest_client._entity_factory.deserialize_message = mock.Mock(return_value=message_obj)
 
         assert await rest_client.fetch_message(StubModel(123), StubModel(456)) is message_obj
-        rest_client._request.assert_awaited_once_with(expected_route)
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"id": "456"})
+        rest_client._request.assert_awaited_once_with(expected_route, raw_response=True)
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"id": "456"}))
 
     async def test_create_message_when_form(self, rest_client: rest.RESTClientImpl):
         attachment_obj = object()
@@ -3094,7 +3119,7 @@ class TestRESTClientImplAsync:
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.POST_CHANNEL_MESSAGES.compile(channel=123456789)
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, mock_form))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.create_message(
             StubModel(123456789),
@@ -3143,8 +3168,8 @@ class TestRESTClientImplAsync:
             b'{"testing":"ensure_in_test","message_reference":{"message_id":"987654321","fail_if_not_exists":false}}',
             content_type="application/json",
         )
-        rest_client._request.assert_awaited_once_with(expected_route, form_builder=mock_form)
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._request.assert_awaited_once_with(expected_route, form_builder=mock_form, raw_response=True)
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_create_message_when_no_form(self, rest_client):
         attachment_obj = object()
@@ -3157,7 +3182,7 @@ class TestRESTClientImplAsync:
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.POST_CHANNEL_MESSAGES.compile(channel=123456789)
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, None))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.create_message(
             StubModel(123456789),
@@ -3206,8 +3231,9 @@ class TestRESTClientImplAsync:
                 "testing": "ensure_in_test",
                 "message_reference": {"message_id": "987654321", "fail_if_not_exists": False},
             },
+            raw_response=True,
         )
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_create_voice_message(self, rest_client):
         expected_route = routes.POST_CHANNEL_MESSAGES.compile(channel=123456789)
@@ -3215,7 +3241,7 @@ class TestRESTClientImplAsync:
         reply_obj = StubModel(987654321)
         mock_form = mock.Mock()
         mock_body = data_binding.JSONObjectBuilder()
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
         rest_client._build_voice_message_payload = mock.Mock(return_value=(mock_body, mock_form))
 
         returned = await rest_client.create_voice_message(
@@ -3240,11 +3266,11 @@ class TestRESTClientImplAsync:
             reply_must_exist=False,
         )
 
-        rest_client._request.assert_awaited_once_with(expected_route, form_builder=mock_form)
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._request.assert_awaited_once_with(expected_route, form_builder=mock_form, raw_response=True)
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_forward_message_id(self, rest_client):
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 1239})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 1239}))
         expected_route = routes.POST_CHANNEL_MESSAGES.compile(channel=1234)
         m = await rest_client.forward_message(channel_to=1234, message=123, channel_from=12345)
         assert m is rest_client._entity_factory.deserialize_message.return_value
@@ -3257,11 +3283,12 @@ class TestRESTClientImplAsync:
                     "type": message_models.MessageReferenceType.FORWARD,
                 }
             },
+            raw_response=True,
         )
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 1239})
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 1239}))
 
     async def test_forward_partial_message(self, rest_client):
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 1239})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 1239}))
         expected_route = routes.POST_CHANNEL_MESSAGES.compile(channel=1234)
         m = mock.Mock(
             spec=message_models.PartialMessage,
@@ -3280,8 +3307,9 @@ class TestRESTClientImplAsync:
                     "type": message_models.MessageReferenceType.FORWARD,
                 }
             },
+            raw_response=True,
         )
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 1239})
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 1239}))
 
     async def test_forward_fails_with_no_channel(self, rest_client):
         rest_client._request = mock.AsyncMock(return_value={"message_id": 1239})
@@ -3292,7 +3320,7 @@ class TestRESTClientImplAsync:
         )
 
     async def test_create_voice_message_no_flags(self, rest_client):
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
         returned = await rest_client.create_voice_message(
             StubModel(123456789), attachment=object(), waveform="AAA", duration=3
         )
@@ -3304,15 +3332,15 @@ class TestRESTClientImplAsync:
         expected_route = routes.POST_CHANNEL_CROSSPOST.compile(channel=444432, message=12353234)
         mock_message = object()
         rest_client._entity_factory.deserialize_message = mock.Mock(return_value=mock_message)
-        rest_client._request = mock.AsyncMock(return_value={"id": "93939383883", "content": "foobar"})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"id": "93939383883", "content": "foobar"}))
 
         result = await rest_client.crosspost_message(StubModel(444432), StubModel(12353234))
 
         assert result is mock_message
         rest_client._entity_factory.deserialize_message.assert_called_once_with(
-            {"id": "93939383883", "content": "foobar"}
+            _raw_json({"id": "93939383883", "content": "foobar"})
         )
-        rest_client._request.assert_awaited_once_with(expected_route)
+        rest_client._request.assert_awaited_once_with(expected_route, raw_response=True)
 
     async def test_edit_message_when_form(self, rest_client):
         attachment_obj = object()
@@ -3326,7 +3354,7 @@ class TestRESTClientImplAsync:
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.PATCH_CHANNEL_MESSAGE.compile(channel=123456789, message=987654321)
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, mock_form))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.edit_message(
             StubModel(123456789),
@@ -3363,8 +3391,8 @@ class TestRESTClientImplAsync:
         mock_form.add_field.assert_called_once_with(
             "payload_json", b'{"testing":"ensure_in_test"}', content_type="application/json"
         )
-        rest_client._request.assert_awaited_once_with(expected_route, form_builder=mock_form)
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._request.assert_awaited_once_with(expected_route, form_builder=mock_form, raw_response=True)
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_edit_message_when_no_form(self, rest_client):
         attachment_obj = object()
@@ -3377,7 +3405,7 @@ class TestRESTClientImplAsync:
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.PATCH_CHANNEL_MESSAGE.compile(channel=123456789, message=987654321)
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, None))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.edit_message(
             StubModel(123456789),
@@ -3411,8 +3439,10 @@ class TestRESTClientImplAsync:
             role_mentions=[1234],
             edit=True,
         )
-        rest_client._request.assert_awaited_once_with(expected_route, json={"testing": "ensure_in_test"})
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._request.assert_awaited_once_with(
+            expected_route, json={"testing": "ensure_in_test"}, raw_response=True
+        )
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_follow_channel(self, rest_client):
         expected_route = routes.POST_CHANNEL_FOLLOWERS.compile(channel=3333)
@@ -3806,7 +3836,7 @@ class TestRESTClientImplAsync:
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.POST_WEBHOOK_WITH_TOKEN.compile(webhook=432, token="hi, im a token")
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, mock_form))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.execute_webhook(
             webhook,
@@ -3850,9 +3880,13 @@ class TestRESTClientImplAsync:
             content_type="application/json",
         )
         rest_client._request.assert_awaited_once_with(
-            expected_route, form_builder=mock_form, query={"wait": "true", "with_components": "true"}, auth=None
+            expected_route,
+            form_builder=mock_form,
+            query={"wait": "true", "with_components": "true"},
+            auth=None,
+            raw_response=True,
         )
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_execute_webhook_when_form_and_thread(self, rest_client):
         mock_form = mock.Mock()
@@ -3860,7 +3894,7 @@ class TestRESTClientImplAsync:
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.POST_WEBHOOK_WITH_TOKEN.compile(webhook=432, token="hi, im a token")
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, mock_form))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.execute_webhook(
             432, "hi, im a token", content="new content", thread=StubModel(1234543123)
@@ -3890,15 +3924,16 @@ class TestRESTClientImplAsync:
             form_builder=mock_form,
             query={"wait": "true", "with_components": "true", "thread_id": "1234543123"},
             auth=None,
+            raw_response=True,
         )
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_execute_webhook_when_no_form(self, rest_client):
         mock_body = data_binding.JSONObjectBuilder()
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.POST_WEBHOOK_WITH_TOKEN.compile(webhook=432, token="hi, im a token")
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, None))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.execute_webhook(
             432, "hi, im a token", content="new content", thread=StubModel(2134312123)
@@ -3925,8 +3960,9 @@ class TestRESTClientImplAsync:
             json={"testing": "ensure_in_test"},
             query={"wait": "true", "with_components": "true", "thread_id": "2134312123"},
             auth=None,
+            raw_response=True,
         )
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_execute_webhook_when_thread_and_no_form(self, rest_client):
         attachment_obj = object()
@@ -3940,7 +3976,7 @@ class TestRESTClientImplAsync:
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.POST_WEBHOOK_WITH_TOKEN.compile(webhook=432, token="hi, im a token")
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, None))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.execute_webhook(
             432,
@@ -3983,8 +4019,9 @@ class TestRESTClientImplAsync:
             json={"testing": "ensure_in_test", "username": "davfsa", "avatar_url": "https://website.com/davfsa_logo"},
             query={"wait": "true", "with_components": "true"},
             auth=None,
+            raw_response=True,
         )
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_execute_webhook_voice_message(self, rest_client):
         webhook = 432
@@ -3993,7 +4030,7 @@ class TestRESTClientImplAsync:
         attachment_obj = object()
         mock_form = mock.Mock()
         mock_body = data_binding.JSONObjectBuilder()
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
         rest_client._build_voice_message_payload = mock.Mock(return_value=(mock_body, mock_form))
 
         await rest_client.execute_webhook_voice_message(
@@ -4005,25 +4042,25 @@ class TestRESTClientImplAsync:
         )
 
         rest_client._request.assert_awaited_once_with(
-            expected_route, form_builder=mock_form, query={"wait": "true"}, auth=None
+            expected_route, form_builder=mock_form, query={"wait": "true"}, auth=None, raw_response=True
         )
 
     @pytest.mark.parametrize("webhook", [mock.Mock(webhooks.ExecutableWebhook, webhook_id=432), 432])
     async def test_fetch_webhook_message(self, rest_client, webhook):
         message_obj = object()
         expected_route = routes.GET_WEBHOOK_MESSAGE.compile(webhook=432, token="hi, im a token", message=456)
-        rest_client._request = mock.AsyncMock(return_value={"id": "456"})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"id": "456"}))
         rest_client._entity_factory.deserialize_message = mock.Mock(return_value=message_obj)
 
         assert await rest_client.fetch_webhook_message(webhook, "hi, im a token", StubModel(456)) is message_obj
 
-        rest_client._request.assert_awaited_once_with(expected_route, auth=None, query={})
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"id": "456"})
+        rest_client._request.assert_awaited_once_with(expected_route, auth=None, query={}, raw_response=True)
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"id": "456"}))
 
     async def test_fetch_webhook_message_when_thread(self, rest_client):
         message_obj = object()
         expected_route = routes.GET_WEBHOOK_MESSAGE.compile(webhook=43234312, token="hi, im a token", message=456)
-        rest_client._request = mock.AsyncMock(return_value={"id": "456"})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"id": "456"}))
         rest_client._entity_factory.deserialize_message = mock.Mock(return_value=message_obj)
 
         result = await rest_client.fetch_webhook_message(
@@ -4031,8 +4068,10 @@ class TestRESTClientImplAsync:
         )
 
         assert result is message_obj
-        rest_client._request.assert_awaited_once_with(expected_route, auth=None, query={"thread_id": "54123123"})
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"id": "456"})
+        rest_client._request.assert_awaited_once_with(
+            expected_route, auth=None, query={"thread_id": "54123123"}, raw_response=True
+        )
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"id": "456"}))
 
     @pytest.mark.parametrize("webhook", [mock.Mock(webhooks.ExecutableWebhook, webhook_id=432), 432])
     async def test_edit_webhook_message_when_form(self, rest_client, webhook):
@@ -4047,7 +4086,7 @@ class TestRESTClientImplAsync:
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.PATCH_WEBHOOK_MESSAGE.compile(webhook=432, token="hi, im a token", message=456)
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, mock_form))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.edit_webhook_message(
             webhook,
@@ -4083,9 +4122,9 @@ class TestRESTClientImplAsync:
             "payload_json", b'{"testing":"ensure_in_test"}', content_type="application/json"
         )
         rest_client._request.assert_awaited_once_with(
-            expected_route, form_builder=mock_form, query={"with_components": "true"}, auth=None
+            expected_route, form_builder=mock_form, query={"with_components": "true"}, auth=None, raw_response=True
         )
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_edit_webhook_message_when_form_and_thread(self, rest_client):
         mock_form = mock.Mock()
@@ -4093,7 +4132,7 @@ class TestRESTClientImplAsync:
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.PATCH_WEBHOOK_MESSAGE.compile(webhook=12354123, token="hi, im a token", message=456)
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, mock_form))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.edit_webhook_message(
             12354123, "hi, im a token", StubModel(456), content="new content", thread=StubModel(123543123)
@@ -4121,8 +4160,9 @@ class TestRESTClientImplAsync:
             form_builder=mock_form,
             query={"with_components": "true", "thread_id": "123543123"},
             auth=None,
+            raw_response=True,
         )
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_edit_webhook_message_when_no_form(self, rest_client: rest_api.RESTClient):
         attachment_obj = object()
@@ -4135,7 +4175,7 @@ class TestRESTClientImplAsync:
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.PATCH_WEBHOOK_MESSAGE.compile(webhook=432, token="hi, im a token", message=456)
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, None))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.edit_webhook_message(
             432,
@@ -4168,16 +4208,20 @@ class TestRESTClientImplAsync:
             edit=True,
         )
         rest_client._request.assert_awaited_once_with(
-            expected_route, json={"testing": "ensure_in_test"}, query={"with_components": "true"}, auth=None
+            expected_route,
+            json={"testing": "ensure_in_test"},
+            query={"with_components": "true"},
+            auth=None,
+            raw_response=True,
         )
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_edit_webhook_message_when_thread_and_no_form(self, rest_client: rest_api.RESTClient):
         mock_body = data_binding.JSONObjectBuilder()
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.PATCH_WEBHOOK_MESSAGE.compile(webhook=432, token="hi, im a token", message=456)
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, None))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.edit_webhook_message(
             432, "hi, im a token", StubModel(456), content="new content", thread=StubModel(2346523432)
@@ -4202,8 +4246,9 @@ class TestRESTClientImplAsync:
             json={"testing": "ensure_in_test"},
             query={"with_components": "true", "thread_id": "2346523432"},
             auth=None,
+            raw_response=True,
         )
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     @pytest.mark.parametrize("webhook", [mock.Mock(webhooks.ExecutableWebhook, webhook_id=123), 123])
     async def test_delete_webhook_message(self, rest_client, webhook):
@@ -4765,27 +4810,28 @@ class TestRESTClientImplAsync:
     async def test_fetch_emoji(self, rest_client):
         emoji = StubModel(456)
         expected_route = routes.GET_GUILD_EMOJI.compile(emoji=456, guild=123)
-        rest_client._request = mock.AsyncMock(return_value={"id": "456"})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"id": "456"}))
         rest_client._entity_factory.deserialize_known_custom_emoji = mock.Mock(return_value=emoji)
 
         assert await rest_client.fetch_emoji(StubModel(123), StubModel(456)) is emoji
 
-        rest_client._request.assert_awaited_once_with(expected_route)
-        rest_client._entity_factory.deserialize_known_custom_emoji.assert_called_once_with({"id": "456"}, guild_id=123)
+        rest_client._request.assert_awaited_once_with(expected_route, raw_response=True)
+        rest_client._entity_factory.deserialize_known_custom_emoji.assert_called_once_with(
+            _raw_json({"id": "456"}), guild_id=123
+        )
 
     async def test_fetch_guild_emojis(self, rest_client):
         emoji1 = StubModel(456)
         emoji2 = StubModel(789)
         expected_route = routes.GET_GUILD_EMOJIS.compile(guild=123)
-        rest_client._request = mock.AsyncMock(return_value=[{"id": "456"}, {"id": "789"}])
-        rest_client._entity_factory.deserialize_known_custom_emoji = mock.Mock(side_effect=[emoji1, emoji2])
+        rest_client._request = mock.AsyncMock(return_value=_raw_json([{"id": "456"}, {"id": "789"}]))
+        rest_client._entity_factory.deserialize_known_custom_emojis = mock.Mock(return_value=[emoji1, emoji2])
 
         assert await rest_client.fetch_guild_emojis(StubModel(123)) == [emoji1, emoji2]
 
-        rest_client._request.assert_awaited_once_with(expected_route)
-        assert rest_client._entity_factory.deserialize_known_custom_emoji.call_count == 2
-        rest_client._entity_factory.deserialize_known_custom_emoji.assert_has_calls(
-            [mock.call({"id": "456"}, guild_id=123), mock.call({"id": "789"}, guild_id=123)]
+        rest_client._request.assert_awaited_once_with(expected_route, raw_response=True)
+        rest_client._entity_factory.deserialize_known_custom_emojis.assert_called_once_with(
+            _raw_json([{"id": "456"}, {"id": "789"}]), guild_id=123
         )
 
     async def test_create_emoji(self, rest_client, file_resource_patch):
@@ -5019,13 +5065,13 @@ class TestRESTClientImplAsync:
         guild = StubModel(1234)
         expected_route = routes.GET_GUILD.compile(guild=123)
         expected_query = {"with_counts": "true"}
-        rest_client._request = mock.AsyncMock(return_value={"id": "1234"})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"id": "1234"}))
         rest_client._entity_factory.deserialize_rest_guild = mock.Mock(return_value=guild)
 
         assert await rest_client.fetch_guild(StubModel(123)) is guild
 
-        rest_client._request.assert_awaited_once_with(expected_route, query=expected_query)
-        rest_client._entity_factory.deserialize_rest_guild.assert_called_once_with({"id": "1234"})
+        rest_client._request.assert_awaited_once_with(expected_route, query=expected_query, raw_response=True)
+        rest_client._entity_factory.deserialize_rest_guild.assert_called_once_with(_raw_json({"id": "1234"}))
 
     async def test_fetch_guild_preview(self, rest_client):
         guild_preview = StubModel(1234)
@@ -5946,13 +5992,13 @@ class TestRESTClientImplAsync:
     async def test_fetch_member(self, rest_client):
         member = StubModel(789)
         expected_route = routes.GET_GUILD_MEMBER.compile(guild=123, user=456)
-        rest_client._request = mock.AsyncMock(return_value={"id": "789"})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"id": "789"}))
         rest_client._entity_factory.deserialize_member = mock.Mock(return_value=member)
 
         assert await rest_client.fetch_member(StubModel(123), StubModel(456)) == member
 
-        rest_client._request.assert_awaited_once_with(expected_route)
-        rest_client._entity_factory.deserialize_member.assert_called_once_with({"id": "789"}, guild_id=123)
+        rest_client._request.assert_awaited_once_with(expected_route, raw_response=True)
+        rest_client._entity_factory.deserialize_member.assert_called_once_with(_raw_json({"id": "789"}), guild_id=123)
 
     async def test_fetch_member_permissions(self, rest_client):
         expected_route = routes.GET_GUILD_MEMBER_PERMISSIONS.compile(guild=123, user=456)
@@ -5979,13 +6025,15 @@ class TestRESTClientImplAsync:
         member = StubModel(645234123)
         expected_route = routes.GET_GUILD_MEMBERS_SEARCH.compile(guild=645234123)
         expected_query = {"query": "a name", "limit": "1000"}
-        rest_client._request = mock.AsyncMock(return_value=[{"id": "764435"}])
-        rest_client._entity_factory.deserialize_member = mock.Mock(return_value=member)
+        rest_client._request = mock.AsyncMock(return_value=_raw_json([{"id": "764435"}]))
+        rest_client._entity_factory.deserialize_members = mock.Mock(return_value=[member])
 
         assert await rest_client.search_members(StubModel(645234123), "a name") == [member]
 
-        rest_client._entity_factory.deserialize_member.assert_called_once_with({"id": "764435"}, guild_id=645234123)
-        rest_client._request.assert_awaited_once_with(expected_route, query=expected_query)
+        rest_client._entity_factory.deserialize_members.assert_called_once_with(
+            _raw_json([{"id": "764435"}]), guild_id=645234123
+        )
+        rest_client._request.assert_awaited_once_with(expected_route, query=expected_query, raw_response=True)
 
     async def test_search_messages(self, rest_client):
         expected_route = routes.GET_GUILD_MESSAGES_SEARCH.compile(guild=645234123)
@@ -6386,15 +6434,14 @@ class TestRESTClientImplAsync:
         role1 = StubModel(456)
         role2 = StubModel(789)
         expected_route = routes.GET_GUILD_ROLES.compile(guild=123)
-        rest_client._request = mock.AsyncMock(return_value=[{"id": "456"}, {"id": "789"}])
-        rest_client._entity_factory.deserialize_role = mock.Mock(side_effect=[role1, role2])
+        rest_client._request = mock.AsyncMock(return_value=_raw_json([{"id": "456"}, {"id": "789"}]))
+        rest_client._entity_factory.deserialize_roles = mock.Mock(return_value=[role1, role2])
 
         assert await rest_client.fetch_roles(StubModel(123)) == [role1, role2]
 
-        rest_client._request.assert_awaited_once_with(expected_route)
-        assert rest_client._entity_factory.deserialize_role.call_count == 2
-        rest_client._entity_factory.deserialize_role.assert_has_calls(
-            [mock.call({"id": "456"}, guild_id=123), mock.call({"id": "789"}, guild_id=123)]
+        rest_client._request.assert_awaited_once_with(expected_route, raw_response=True)
+        rest_client._entity_factory.deserialize_roles.assert_called_once_with(
+            _raw_json([{"id": "456"}, {"id": "789"}]), guild_id=123
         )
 
     async def test_create_role(self, rest_client, file_resource_patch):
@@ -7322,13 +7369,13 @@ class TestRESTClientImplAsync:
 
     async def test_fetch_interaction_response(self, rest_client):
         expected_route = routes.GET_INTERACTION_RESPONSE.compile(webhook=1235432, token="go homo or go gnomo")
-        rest_client._request = mock.AsyncMock(return_value={"id": "94949494949"})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"id": "94949494949"}))
 
         result = await rest_client.fetch_interaction_response(StubModel(1235432), "go homo or go gnomo")
 
         assert result is rest_client._entity_factory.deserialize_message.return_value
         rest_client._entity_factory.deserialize_message.assert_called_once_with(rest_client._request.return_value)
-        rest_client._request.assert_awaited_once_with(expected_route, auth=None)
+        rest_client._request.assert_awaited_once_with(expected_route, auth=None, raw_response=True)
 
     async def test_create_interaction_response_when_form(self, rest_client):
         attachment_obj = object()
@@ -7475,7 +7522,7 @@ class TestRESTClientImplAsync:
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.PATCH_INTERACTION_RESPONSE.compile(webhook=432, token="some token")
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, mock_form))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.edit_interaction_response(
             StubModel(432),
@@ -7509,8 +7556,10 @@ class TestRESTClientImplAsync:
         mock_form.add_field.assert_called_once_with(
             "payload_json", b'{"testing":"ensure_in_test"}', content_type="application/json"
         )
-        rest_client._request.assert_awaited_once_with(expected_route, form_builder=mock_form, auth=None)
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._request.assert_awaited_once_with(
+            expected_route, form_builder=mock_form, auth=None, raw_response=True
+        )
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_edit_interaction_response_when_no_form(self, rest_client):
         attachment_obj = object()
@@ -7523,7 +7572,7 @@ class TestRESTClientImplAsync:
         mock_body.put("testing", "ensure_in_test")
         expected_route = routes.PATCH_INTERACTION_RESPONSE.compile(webhook=432, token="some token")
         rest_client._build_message_payload = mock.Mock(return_value=(mock_body, None))
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
 
         returned = await rest_client.edit_interaction_response(
             StubModel(432),
@@ -7554,8 +7603,10 @@ class TestRESTClientImplAsync:
             role_mentions=[1234],
             edit=True,
         )
-        rest_client._request.assert_awaited_once_with(expected_route, json={"testing": "ensure_in_test"}, auth=None)
-        rest_client._entity_factory.deserialize_message.assert_called_once_with({"message_id": 123})
+        rest_client._request.assert_awaited_once_with(
+            expected_route, json={"testing": "ensure_in_test"}, auth=None, raw_response=True
+        )
+        rest_client._entity_factory.deserialize_message.assert_called_once_with(_raw_json({"message_id": 123}))
 
     async def test_edit_interaction_voice_message_response(self, rest_client):
         interaction = StubModel(432)
@@ -7564,7 +7615,7 @@ class TestRESTClientImplAsync:
         attachment_obj = object()
         mock_form = mock.Mock()
         mock_body = data_binding.JSONObjectBuilder()
-        rest_client._request = mock.AsyncMock(return_value={"message_id": 123})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"message_id": 123}))
         rest_client._build_voice_message_payload = mock.Mock(return_value=(mock_body, mock_form))
 
         await rest_client.edit_interaction_voice_message_response(
@@ -7575,7 +7626,9 @@ class TestRESTClientImplAsync:
             attachment=attachment_obj, waveform="AAA", duration=3
         )
 
-        rest_client._request.assert_awaited_once_with(expected_route, form_builder=mock_form, auth=None)
+        rest_client._request.assert_awaited_once_with(
+            expected_route, form_builder=mock_form, auth=None, raw_response=True
+        )
 
     async def test_delete_interaction_response(self, rest_client):
         expected_route = routes.DELETE_INTERACTION_RESPONSE.compile(webhook=1235431, token="go homo now")
@@ -8226,13 +8279,13 @@ class TestRESTClientImplAsync:
 
         message_obj = mock.Mock()
 
-        rest_client._request = mock.AsyncMock(return_value={"id": "398475938475"})
+        rest_client._request = mock.AsyncMock(return_value=_raw_json({"id": "398475938475"}))
 
         rest_client._entity_factory.deserialize_message = mock.Mock(return_value=message_obj)
 
         response = await rest_client.end_poll(StubModel(45874392), StubModel(398475938475))
 
-        rest_client._request.assert_awaited_once_with(expected_route)
+        rest_client._request.assert_awaited_once_with(expected_route, raw_response=True)
 
         assert response is message_obj
 

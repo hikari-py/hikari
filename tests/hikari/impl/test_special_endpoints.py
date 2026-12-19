@@ -23,6 +23,7 @@ from __future__ import annotations
 import typing
 
 import mock
+import msgspec
 import pytest
 
 from hikari import applications
@@ -415,52 +416,42 @@ class TestOwnGuildIterator:
         mock_request.assert_awaited_once_with(compiled_route=expected_route, query=query)
 
 
+def _raw_json(payload: typing.Any) -> msgspec.Raw:
+    return msgspec.Raw(msgspec.json.encode(payload))
+
+
+def _member(user_id: int) -> mock.Mock:
+    return mock.Mock(user=mock.Mock(id=snowflakes.Snowflake(user_id)))
+
+
 class TestMemberIterator:
     @pytest.mark.asyncio
     async def test_aiter(self):
         expected_route = routes.GET_GUILD_MEMBERS.compile(guild=10000)
         mock_entity_factory = mock.Mock()
-        mock_payload_1 = {"user": {"id": "45234"}}
-        mock_payload_2 = {"user": {"id": "452745"}}
-        mock_payload_3 = {"user": {"id": "45237656"}}
-        mock_payload_4 = {"user": {"id": "452345666"}}
-        mock_payload_5 = {"user": {"id": "4523456744"}}
-        mock_result_1 = mock.Mock()
-        mock_result_2 = mock.Mock()
-        mock_result_3 = mock.Mock()
-        mock_result_4 = mock.Mock()
-        mock_result_5 = mock.Mock()
-        mock_entity_factory.deserialize_member.side_effect = [
-            mock_result_1,
-            mock_result_2,
-            mock_result_3,
-            mock_result_4,
-            mock_result_5,
-        ]
-        mock_request = mock.AsyncMock(
-            side_effect=[[mock_payload_1, mock_payload_2, mock_payload_3], [mock_payload_4, mock_payload_5], []]
-        )
+        chunks = [[_member(45234), _member(452745), _member(45237656)], [_member(452345666), _member(4523456744)], []]
+        mock_entity_factory.deserialize_members.side_effect = chunks
+        payloads = [_raw_json([1, 2, 3]), _raw_json([4, 5]), _raw_json([])]
+        mock_request = mock.AsyncMock(side_effect=payloads)
         iterator = special_endpoints.MemberIterator(
             entity_factory=mock_entity_factory, request_call=mock_request, guild=10000
         )
 
         result = await iterator
 
-        assert result == [mock_result_1, mock_result_2, mock_result_3, mock_result_4, mock_result_5]
-        mock_entity_factory.deserialize_member.assert_has_calls(
-            [
-                mock.call(mock_payload_1, guild_id=10000),
-                mock.call(mock_payload_2, guild_id=10000),
-                mock.call(mock_payload_3, guild_id=10000),
-                mock.call(mock_payload_4, guild_id=10000),
-                mock.call(mock_payload_5, guild_id=10000),
-            ]
+        assert result == [*chunks[0], *chunks[1]]
+        mock_entity_factory.deserialize_members.assert_has_calls(
+            [mock.call(payload, guild_id=10000) for payload in payloads]
         )
         mock_request.assert_has_awaits(
             [
-                mock.call(compiled_route=expected_route, query={"limit": "1000"}),
-                mock.call(compiled_route=expected_route, query={"after": "45237656", "limit": "1000"}),
-                mock.call(compiled_route=expected_route, query={"after": "4523456744", "limit": "1000"}),
+                mock.call(compiled_route=expected_route, query={"limit": "1000"}, raw_response=True),
+                mock.call(
+                    compiled_route=expected_route, query={"after": "45237656", "limit": "1000"}, raw_response=True
+                ),
+                mock.call(
+                    compiled_route=expected_route, query={"after": "4523456744", "limit": "1000"}, raw_response=True
+                ),
             ]
         )
 
@@ -468,25 +459,50 @@ class TestMemberIterator:
     async def test_aiter_when_first_id(self):
         expected_route = routes.GET_GUILD_MEMBERS.compile(guild=10000)
         mock_entity_factory = mock.Mock()
-        mock_payload_1 = {"user": {"id": "45234"}}
-        mock_payload_2 = {"user": {"id": "452745"}}
-        mock_result_1 = mock.Mock()
-        mock_result_2 = mock.Mock()
-        mock_entity_factory.deserialize_member.side_effect = [mock_result_1, mock_result_2]
-        mock_request = mock.AsyncMock(side_effect=[[mock_payload_1, mock_payload_2], []])
+        chunk = [_member(45234), _member(452745)]
+        mock_entity_factory.deserialize_members.side_effect = [chunk, []]
+        mock_request = mock.AsyncMock(side_effect=[_raw_json([1, 2]), _raw_json([])])
         iterator = special_endpoints.MemberIterator(
             entity_factory=mock_entity_factory, request_call=mock_request, guild=10000, first_id="123321"
         )
 
         result = await iterator
 
-        assert result == [mock_result_1, mock_result_2]
+        assert result == chunk
         mock_request.assert_has_awaits(
             [
-                mock.call(compiled_route=expected_route, query={"after": "123321", "limit": "1000"}),
-                mock.call(compiled_route=expected_route, query={"after": "452745", "limit": "1000"}),
+                mock.call(compiled_route=expected_route, query={"after": "123321", "limit": "1000"}, raw_response=True),
+                mock.call(compiled_route=expected_route, query={"after": "452745", "limit": "1000"}, raw_response=True),
             ]
         )
+
+
+class TestMessageIterator:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("direction", ["before", "after"])
+    async def test_aiter(self, direction):
+        expected_route = routes.GET_CHANNEL_MESSAGES.compile(channel=10000)
+        mock_entity_factory = mock.Mock()
+        messages_ = {i: mock.Mock(id=snowflakes.Snowflake(i)) for i in (1, 2, 3)}
+        chunk = [messages_[3], messages_[2], messages_[1]] if direction == "before" else [messages_[3], messages_[2]]
+        rest = [] if direction == "before" else [messages_[1]]
+        mock_entity_factory.deserialize_messages.side_effect = [chunk, rest, []][: 3 if rest else 2]
+        mock_request = mock.AsyncMock(side_effect=[_raw_json([0]), _raw_json([0]), _raw_json([])])
+        iterator = special_endpoints.MessageIterator(
+            entity_factory=mock_entity_factory,
+            request_call=mock_request,
+            channel=10000,
+            direction=direction,
+            first_id="0",
+        )
+
+        result = await iterator
+
+        assert [message.id for message in result] == ([3, 2, 1] if direction == "before" else [2, 3, 1])
+        first_ids = [call.kwargs["query"][direction] for call in mock_request.await_args_list]
+        assert first_ids == (["0", "1"] if direction == "before" else ["0", "3", "1"])
+        assert all(call.kwargs["raw_response"] is True for call in mock_request.await_args_list)
+        assert all(call.kwargs["compiled_route"] == expected_route for call in mock_request.await_args_list)
 
 
 class TestGuildBanIterator:

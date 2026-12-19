@@ -43,6 +43,7 @@ import typing
 import urllib.parse
 
 import aiohttp
+import msgspec
 
 from hikari import _about as about
 from hikari import applications
@@ -775,9 +776,11 @@ class RESTClientImpl(rest_api.RESTClient):
         json: data_binding.JSONObjectBuilder | data_binding.JSONArray | None = None,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         auth: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
-    ) -> data_binding.JSONObject | data_binding.JSONArray | None:
+        raw_response: bool = False,
+    ) -> data_binding.JSONObject | data_binding.JSONArray | msgspec.Raw | None:
         # Make a ratelimit-protected HTTP request to a JSON endpoint and expect some form
-        # of JSON response.
+        # of JSON response. `raw_response` leaves the body undecoded, for the entity factory to decode it straight
+        # into models.
         if not self._close_event:
             msg = "Cannot use an inactive REST client"
             raise errors.ComponentStateConflictError(msg)
@@ -908,7 +911,8 @@ class RESTClientImpl(rest_api.RESTClient):
                 if 200 <= response.status < 300:
                     if response.content_type == _APPLICATION_JSON:
                         # Only deserializing here stops Cloudflare shenanigans messing us around.
-                        return data_binding.default_json_loads(await response.read())
+                        body = await response.read()
+                        return msgspec.Raw(body) if raw_response else data_binding.default_json_loads(body)
 
                     real_url = str(response.real_url)
                     msg = f"Expected JSON [{response.content_type=}, {real_url=}]"
@@ -1483,8 +1487,8 @@ class RESTClientImpl(rest_api.RESTClient):
         message: snowflakes.SnowflakeishOr[messages_.PartialMessage],
     ) -> messages_.Message:
         route = routes.GET_CHANNEL_MESSAGE.compile(channel=channel, message=message)
-        response = await self._request(route)
-        assert isinstance(response, dict)
+        response = await self._request(route, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @staticmethod
@@ -1767,11 +1771,11 @@ class RESTClientImpl(rest_api.RESTClient):
             form_builder.add_field(
                 "payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON
             )
-            response = await self._request(route, form_builder=form_builder)
+            response = await self._request(route, form_builder=form_builder, raw_response=True)
         else:
-            response = await self._request(route, json=body)
+            response = await self._request(route, json=body, raw_response=True)
 
-        assert isinstance(response, dict)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
@@ -1800,8 +1804,8 @@ class RESTClientImpl(rest_api.RESTClient):
         )
         form_builder.add_field("payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON)
 
-        response = await self._request(route, form_builder=form_builder)
-        assert isinstance(response, dict)
+        response = await self._request(route, form_builder=form_builder, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
@@ -1812,9 +1816,9 @@ class RESTClientImpl(rest_api.RESTClient):
     ) -> messages_.Message:
         route = routes.POST_CHANNEL_CROSSPOST.compile(channel=channel, message=message)
 
-        response = await self._request(route)
+        response = await self._request(route, raw_response=True)
 
-        assert isinstance(response, dict)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
@@ -1841,9 +1845,9 @@ class RESTClientImpl(rest_api.RESTClient):
         body = data_binding.JSONObjectBuilder()
         body.put("message_reference", message_reference)
 
-        response = await self._request(route, json=body)
+        response = await self._request(route, json=body, raw_response=True)
 
-        assert isinstance(response, dict)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
@@ -1894,11 +1898,11 @@ class RESTClientImpl(rest_api.RESTClient):
             form_builder.add_field(
                 "payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON
             )
-            response = await self._request(route, form_builder=form_builder)
+            response = await self._request(route, form_builder=form_builder, raw_response=True)
         else:
-            response = await self._request(route, json=body)
+            response = await self._request(route, json=body, raw_response=True)
 
-        assert isinstance(response, dict)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
@@ -2190,8 +2194,8 @@ class RESTClientImpl(rest_api.RESTClient):
         body.put("avatar_url", avatar_url, conversion=str)
         form_builder.add_field("payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON)
 
-        response = await self._request(route, form_builder=form_builder, query=query, auth=None)
-        assert isinstance(response, dict)
+        response = await self._request(route, form_builder=form_builder, query=query, auth=None, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
@@ -2252,11 +2256,11 @@ class RESTClientImpl(rest_api.RESTClient):
             form_builder.add_field(
                 "payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON
             )
-            response = await self._request(route, form_builder=form_builder, query=query, auth=None)
+            response = await self._request(route, form_builder=form_builder, query=query, auth=None, raw_response=True)
         else:
-            response = await self._request(route, json=body, query=query, auth=None)
+            response = await self._request(route, json=body, query=query, auth=None, raw_response=True)
 
-        assert isinstance(response, dict)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
@@ -2273,8 +2277,8 @@ class RESTClientImpl(rest_api.RESTClient):
         route = routes.GET_WEBHOOK_MESSAGE.compile(webhook=webhook_id, token=token, message=message)
         query = data_binding.StringMapBuilder()
         query.put("thread_id", thread)
-        response = await self._request(route, auth=None, query=query)
-        assert isinstance(response, dict)
+        response = await self._request(route, auth=None, query=query, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
@@ -2329,11 +2333,11 @@ class RESTClientImpl(rest_api.RESTClient):
             form_builder.add_field(
                 "payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON
             )
-            response = await self._request(route, form_builder=form_builder, query=query, auth=None)
+            response = await self._request(route, form_builder=form_builder, query=query, auth=None, raw_response=True)
         else:
-            response = await self._request(route, json=body, query=query, auth=None)
+            response = await self._request(route, json=body, query=query, auth=None, raw_response=True)
 
-        assert isinstance(response, dict)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
@@ -2846,8 +2850,8 @@ class RESTClientImpl(rest_api.RESTClient):
         emoji: snowflakes.SnowflakeishOr[emojis.CustomEmoji],
     ) -> emojis.KnownCustomEmoji:
         route = routes.GET_GUILD_EMOJI.compile(guild=guild, emoji=emoji)
-        response = await self._request(route)
-        assert isinstance(response, dict)
+        response = await self._request(route, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_known_custom_emoji(response, guild_id=snowflakes.Snowflake(guild))
 
     @typing_extensions.override
@@ -2855,13 +2859,9 @@ class RESTClientImpl(rest_api.RESTClient):
         self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild]
     ) -> typing.Sequence[emojis.KnownCustomEmoji]:
         route = routes.GET_GUILD_EMOJIS.compile(guild=guild)
-        response = await self._request(route)
-        assert isinstance(response, list)
-        guild_id = snowflakes.Snowflake(guild)
-        return [
-            self._entity_factory.deserialize_known_custom_emoji(emoji_payload, guild_id=guild_id)
-            for emoji_payload in response
-        ]
+        response = await self._request(route, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
+        return self._entity_factory.deserialize_known_custom_emojis(response, guild_id=snowflakes.Snowflake(guild))
 
     @typing_extensions.override
     async def create_emoji(
@@ -3090,8 +3090,8 @@ class RESTClientImpl(rest_api.RESTClient):
         route = routes.GET_GUILD.compile(guild=guild)
         query = data_binding.StringMapBuilder()
         query.put("with_counts", True)
-        response = await self._request(route, query=query)
-        assert isinstance(response, dict)
+        response = await self._request(route, query=query, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_rest_guild(response)
 
     @typing_extensions.override
@@ -3848,8 +3848,8 @@ class RESTClientImpl(rest_api.RESTClient):
         self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], user: snowflakes.SnowflakeishOr[users_.PartialUser]
     ) -> guilds.Member:
         route = routes.GET_GUILD_MEMBER.compile(guild=guild, user=user)
-        response = await self._request(route)
-        assert isinstance(response, dict)
+        response = await self._request(route, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_member(response, guild_id=snowflakes.Snowflake(guild))
 
     @typing_extensions.override
@@ -3891,12 +3891,9 @@ class RESTClientImpl(rest_api.RESTClient):
         query = data_binding.StringMapBuilder()
         query.put("query", name)
         query.put("limit", 1000)
-        response = await self._request(route, query=query)
-        assert isinstance(response, list)
-        guild_id = snowflakes.Snowflake(guild)
-        return [
-            self._entity_factory.deserialize_member(member_payload, guild_id=guild_id) for member_payload in response
-        ]
+        response = await self._request(route, query=query, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
+        return self._entity_factory.deserialize_members(response, guild_id=snowflakes.Snowflake(guild))
 
     @typing_extensions.override
     async def search_messages(  # noqa: PLR0913 - Too many arguments
@@ -4233,10 +4230,9 @@ class RESTClientImpl(rest_api.RESTClient):
     @typing_extensions.override
     async def fetch_roles(self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild]) -> typing.Sequence[guilds.Role]:
         route = routes.GET_GUILD_ROLES.compile(guild=guild)
-        response = await self._request(route)
-        assert isinstance(response, list)
-        guild_id = snowflakes.Snowflake(guild)
-        return [self._entity_factory.deserialize_role(role_payload, guild_id=guild_id) for role_payload in response]
+        response = await self._request(route, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
+        return self._entity_factory.deserialize_roles(response, guild_id=snowflakes.Snowflake(guild))
 
     @typing_extensions.override
     async def create_role(
@@ -4912,8 +4908,8 @@ class RESTClientImpl(rest_api.RESTClient):
         self, application: snowflakes.SnowflakeishOr[guilds.PartialApplication], token: str
     ) -> messages_.Message:
         route = routes.GET_INTERACTION_RESPONSE.compile(webhook=application, token=token)
-        response = await self._request(route, auth=None)
-        assert isinstance(response, dict)
+        response = await self._request(route, auth=None, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
@@ -5052,11 +5048,11 @@ class RESTClientImpl(rest_api.RESTClient):
             form_builder.add_field(
                 "payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON
             )
-            response = await self._request(route, form_builder=form_builder, auth=None)
+            response = await self._request(route, form_builder=form_builder, auth=None, raw_response=True)
         else:
-            response = await self._request(route, json=body, auth=None)
+            response = await self._request(route, json=body, auth=None, raw_response=True)
 
-        assert isinstance(response, dict)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
@@ -5075,8 +5071,8 @@ class RESTClientImpl(rest_api.RESTClient):
         )
         form_builder.add_field("payload_json", data_binding.default_json_dumps(body), content_type=_APPLICATION_JSON)
 
-        response = await self._request(route, form_builder=form_builder, auth=None)
-        assert isinstance(response, dict)
+        response = await self._request(route, form_builder=form_builder, auth=None, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
@@ -5589,8 +5585,8 @@ class RESTClientImpl(rest_api.RESTClient):
     ) -> messages_.Message:
         route = routes.POST_EXPIRE_POLL.compile(channel=channel, message=message)
 
-        response = await self._request(route)
-        assert isinstance(response, dict)
+        response = await self._request(route, raw_response=True)
+        assert isinstance(response, msgspec.Raw)
         return self._entity_factory.deserialize_message(response)
 
     @typing_extensions.override
