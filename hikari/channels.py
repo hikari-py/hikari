@@ -194,19 +194,6 @@ class VideoQualityMode(int, enums.Enum):
     """Video quality will be set to 720p."""
 
 
-_DEFAULT_AUTO_ARCHIVE_DURATION: typing.Final[datetime.timedelta] = datetime.timedelta(minutes=1440)
-"""Used when old channels leave `default_auto_archive_duration` out."""
-
-
-def _fix_decoded_minutes(model: structs.Model, name: str, default: datetime.timedelta | None = None) -> None:
-    # Discord sends these durations in minutes, but msgspec reads integers as seconds.
-    if structs.current_context() is None:
-        return
-
-    value = typing.cast("datetime.timedelta | None", getattr(model, name))
-    msgspec.structs.force_setattr(model, name, default if value is None else value * 60)
-
-
 class ChannelFollow(structs.Model, kw_only=True):
     """Relationship between a news channel and a subscriber channel.
 
@@ -270,9 +257,7 @@ class PermissionOverwrite(structs.Model, snowflakes.Unique, kw_only=True):
     """The permissions this overwrite denies."""
 
     def __post_init__(self) -> None:
-        # Decoded values are already typed; coerce the raw ones allowed when constructing this by hand.
-        if structs.current_context() is not None:
-            return
+        # Coerce the raw values allowed when constructing this by hand (a no-op for decoded values).
         msgspec.structs.force_setattr(self, "id", snowflakes.Snowflake(self.id))
         msgspec.structs.force_setattr(self, "type", PermissionOverwriteType(self.type))
         msgspec.structs.force_setattr(self, "allow", permissions.Permissions(self.allow))
@@ -466,17 +451,6 @@ class GuildChannel(PartialChannel, kw_only=True):
     For guild categories this will always be [`None`][].
     """
 
-    def __post_init__(self) -> None:
-        # Discord leaves out the guild ID in GUILD_CREATE, so take it from the decode context.
-        if typing.cast("snowflakes.Snowflake | None", self.guild_id) is not None:
-            return
-        if (context := structs.current_context()) is None:
-            return
-        if context.guild_id is None:
-            msg = "Expected `guild_id` in the payload or the decode context"
-            raise ValueError(msg)
-        msgspec.structs.force_setattr(self, "guild_id", context.guild_id)
-
 
 class PermissibleGuildChannel(GuildChannel, kw_only=True):
     """Base class for all guild channels which have permission overwrites.
@@ -571,11 +545,6 @@ class GuildTextChannel(PermissibleGuildChannel, TextableGuildChannel, kw_only=Tr
     This may be be either 1 hour, 1 day, 3 days or 1 week.
     """
 
-    @typing_extensions.override
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        _fix_decoded_minutes(self, "default_auto_archive_duration", _DEFAULT_AUTO_ARCHIVE_DURATION)
-
 
 class GuildNewsChannel(PermissibleGuildChannel, TextableGuildChannel, kw_only=True):
     """Represents an news channel."""
@@ -604,11 +573,6 @@ class GuildNewsChannel(PermissibleGuildChannel, TextableGuildChannel, kw_only=Tr
 
     This may be be either 1 hour, 1 day, 3 days or 1 week.
     """
-
-    @typing_extensions.override
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        _fix_decoded_minutes(self, "default_auto_archive_duration", _DEFAULT_AUTO_ARCHIVE_DURATION)
 
 
 class GuildVoiceChannel(PermissibleGuildChannel, TextableGuildChannel, kw_only=True):
@@ -827,11 +791,6 @@ class GuildForumChannel(PermissibleGuildChannel, kw_only=True):
     custom emoji's data is not available (e.g. the emoji has been deleted).
     """
 
-    @typing_extensions.override
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        _fix_decoded_minutes(self, "default_auto_archive_duration", _DEFAULT_AUTO_ARCHIVE_DURATION)
-
 
 WebhookChannelT = GuildTextChannel | GuildNewsChannel
 """Union of the channel types which incoming and follower webhooks can be attached to.
@@ -915,9 +874,6 @@ class ThreadMetadata(structs.Model, kw_only=True):
 
     Will be [`None`][] for threads created before 2022-01-09.
     """
-
-    def __post_init__(self) -> None:
-        _fix_decoded_minutes(self, "auto_archive_duration")
 
 
 class GuildThreadChannel(TextableGuildChannel, kw_only=True):
@@ -1131,8 +1087,3 @@ class GuildMediaChannel(PermissibleGuildChannel, kw_only=True):
     of the `hikari.emojis.UnicodeEmoji` or `None` when the relevant
     custom emoji's data is not available (e.g. the emoji has been deleted).
     """
-
-    @typing_extensions.override
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        _fix_decoded_minutes(self, "default_auto_archive_duration", _DEFAULT_AUTO_ARCHIVE_DURATION)

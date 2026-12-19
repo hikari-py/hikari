@@ -135,7 +135,7 @@ class TestDecHook:
 
 class TestConvert:
     def test_renames_and_types(self):
-        thing = structs.convert({"id": "1", "discord_name": "a", "color": 1}, _Thing, app=object())  # type: ignore[arg-type]
+        thing = structs.convert({"id": "1", "discord_name": "a", "color": 1}, _Thing)
 
         assert thing.id == 1
         assert type(thing.id) is int
@@ -143,25 +143,17 @@ class TestConvert:
         assert thing.color is _Color.RED
 
     def test_absent_field_is_undefined(self):
-        thing = structs.convert({"id": "1", "discord_name": "a"}, _Thing, app=object())  # type: ignore[arg-type]
+        thing = structs.convert({"id": "1", "discord_name": "a"}, _Thing)
 
         assert thing.note is undefined.UNDEFINED
 
-    def test_context_is_reset_afterwards(self):
-        structs.convert({"id": "1", "discord_name": "a"}, _Thing, app=object())  # type: ignore[arg-type]
-
-        assert structs.current_context() is None
-
-    def test_context_is_reset_on_error(self):
+    def test_missing_required_field(self):
         with pytest.raises(msgspec.ValidationError):
-            structs.convert({"discord_name": "a"}, _Thing, app=object())  # type: ignore[arg-type]
-
-        assert structs.current_context() is None
+            structs.convert({"discord_name": "a"}, _Thing)
 
     def test_raw_bytes_decode_straight_into_model(self):
-        app = object()
         payload = msgspec.Raw(b'{"thing": {"id": "1", "discord_name": "a"}, "things": []}')
 
-        holder = structs.convert(payload, _Holder, app=app)  # type: ignore[arg-type]
+        holder = structs.convert(payload, _Holder)
 
         assert holder.thing.id == 1

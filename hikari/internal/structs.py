@@ -25,18 +25,16 @@ from __future__ import annotations
 __all__: typing.Sequence[str] = (
     "APP_FIELD",
     "ABCStructMeta",
-    "DecodeContext",
     "Model",
     "convert",
-    "current_context",
     "dec_hook",
-    "load",
+    "fill_guild_id",
+    "fix_member",
     "retype",
     "tag_type_field",
 )
 
 import abc
-import contextvars
 import copy
 import operator
 import typing
@@ -48,6 +46,7 @@ from hikari.internal import typing_extensions
 if typing.TYPE_CHECKING:
     from typing import Self
 
+    from hikari import guilds
     from hikari import snowflakes
     from hikari import traits
     from hikari.internal import data_binding
@@ -95,16 +94,6 @@ class Model(msgspec.Struct, metaclass=ABCStructMeta, frozen=True, kw_only=True):
         return msgspec.structs.replace(self, **changes)
 
 
-class DecodeContext(typing.NamedTuple):
-    """Values that models fill in during decoding because the payload doesn't carry them."""
-
-    app: traits.RESTAware
-    guild_id: snowflakes.Snowflake | None = None
-
-
-_CONTEXT: contextvars.ContextVar[DecodeContext] = contextvars.ContextVar("hikari_decode_context")
-
-
 APP_FIELD: typing.Final = msgspec.field(default=typing.cast("traits.RESTAware", None), name="__hikari_app__")
 """Field spec for `app`. Discord never sends this key, so payloads can't set it."""
 
@@ -127,11 +116,6 @@ def retype(obj: Model, tp: type[Model]) -> None:
     _set_class(obj, tp)
 
 
-def current_context() -> DecodeContext | None:
-    """Return the context of the decode currently running, if any."""
-    return _CONTEXT.get(None)
-
-
 dec_hook: typing.Final = typing.cast("typing.Callable[[type[typing.Any], typing.Any], typing.Any]", operator.call)
 """Decode hikari's scalar types (snowflakes, enums, flags, colors) as `tp(obj)`.
 
@@ -152,38 +136,29 @@ def _decoder_for(tp: type[_T]) -> msgspec.json.Decoder[_T]:
         return decoder
 
 
-def load(payload: data_binding.JSONObject | data_binding.JSONArray | msgspec.Raw, tp: type[_T]) -> _T:
-    """Build `tp` from a decoded JSON payload, or from raw JSON bytes, without a decode context.
-
-    Only for types that hold no models, which is what skips the context's cost.
-    """
+def convert(payload: data_binding.JSONObject | data_binding.JSONArray | msgspec.Raw, tp: type[_T]) -> _T:
+    """Build `tp` from a decoded JSON payload, or from raw JSON bytes without the intermediate dicts."""
     if isinstance(payload, msgspec.Raw):
         return _decoder_for(tp).decode(payload)
     return msgspec.convert(payload, tp, dec_hook=dec_hook, strict=False)
 
 
-def convert(
-    payload: data_binding.JSONObject | data_binding.JSONArray | msgspec.Raw,
-    tp: type[_T],
-    app: traits.RESTAware,
-    *,
-    guild_id: snowflakes.Snowflake | None = None,
-) -> _T:
-    """Build `tp` from a decoded JSON payload, or from raw JSON bytes, filling in what the payload doesn't carry.
+def fix_member(member: guilds.Member, guild_id: snowflakes.Snowflake | None) -> None:
+    """Fill in the guild ID and the @everyone role that Discord leaves out of member payloads."""
+    member_guild_id = typing.cast("snowflakes.Snowflake | None", member.guild_id)
+    if member_guild_id is None:
+        if guild_id is None:
+            msg = "Expected `guild_id` in the payload or passed in"
+            raise ValueError(msg)
+        member_guild_id = guild_id
+        msgspec.structs.force_setattr(member, "guild_id", guild_id)
 
-    Raw bytes are decoded straight into `tp`, without building the intermediate dicts.
-    """
-    context = _CONTEXT.get(None)
-    if context is not None and context.app is app and context.guild_id == guild_id:
-        # A nested convert during a decode with the same context.
-        if isinstance(payload, msgspec.Raw):
-            return _decoder_for(tp).decode(payload)
-        return msgspec.convert(payload, tp, dec_hook=dec_hook, strict=False)
+    if member_guild_id not in member.role_ids:
+        msgspec.structs.force_setattr(member, "role_ids", [*member.role_ids, member_guild_id])
 
-    token = _CONTEXT.set(DecodeContext(app, guild_id))
-    try:
-        if isinstance(payload, msgspec.Raw):
-            return _decoder_for(tp).decode(payload)
-        return msgspec.convert(payload, tp, dec_hook=dec_hook, strict=False)
-    finally:
-        _CONTEXT.reset(token)
+
+def fill_guild_id(models: typing.Iterable[typing.Any], guild_id: snowflakes.Snowflake | None) -> None:
+    """Fill in the guild ID that Discord leaves out of nested role, emoji, ... payloads."""
+    for model in models:
+        if model.guild_id is None:
+            msgspec.structs.force_setattr(model, "guild_id", guild_id)

@@ -84,10 +84,6 @@ _INTERACTION_EVENTS_MAP: dict[base_interactions.InteractionType, type[interactio
 }
 
 
-class _GuildIdPayload(msgspec.Struct):
-    guild_id: snowflakes.Snowflake
-
-
 _PresencePayloadT = typing.TypeVar("_PresencePayloadT", msgspec.Raw, dict[str, typing.Any])
 
 
@@ -316,7 +312,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_channel_pins_update_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> channel_events.PinsUpdateEvent:
-        pins = structs.load(payload, _PinsUpdatePayload)
+        pins = structs.convert(payload, _PinsUpdatePayload)
 
         if pins.guild_id is not None:
             return channel_events.GuildPinsUpdateEvent(
@@ -360,7 +356,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_guild_thread_delete_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> channel_events.GuildThreadDeleteEvent:
-        thread = structs.load(payload, _ThreadDeletePayload)
+        thread = structs.convert(payload, _ThreadDeletePayload)
         return channel_events.GuildThreadDeleteEvent(
             app=self._app,
             shard=shard,
@@ -437,7 +433,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_webhook_update_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> channel_events.WebhookUpdateEvent:
-        ids = structs.load(payload, _GuildChannelIdsPayload)
+        ids = structs.convert(payload, _GuildChannelIdsPayload)
         return channel_events.WebhookUpdateEvent(
             app=self._app, shard=shard, channel_id=ids.channel_id, guild_id=ids.guild_id
         )
@@ -474,7 +470,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_typing_start_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> typing_events.TypingEvent:
-        typing_start = structs.convert(payload, _TypingStartPayload, self._app)
+        typing_start = structs.convert(payload, _TypingStartPayload)
         timestamp = time.unix_epoch_to_datetime(typing_start.timestamp, is_millis=False)
 
         if typing_start.guild_id is not None:
@@ -588,14 +584,14 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_guild_ban_add_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> guild_events.BanCreateEvent:
-        ban = structs.convert(payload, _GuildUserPayload, self._app)
+        ban = structs.convert(payload, _GuildUserPayload)
         return guild_events.BanCreateEvent(app=self._app, shard=shard, guild_id=ban.guild_id, user=ban.user)
 
     @typing_extensions.override
     def deserialize_guild_ban_remove_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> guild_events.BanDeleteEvent:
-        ban = structs.convert(payload, _GuildUserPayload, self._app)
+        ban = structs.convert(payload, _GuildUserPayload)
         return guild_events.BanDeleteEvent(app=self._app, shard=shard, guild_id=ban.guild_id, user=ban.user)
 
     @typing_extensions.override
@@ -606,7 +602,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         *,
         old_emojis: typing.Sequence[emojis_models.KnownCustomEmoji] | None = None,
     ) -> guild_events.EmojisUpdateEvent:
-        update = structs.convert(payload, _EmojisUpdatePayload, self._app)
+        update = structs.convert(payload, _EmojisUpdatePayload)
         return guild_events.EmojisUpdateEvent(
             app=self._app, shard=shard, guild_id=update.guild_id, emojis=update.emojis, old_emojis=old_emojis
         )
@@ -619,7 +615,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         *,
         old_stickers: typing.Sequence[sticker_models.GuildSticker] | None = None,
     ) -> guild_events.StickersUpdateEvent:
-        update = structs.convert(payload, _StickersUpdatePayload, self._app)
+        update = structs.convert(payload, _StickersUpdatePayload)
         return guild_events.StickersUpdateEvent(
             app=self._app, shard=shard, guild_id=update.guild_id, stickers=update.stickers, old_stickers=old_stickers
         )
@@ -636,7 +632,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_integration_delete_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> guild_events.IntegrationDeleteEvent:
-        integration = structs.load(payload, _IntegrationDeletePayload)
+        integration = structs.convert(payload, _IntegrationDeletePayload)
         return guild_events.IntegrationDeleteEvent(
             id=integration.id,
             app=self._app,
@@ -664,7 +660,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         presence = self._app.entity_factory.deserialize_member_presence(payload)
 
         if isinstance(payload, msgspec.Raw):
-            user_payload = structs.load(payload, _PresenceUserPayload).user
+            user_payload = structs.convert(payload, _PresenceUserPayload).user
         else:
             user_payload = payload["user"]
 
@@ -672,7 +668,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         # Here we're told that the only guaranteed field is "id", so if we only get 1 field in the user payload then
         # then we've only got an ID and there's no reason to form a user object.
         if len(user_payload) > 1:
-            user = structs.convert(user_payload, user_models.PartialUserImpl, self._app)
+            user = structs.convert(user_payload, user_models.PartialUserImpl)
         return guild_events.PresenceUpdateEvent(
             app=self._app, shard=shard, presence=presence, user=user, old_presence=old_presence
         )
@@ -727,7 +723,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         *,
         old_member: guild_models.Member | None = None,
     ) -> member_events.MemberDeleteEvent:
-        removed = structs.convert(payload, _GuildUserPayload, self._app)
+        removed = structs.convert(payload, _GuildUserPayload)
         return member_events.MemberDeleteEvent(
             app=self._app, shard=shard, guild_id=removed.guild_id, user=removed.user, old_member=old_member
         )
@@ -740,7 +736,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_guild_role_create_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> role_events.RoleCreateEvent:
-        role = structs.convert(payload, _RolePayload, self._app).role
+        role = structs.convert(payload, _RolePayload).role
         return role_events.RoleCreateEvent(app=self._app, shard=shard, role=role)
 
     @typing_extensions.override
@@ -751,7 +747,7 @@ class EventFactoryImpl(event_factory.EventFactory):
         *,
         old_role: guild_models.Role | None = None,
     ) -> role_events.RoleUpdateEvent:
-        role = structs.convert(payload, _RolePayload, self._app).role
+        role = structs.convert(payload, _RolePayload).role
         return role_events.RoleUpdateEvent(app=self._app, shard=shard, role=role, old_role=old_role)
 
     @typing_extensions.override
@@ -802,7 +798,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_scheduled_event_user_add_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> scheduled_events.ScheduledEventUserAddEvent:
-        user = structs.load(payload, _ScheduledEventUserPayload)
+        user = structs.convert(payload, _ScheduledEventUserPayload)
         return scheduled_events.ScheduledEventUserAddEvent(
             app=self._app,
             shard=shard,
@@ -815,7 +811,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_scheduled_event_user_remove_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> scheduled_events.ScheduledEventUserRemoveEvent:
-        user = structs.load(payload, _ScheduledEventUserPayload)
+        user = structs.convert(payload, _ScheduledEventUserPayload)
         return scheduled_events.ScheduledEventUserRemoveEvent(
             app=self._app,
             shard=shard,
@@ -928,7 +924,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_message_reaction_add_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> reaction_events.ReactionAddEvent:
-        reaction = structs.convert(payload, _ReactionAddPayload, self._app)
+        reaction = structs.convert(payload, _ReactionAddPayload)
         emoji_id, emoji_name = reaction.emoji.split()
         burst_colors = [colors.Color.from_hex_code(color) for color in reaction.burst_colors]
 
@@ -967,7 +963,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_message_reaction_remove_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> reaction_events.ReactionDeleteEvent:
-        reaction = structs.load(payload, _ReactionRemovePayload)
+        reaction = structs.convert(payload, _ReactionRemovePayload)
         emoji_id, emoji_name = reaction.emoji.split()
 
         if reaction.guild_id is not None:
@@ -998,7 +994,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_message_reaction_remove_all_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> reaction_events.ReactionDeleteAllEvent:
-        ids = structs.load(payload, _MessageIdsPayload)
+        ids = structs.convert(payload, _MessageIdsPayload)
 
         if ids.guild_id is not None:
             return reaction_events.GuildReactionDeleteAllEvent(
@@ -1013,7 +1009,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_message_reaction_remove_emoji_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> reaction_events.ReactionDeleteEmojiEvent:
-        reaction = structs.load(payload, _ReactionRemoveEmojiPayload)
+        reaction = structs.convert(payload, _ReactionRemoveEmojiPayload)
         emoji_id, emoji_name = reaction.emoji.split()
 
         if reaction.guild_id is not None:
@@ -1081,12 +1077,13 @@ class EventFactoryImpl(event_factory.EventFactory):
     ) -> shard_events.MemberChunkEvent:
         chunk: _MemberChunkPayload[msgspec.Raw] | _MemberChunkPayload[dict[str, typing.Any]]
         if isinstance(payload, msgspec.Raw):
-            # Members don't carry the guild ID, so read it first; msgspec skips the rest of the payload.
-            guild_id = structs.load(payload, _GuildIdPayload).guild_id
-            chunk = structs.convert(payload, _MemberChunkPayload[msgspec.Raw], self._app, guild_id=guild_id)
+            chunk = structs.convert(payload, _MemberChunkPayload[msgspec.Raw])
         else:
-            guild_id = snowflakes.Snowflake(payload["guild_id"])
-            chunk = structs.convert(payload, _MemberChunkPayload[dict[str, typing.Any]], self._app, guild_id=guild_id)
+            chunk = structs.convert(payload, _MemberChunkPayload[dict[str, typing.Any]])
+
+        guild_id = chunk.guild_id
+        for member in chunk.members:
+            structs.fix_member(member, guild_id)
 
         presences = (
             self._app.entity_factory.deserialize_member_presence(presence, guild_id=guild_id)
@@ -1182,7 +1179,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_voice_server_update_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> voice_events.VoiceServerUpdateEvent:
-        server = structs.load(payload, _VoiceServerUpdatePayload)
+        server = structs.convert(payload, _VoiceServerUpdatePayload)
         return voice_events.VoiceServerUpdateEvent(
             app=self._app, shard=shard, guild_id=server.guild_id, token=server.token, raw_endpoint=server.endpoint
         )
@@ -1279,7 +1276,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_poll_vote_create_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> poll_events.PollVoteCreateEvent:
-        vote = structs.load(payload, _PollVotePayload)
+        vote = structs.convert(payload, _PollVotePayload)
         return poll_events.PollVoteCreateEvent(
             app=self._app,
             shard=shard,
@@ -1294,7 +1291,7 @@ class EventFactoryImpl(event_factory.EventFactory):
     def deserialize_poll_vote_delete_event(
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> poll_events.PollVoteDeleteEvent:
-        vote = structs.load(payload, _PollVotePayload)
+        vote = structs.convert(payload, _PollVotePayload)
         return poll_events.PollVoteDeleteEvent(
             app=self._app,
             shard=shard,

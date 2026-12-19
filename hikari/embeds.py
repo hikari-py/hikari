@@ -479,10 +479,7 @@ class Embed(structs.Model, metaclass=_EmbedMeta, kw_only=True):
     """
 
     def __post_init__(self) -> None:
-        # Decoded values are already typed; coerce the raw ones allowed when constructing this by hand.
-        if structs.current_context() is not None:
-            return
-
+        # Coerce the raw values allowed when constructing this by hand (a no-op for decoded values).
         if self.color is not None:
             msgspec.structs.force_setattr(self, "color", colors.Color.of(self.color))
 

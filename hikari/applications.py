@@ -921,7 +921,7 @@ class Application(guilds.PartialApplication, structs.Model, kw_only=True):
 
     def __post_init__(self) -> None:
         # Discord sends either the guild or just its ID.
-        if self.guild_id is None and self.guild is not None and structs.current_context() is not None:
+        if self.guild_id is None and self.guild is not None:
             msgspec.structs.force_setattr(self, "guild_id", self.guild.id)
 
     def make_cover_image_url(

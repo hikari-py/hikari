@@ -618,7 +618,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://discord.com/developers/docs/topics/gateway-events#guild-emojis-update for more info."""
         old = None
         if self._cache:
-            old = list(self._cache.clear_emojis_for_guild(structs.load(payload, _GuildId).guild_id).values())
+            old = list(self._cache.clear_emojis_for_guild(structs.convert(payload, _GuildId).guild_id).values())
 
         event = self._event_factory.deserialize_guild_emojis_update_event(shard, payload, old_emojis=old)
 
@@ -637,7 +637,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://discord.com/developers/docs/topics/gateway-events#guild-stickers-update for more info."""
         old = None
         if self._cache:
-            old = list(self._cache.clear_stickers_for_guild(structs.load(payload, _GuildId).guild_id).values())
+            old = list(self._cache.clear_stickers_for_guild(structs.convert(payload, _GuildId).guild_id).values())
 
         event = self._event_factory.deserialize_guild_stickers_update_event(shard, payload, old_stickers=old)
 
@@ -690,7 +690,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://discord.com/developers/docs/topics/gateway-events#guild-member-remove for more info."""
         old: guilds.Member | None = None
         if self._cache:
-            ids = structs.load(payload, _MemberIds)
+            ids = structs.convert(payload, _MemberIds)
             old = self._cache.delete_member(ids.guild_id, ids.user.id)
 
         event = self._event_factory.deserialize_guild_member_remove_event(shard, payload, old_member=old)
@@ -703,7 +703,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://discord.com/developers/docs/topics/gateway-events#guild-member-update for more info."""
         old: guilds.Member | None = None
         if self._cache:
-            ids = structs.load(payload, _MemberIds)
+            ids = structs.convert(payload, _MemberIds)
             old = self._cache.get_member(ids.guild_id, ids.user.id)
 
         event = self._event_factory.deserialize_guild_member_update_event(shard, payload, old_member=old)
@@ -746,7 +746,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject | msgspec.Raw
     ) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-role-update for more info."""
-        old = self._cache.get_role(structs.load(payload, _RoleIds).role.id) if self._cache else None
+        old = self._cache.get_role(structs.convert(payload, _RoleIds).role.id) if self._cache else None
         event = self._event_factory.deserialize_guild_role_update_event(shard, payload, old_role=old)
 
         if self._cache:
@@ -813,7 +813,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://discord.com/developers/docs/topics/gateway-events#message-update for more info."""
         old = None
         if self._cache:
-            old = self._cache.get_message(structs.load(payload, _Id).id)
+            old = self._cache.get_message(structs.convert(payload, _Id).id)
         event = self._event_factory.deserialize_message_update_event(shard, payload, old_message=old)
 
         if self._cache:
@@ -900,7 +900,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         old: presences_.MemberPresence | None = None
 
         if self._cache:
-            ids = structs.load(payload, _MemberIds)
+            ids = structs.convert(payload, _MemberIds)
             old = self._cache.get_presence(ids.guild_id, ids.user.id)
 
         event = self._event_factory.deserialize_presence_update_event(shard, payload, old_presence=old)
@@ -940,7 +940,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://discord.com/developers/docs/topics/gateway-events#voice-state-update for more info."""
         old: voices.VoiceState | None = None
         if self._cache:
-            ids = structs.load(payload, _VoiceStateIds)
+            ids = structs.convert(payload, _VoiceStateIds)
             old = self._cache.get_voice_state(ids.guild_id, ids.user_id)
 
         event = self._event_factory.deserialize_voice_state_update_event(shard, payload, old_state=old)

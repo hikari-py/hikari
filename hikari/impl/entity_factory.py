@@ -24,7 +24,6 @@ from __future__ import annotations
 
 __all__: typing.Sequence[str] = ("EntityFactoryImpl",)
 
-import contextvars
 import datetime
 import logging
 import typing
@@ -258,7 +257,24 @@ class _WireBuilders(typing.NamedTuple):
     role: typing.Callable[..., guild_models.Role]
 
 
-_BUILDERS: typing.Final[contextvars.ContextVar[_WireBuilders]] = contextvars.ContextVar("hikari_wire_builders")
+_DEFAULT_AUTO_ARCHIVE_DURATION: typing.Final[datetime.timedelta] = datetime.timedelta(days=1)
+
+
+class _BuildersRef:
+    # Set by every entity factory: the builders don't depend on factory state, so any instance's will do.
+    __slots__: typing.Sequence[str] = ("builders",)
+
+    def __init__(self) -> None:
+        self.builders: _WireBuilders | None = None
+
+
+_BUILDERS: typing.Final[_BuildersRef] = _BuildersRef()
+
+
+def _builders() -> _WireBuilders:
+    builders = _BUILDERS.builders
+    assert builders is not None, "only set while a wire class decodes"
+    return builders
 
 
 # Wire classes are private subclasses that decode the shape Discord sends (from a dict or straight from JSON bytes),
@@ -569,7 +585,18 @@ def _finish_guild_channel(
     overwrites = {overwrite.id: overwrite for overwrite in wire.permission_overwrites}
     msgspec.structs.force_setattr(channel, "permission_overwrites", overwrites)
     structs.retype(channel, tp)
-    tp.__post_init__(channel)
+
+
+def _fix_default_auto_archive_duration(
+    channel: channel_models.GuildTextChannel
+    | channel_models.GuildNewsChannel
+    | channel_models.GuildForumChannel
+    | channel_models.GuildMediaChannel,
+) -> None:
+    # Discord sends minutes, msgspec reads integers as seconds. Old channels leave it out.
+    minutes = typing.cast("datetime.timedelta | None", channel.default_auto_archive_duration)
+    duration = _DEFAULT_AUTO_ARCHIVE_DURATION if minutes is None else minutes * 60
+    msgspec.structs.force_setattr(channel, "default_auto_archive_duration", duration)
 
 
 class _GuildCategoryWire(
@@ -579,7 +606,6 @@ class _GuildCategoryWire(
         type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_CATEGORY)
         permission_overwrites: list[channel_models.PermissionOverwrite]
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         _finish_guild_channel(self, channel_models.GuildCategory)
 
@@ -591,8 +617,8 @@ class _GuildTextChannelWire(
         type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_TEXT)
         permission_overwrites: list[channel_models.PermissionOverwrite]
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
+        _fix_default_auto_archive_duration(self)
         _finish_guild_channel(self, channel_models.GuildTextChannel)
 
 
@@ -603,8 +629,8 @@ class _GuildNewsChannelWire(
         type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_NEWS)
         permission_overwrites: list[channel_models.PermissionOverwrite]
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
+        _fix_default_auto_archive_duration(self)
         _finish_guild_channel(self, channel_models.GuildNewsChannel)
 
 
@@ -615,7 +641,6 @@ class _GuildVoiceChannelWire(
         type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_VOICE)
         permission_overwrites: list[channel_models.PermissionOverwrite]
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         _finish_guild_channel(self, channel_models.GuildVoiceChannel)
 
@@ -627,7 +652,6 @@ class _GuildStageChannelWire(
         type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_STAGE)
         permission_overwrites: list[channel_models.PermissionOverwrite]
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         _finish_guild_channel(self, channel_models.GuildStageChannel)
 
@@ -665,6 +689,7 @@ def _finish_thread_only_channel(
     msgspec.structs.force_setattr(channel, "default_reaction_emoji_id", emoji_id)
     msgspec.structs.force_setattr(channel, "default_reaction_emoji_name", emoji_name)
     msgspec.structs.force_setattr(channel, "available_tags", [tag.build() for tag in wire.available_tags])
+    _fix_default_auto_archive_duration(channel)
     _finish_guild_channel(channel, tp)
 
 
@@ -680,7 +705,6 @@ class _GuildForumChannelWire(
         )
         available_tags: list[_ForumTagWire] = []
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         _finish_thread_only_channel(self, channel_models.GuildForumChannel)
 
@@ -697,7 +721,6 @@ class _GuildMediaChannelWire(
         )
         available_tags: list[_ForumTagWire] = []
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         _finish_thread_only_channel(self, channel_models.GuildMediaChannel)
 
@@ -714,8 +737,10 @@ def _finish_thread(thread: channel_models.GuildThreadChannel, tp: type[channel_m
         msgspec.structs.force_setattr(member, "thread_id", thread.id)
         structs.retype(member, channel_models.ThreadMember)
 
+    # Discord sends minutes, msgspec reads integers as seconds.
+    metadata = thread.metadata
+    msgspec.structs.force_setattr(metadata, "auto_archive_duration", metadata.auto_archive_duration * 60)
     structs.retype(thread, tp)
-    tp.__post_init__(thread)
 
 
 class _GuildNewsThreadWire(
@@ -728,7 +753,6 @@ class _GuildNewsThreadWire(
         type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_NEWS_THREAD)
         member: _ThreadMemberWire | None = None
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         _finish_thread(self, channel_models.GuildNewsThread)
 
@@ -743,7 +767,6 @@ class _GuildPublicThreadWire(
         type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_PUBLIC_THREAD)
         member: _ThreadMemberWire | None = None
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         _finish_thread(self, channel_models.GuildPublicThread)
 
@@ -758,7 +781,6 @@ class _GuildPrivateThreadWire(
         type: channel_models.ChannelType = structs.tag_type_field(channel_models.ChannelType.GUILD_PRIVATE_THREAD)
         member: _ThreadMemberWire | None = None
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         _finish_thread(self, channel_models.GuildPrivateThread)
 
@@ -789,15 +811,10 @@ class _MessageApplicationWire(message_models.MessageApplication, kw_only=True):
 
 class _NestedMemberWire(guild_models.Member, kw_only=True):
     # Discord sends the guild ID next to the member, so the payload holding it calls `finish`.
-    @typing_extensions.override
-    def __post_init__(self) -> None:
-        pass
-
     def finish(self, guild_id: snowflakes.Snowflake) -> None:
         """Fill in the guild ID and become a [`hikari.guilds.Member`][]. Only valid while decoding."""
-        msgspec.structs.force_setattr(self, "guild_id", guild_id)
         structs.retype(self, guild_models.Member)
-        guild_models.Member.__post_init__(self)
+        structs.fix_member(self, guild_id)
 
 
 class _MessageMemberWire(_NestedMemberWire, kw_only=True):
@@ -822,7 +839,6 @@ class _RoleWire(guild_models.Role, kw_only=True):
         bot_id: _RoleTagsWire | None = msgspec.field(default=None, name="tags")
         colors: color_models.ColorGradient | None = None
 
-    @typing_extensions.override
     def __post_init__(self) -> None:
         wire: typing.Any = self
         if wire.colors is None:
@@ -839,7 +855,6 @@ class _RoleWire(guild_models.Role, kw_only=True):
             msgspec.structs.force_setattr(self, "is_guild_linked_role", tags.guild_connections is None)
 
         structs.retype(self, guild_models.Role)
-        guild_models.Role.__post_init__(self)
 
 
 class _VoiceStateWire(voice_models.VoiceState, kw_only=True):
@@ -848,21 +863,11 @@ class _VoiceStateWire(voice_models.VoiceState, kw_only=True):
         is_streaming: bool | None = msgspec.field(default=False, name="self_stream")
         member: _NestedMemberWire | None = None
 
+    # The guild ID (and with it the member) is finished by the factory, which may be passed one.
     def __post_init__(self) -> None:
         wire: typing.Any = self
-        # A guild ID passed in through the decode context takes precedence over the payload's.
-        context = structs.current_context()
-        guild_id = context.guild_id if context is not None and context.guild_id is not None else wire.guild_id
-        if guild_id is None:
-            msg = "guild_id"
-            raise KeyError(msg)
-
-        msgspec.structs.force_setattr(self, "guild_id", guild_id)
         if wire.is_streaming is None:
             msgspec.structs.force_setattr(self, "is_streaming", False)
-
-        if (member := wire.member) is not None:
-            member.finish(guild_id)
 
         structs.retype(self, voice_models.VoiceState)
 
@@ -936,7 +941,7 @@ def _fix_message_wire(message: message_models.PartialMessage, *, partial: bool) 
     if not wire.role_mention_ids:
         msgspec.structs.force_setattr(message, "role_mention_ids", undefined.UNDEFINED if partial else [])
 
-    builders = _BUILDERS.get()
+    builders = _builders()
     if components := wire.components:
         msgspec.structs.force_setattr(message, "components", builders.components(components))
     else:
@@ -1012,7 +1017,7 @@ class _MessageWire(message_models.Message, kw_only=True):
         _fix_message_wire(self, partial=False)
         wire: typing.Any = self
         if thread := wire.thread:
-            msgspec.structs.force_setattr(self, "thread", _BUILDERS.get().guild_thread(thread))
+            msgspec.structs.force_setattr(self, "thread", _builders().guild_thread(thread))
         else:
             msgspec.structs.force_setattr(self, "thread", None)
 
@@ -1024,17 +1029,12 @@ class _InteractionMemberWire(base_interactions.InteractionMember, kw_only=True):
     if not typing.TYPE_CHECKING:
         user: user_models.UserImpl | None = None
 
-    @typing_extensions.override
-    def __post_init__(self) -> None:
-        pass
-
 
 def _fix_interaction_member(
     member: base_interactions.InteractionMember, guild_id: snowflakes.Snowflake | None
 ) -> base_interactions.InteractionMember:
-    msgspec.structs.force_setattr(member, "guild_id", guild_id)
     structs.retype(member, base_interactions.InteractionMember)
-    guild_models.Member.__post_init__(member)
+    structs.fix_member(member, guild_id)
     return member
 
 
@@ -1053,6 +1053,12 @@ class _ResolvedWire(base_interactions.ResolvedOptionData, kw_only=True):
                 msgspec.structs.force_setattr(self, key, {})
 
 
+def _fix_interaction_channel(channel: base_interactions.InteractionChannel | None) -> None:
+    # Discord sends minutes, msgspec reads integers as seconds.
+    if channel is not None and (metadata := channel.thread_metadata) is not None:
+        msgspec.structs.force_setattr(metadata, "auto_archive_duration", metadata.auto_archive_duration * 60)
+
+
 def _fix_resolved(
     resolved: base_interactions.ResolvedOptionData | None,
     guild_id: snowflakes.Snowflake | None,
@@ -1061,6 +1067,9 @@ def _fix_resolved(
     # Members get their user from the resolved users, and members and roles the interaction's guild ID.
     if resolved is None:
         return
+
+    for channel in resolved.channels.values():
+        _fix_interaction_channel(channel)
 
     users = resolved.users
     for member_id, member in resolved.members.items():
@@ -1149,6 +1158,7 @@ def _fix_interaction_wire(
     }
     msgspec.structs.force_setattr(interaction, "authorizing_integration_owners", owners)
     guild_id: snowflakes.Snowflake | None = wire.guild_id
+    _fix_interaction_channel(wire.channel)
     if (member := wire.member) is not None:
         _fix_interaction_member(member, guild_id)
 
@@ -1183,7 +1193,7 @@ class _CommandInteractionWire(command_interactions.CommandInteraction, kw_only=T
             msgspec.structs.force_setattr(self, "command_type", data.type)
         msgspec.structs.force_setattr(self, "registered_guild_id", data.guild_id)
         msgspec.structs.force_setattr(self, "target_id", data.target_id)
-        _fix_resolved(data.resolved, guild_id, _BUILDERS.get().role)
+        _fix_resolved(data.resolved, guild_id, _builders().role)
         msgspec.structs.force_setattr(self, "resolved", data.resolved)
         _finish_interaction(self, command_interactions.CommandInteraction)
 
@@ -1225,7 +1235,7 @@ class _ComponentInteractionWire(component_interactions.ComponentInteraction, kw_
         msgspec.structs.force_setattr(self, "component_type", data.component_type)
         if data.values:
             msgspec.structs.force_setattr(self, "values", data.values)
-        _fix_resolved(data.resolved, guild_id, _BUILDERS.get().role)
+        _fix_resolved(data.resolved, guild_id, _builders().role)
         msgspec.structs.force_setattr(self, "resolved", data.resolved)
         _finish_interaction(self, component_interactions.ComponentInteraction)
 
@@ -1243,7 +1253,7 @@ class _ModalInteractionWire(modal_interactions.ModalInteraction, kw_only=True):
         _fix_interaction_wire(self, base_interactions.InteractionType.MODAL_SUBMIT)
         data = typing.cast("_ModalDataWire", self.custom_id)
         msgspec.structs.force_setattr(self, "custom_id", data.custom_id)
-        msgspec.structs.force_setattr(self, "components", _BUILDERS.get().modal_components(data.components))
+        msgspec.structs.force_setattr(self, "components", _builders().modal_components(data.components))
         _finish_interaction(self, modal_interactions.ModalInteraction)
 
 
@@ -1306,9 +1316,13 @@ def _deserialize_guild_channels(
     factory: EntityFactoryImpl, payload: data_binding.JSONArray | msgspec.Raw, guild_id: snowflakes.Snowflake
 ) -> list[channel_models.PermissibleGuildChannel]:
     try:
-        return structs.convert(payload, _GUILD_CHANNEL_LIST, factory.app, guild_id=guild_id)
+        decoded = structs.convert(payload, _GUILD_CHANNEL_LIST)
     except msgspec.ValidationError:
         pass
+    else:
+        # Discord leaves the guild ID out in GUILD_CREATE.
+        structs.fill_guild_id(decoded, guild_id)
+        return decoded
 
     # An unknown channel type: deserialize them one at a time, skipping those (already logged).
     channels: list[channel_models.PermissibleGuildChannel] = []
@@ -1331,10 +1345,11 @@ def _deserialize_guild_threads(
     user_id: snowflakes.Snowflake,
 ) -> list[channel_models.GuildThreadChannel]:
     try:
-        decoded = structs.convert(payload, _GUILD_THREAD_LIST, factory.app, guild_id=guild_id)
+        decoded = structs.convert(payload, _GUILD_THREAD_LIST)
     except msgspec.ValidationError:
         pass
     else:
+        structs.fill_guild_id(decoded, guild_id)
         # The thread members in GUILD_CREATE are the bot's, without its user ID.
         for thread in decoded:
             if thread.member is not None:
@@ -1447,9 +1462,8 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
     @typing_extensions.override
     def emojis(self) -> typing.Mapping[snowflakes.Snowflake, emoji_models.KnownCustomEmoji]:
         if self._emojis is undefined.UNDEFINED:
-            emojis = structs.convert(
-                self._payload["emojis"], list[emoji_models.KnownCustomEmoji], self._entity_factory.app, guild_id=self.id
-            )
+            emojis = structs.convert(self._payload["emojis"], list[emoji_models.KnownCustomEmoji])
+            structs.fill_guild_id(emojis, self.id)
             self._emojis = {emoji.id: emoji for emoji in emojis}
 
         return self._emojis
@@ -1457,9 +1471,7 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
     @typing_extensions.override
     def stickers(self) -> typing.Mapping[snowflakes.Snowflake, sticker_models.GuildSticker]:
         if self._stickers is undefined.UNDEFINED:
-            stickers = structs.convert(
-                self._payload["stickers"], list[sticker_models.GuildSticker], self._entity_factory.app
-            )
+            stickers = structs.convert(self._payload["stickers"], list[sticker_models.GuildSticker])
             self._stickers = {sticker.id: sticker for sticker in stickers}
 
         return self._stickers
@@ -1467,7 +1479,7 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
     @typing_extensions.override
     def guild(self) -> guild_models.GatewayGuild:
         if self._guild is undefined.UNDEFINED:
-            self._guild = structs.convert(self._payload, _GatewayGuildWire, self._entity_factory.app)
+            self._guild = structs.convert(self._payload, _GatewayGuildWire)
 
         return self._guild
 
@@ -1478,9 +1490,9 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
                 msg = "'members' not in payload"
                 raise LookupError(msg)
 
-            members = structs.convert(
-                self._payload["members"], list[guild_models.Member], self._entity_factory.app, guild_id=self.id
-            )
+            members = structs.convert(self._payload["members"], list[guild_models.Member])
+            for member in members:
+                structs.fix_member(member, self.id)
             self._members = {member.user.id: member for member in members}
 
         return self._members
@@ -1492,9 +1504,7 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
                 msg = "'presences' not in payload"
                 raise LookupError(msg)
 
-            presences = structs.convert(
-                self._payload["presences"], list[_MemberPresencePayload], self._entity_factory.app
-            )
+            presences = structs.convert(self._payload["presences"], list[_MemberPresencePayload])
             self._presences = {
                 presence.user.id: presence.build(self._entity_factory, self.id) for presence in presences
             }
@@ -1504,7 +1514,8 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
     @typing_extensions.override
     def roles(self) -> typing.Mapping[snowflakes.Snowflake, guild_models.Role]:
         if self._roles is undefined.UNDEFINED:
-            roles = structs.convert(self._payload["roles"], list[_RoleWire], self._entity_factory.app, guild_id=self.id)
+            roles = structs.convert(self._payload["roles"], list[_RoleWire])
+            structs.fill_guild_id(roles, self.id)
             self._roles = {role.id: role for role in roles}
 
         return self._roles
@@ -1529,15 +1540,11 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
                 raise LookupError(msg)
 
             members = self.members()
-            voice_states = structs.convert(
-                self._payload["voice_states"],
-                list[_GuildCreateVoiceStateWire],
-                self._entity_factory.app,
-                guild_id=self.id,
-            )
+            voice_states = structs.convert(self._payload["voice_states"], list[_GuildCreateVoiceStateWire])
             self._voice_states = {}
             for voice_state in voice_states:
                 # Freshly decoded, so nothing else holds it yet.
+                msgspec.structs.force_setattr(voice_state, "guild_id", self.id)
                 msgspec.structs.force_setattr(voice_state, "member", members[voice_state.user_id])
                 self._voice_states[voice_state.user_id] = voice_state
 
@@ -1778,14 +1785,14 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_own_guild(self, payload: data_binding.JSONObject) -> application_models.OwnGuild:
-        return structs.convert(payload, application_models.OwnGuild, self._app)
+        return structs.convert(payload, application_models.OwnGuild)
 
     @typing_extensions.override
     def deserialize_own_application_role_connection(
         self, payload: data_binding.JSONObject
     ) -> application_models.OwnApplicationRoleConnection:
         payload = {**payload, "metadata": payload.get("metadata") or {}}
-        return structs.convert(payload, application_models.OwnApplicationRoleConnection, self._app)
+        return structs.convert(payload, application_models.OwnApplicationRoleConnection)
 
     @typing_extensions.override
     def deserialize_application(self, payload: data_binding.JSONObject) -> application_models.Application:
@@ -1800,18 +1807,18 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if team_payload := payload.get("team"):
             payload["team"] = {**team_payload, "members": {m["user"]["id"]: m for m in team_payload["members"]}}
 
-        return structs.convert(payload, application_models.Application, self._app)
+        return structs.convert(payload, application_models.Application)
 
     @typing_extensions.override
     def deserialize_activity_instance(self, payload: data_binding.JSONObject) -> application_models.ActivityInstance:
-        return structs.convert(payload, application_models.ActivityInstance, self._app)
+        return structs.convert(payload, application_models.ActivityInstance)
 
     @typing_extensions.override
     def deserialize_authorization_information(
         self, payload: data_binding.JSONObject
     ) -> application_models.AuthorizationInformation:
         payload = {**payload, "application": _application_payload(payload["application"])}
-        return structs.convert(payload, application_models.AuthorizationInformation, self._app)
+        return structs.convert(payload, application_models.AuthorizationInformation)
 
     @typing_extensions.override
     def deserialize_application_connection_metadata_record(
@@ -1822,7 +1829,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             "name_localizations": payload.get("name_localizations") or {},
             "description_localizations": payload.get("description_localizations") or {},
         }
-        return structs.convert(payload, application_models.ApplicationRoleConnectionMetadataRecord, self._app)
+        return structs.convert(payload, application_models.ApplicationRoleConnectionMetadataRecord)
 
     @typing_extensions.override
     def serialize_application_connection_metadata_record(
@@ -1848,7 +1855,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_partial_token(self, payload: data_binding.JSONObject) -> application_models.PartialOAuth2Token:
-        return structs.convert(self._reshape_token(payload), application_models.PartialOAuth2Token, self._app)
+        return structs.convert(self._reshape_token(payload), application_models.PartialOAuth2Token)
 
     @typing_extensions.override
     def deserialize_authorization_token(
@@ -1866,7 +1873,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_implicit_token(self, query: data_binding.Query) -> application_models.OAuth2ImplicitToken:
-        return structs.convert(self._reshape_token(query), application_models.OAuth2ImplicitToken, self._app)
+        return structs.convert(self._reshape_token(query), application_models.OAuth2ImplicitToken)
 
     #####################
     # AUDIT LOGS MODELS #
@@ -1895,58 +1902,58 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     ) -> audit_log_models.ChannelOverwriteEntryInfo:
         # Discord sends the overwrite type as a string here.
         payload = {**payload, "type": int(payload["type"])}
-        return structs.convert(payload, audit_log_models.ChannelOverwriteEntryInfo, self._app)
+        return structs.convert(payload, audit_log_models.ChannelOverwriteEntryInfo)
 
     def _deserialize_channel_position_update_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.ChannelPositionUpdateEntryInfo:
-        return structs.convert(payload, audit_log_models.ChannelPositionUpdateEntryInfo, self._app)
+        return structs.convert(payload, audit_log_models.ChannelPositionUpdateEntryInfo)
 
     def _deserialize_message_pin_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.MessagePinEntryInfo:
-        return structs.convert(payload, audit_log_models.MessagePinEntryInfo, self._app)
+        return structs.convert(payload, audit_log_models.MessagePinEntryInfo)
 
     def _deserialize_member_prune_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.MemberPruneEntryInfo:
         payload = {**payload, "delete_member_days": datetime.timedelta(days=int(payload["delete_member_days"]))}
-        return structs.convert(payload, audit_log_models.MemberPruneEntryInfo, self._app)
+        return structs.convert(payload, audit_log_models.MemberPruneEntryInfo)
 
     def _deserialize_message_bulk_delete_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.MessageBulkDeleteEntryInfo:
-        return structs.convert(payload, audit_log_models.MessageBulkDeleteEntryInfo, self._app)
+        return structs.convert(payload, audit_log_models.MessageBulkDeleteEntryInfo)
 
     def _deserialize_message_delete_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.MessageDeleteEntryInfo:
-        return structs.convert(payload, audit_log_models.MessageDeleteEntryInfo, self._app)
+        return structs.convert(payload, audit_log_models.MessageDeleteEntryInfo)
 
     def _deserialize_member_disconnect_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.MemberDisconnectEntryInfo:
-        return structs.convert(payload, audit_log_models.MemberDisconnectEntryInfo, self._app)
+        return structs.convert(payload, audit_log_models.MemberDisconnectEntryInfo)
 
     def _deserialize_member_move_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.MemberMoveEntryInfo:
-        return structs.convert(payload, audit_log_models.MemberMoveEntryInfo, self._app)
+        return structs.convert(payload, audit_log_models.MemberMoveEntryInfo)
 
     def _deserialize_role_position_update_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.RolePositionUpdateEntryInfo:
-        return structs.convert(payload, audit_log_models.RolePositionUpdateEntryInfo, self._app)
+        return structs.convert(payload, audit_log_models.RolePositionUpdateEntryInfo)
 
     def _deserialize_voice_channel_status_create_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.VoiceChannelStatusCreateEntryInfo:
-        return structs.convert(payload, audit_log_models.VoiceChannelStatusCreateEntryInfo, self._app)
+        return structs.convert(payload, audit_log_models.VoiceChannelStatusCreateEntryInfo)
 
     def _deserialize_voice_channel_status_delete_entry_info(
         self, payload: data_binding.JSONObject
     ) -> audit_log_models.VoiceChannelStatusDeleteEntryInfo:
-        return structs.convert(payload, audit_log_models.VoiceChannelStatusDeleteEntryInfo, self._app)
+        return structs.convert(payload, audit_log_models.VoiceChannelStatusDeleteEntryInfo)
 
     @typing_extensions.override
     def deserialize_audit_log_entry(
@@ -2072,11 +2079,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_channel_follow(self, payload: data_binding.JSONObject) -> channel_models.ChannelFollow:
-        return structs.convert(payload, channel_models.ChannelFollow, self._app)
+        return structs.convert(payload, channel_models.ChannelFollow)
 
     @typing_extensions.override
     def deserialize_permission_overwrite(self, payload: data_binding.JSONObject) -> channel_models.PermissionOverwrite:
-        return structs.convert(payload, channel_models.PermissionOverwrite, self._app)
+        return structs.convert(payload, channel_models.PermissionOverwrite)
 
     @typing_extensions.override
     def serialize_permission_overwrite(self, overwrite: channel_models.PermissionOverwrite) -> data_binding.JSONObject:
@@ -2091,19 +2098,17 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_partial_channel(self, payload: data_binding.JSONObject) -> channel_models.PartialChannel:
-        return structs.convert(payload, channel_models.PartialChannel, self._app)
+        return structs.convert(payload, channel_models.PartialChannel)
 
     @typing_extensions.override
     def deserialize_dm(self, payload: data_binding.JSONObject) -> channel_models.DMChannel:
-        return structs.convert({**payload, "recipient": payload["recipients"][0]}, channel_models.DMChannel, self._app)
+        return structs.convert({**payload, "recipient": payload["recipients"][0]}, channel_models.DMChannel)
 
     @typing_extensions.override
     def deserialize_group_dm(self, payload: data_binding.JSONObject) -> channel_models.GroupDMChannel:
         nicknames = {entry["id"]: entry["nick"] for entry in payload.get("nicks") or ()}
         recipients = {user["id"]: user for user in payload["recipients"]}
-        return structs.convert(
-            {**payload, "nicks": nicknames, "recipients": recipients}, channel_models.GroupDMChannel, self._app
-        )
+        return structs.convert({**payload, "nicks": nicknames, "recipients": recipients}, channel_models.GroupDMChannel)
 
     def _deserialize_guild_channel(
         self,
@@ -2111,7 +2116,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         wire: type[PermissibleGuildChannelT],
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake],
     ) -> PermissibleGuildChannelT:
-        return structs.convert(payload, wire, self._app, guild_id=None if guild_id is undefined.UNDEFINED else guild_id)
+        channel = structs.convert(payload, wire)
+        # Discord leaves the guild ID out in GUILD_CREATE.
+        if guild_id is not undefined.UNDEFINED and typing.cast("snowflakes.Snowflake | None", channel.guild_id) is None:
+            msgspec.structs.force_setattr(channel, "guild_id", guild_id)
+        return channel
 
     @typing_extensions.override
     def deserialize_guild_category(
@@ -2189,7 +2198,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             payload = {**payload, "id": thread_id}
         if user_id:
             payload = {**payload, "user_id": user_id}
-        return structs.convert(payload, channel_models.ThreadMember, self._app)
+        return structs.convert(payload, channel_models.ThreadMember)
 
     @typing_extensions.override
     def deserialize_guild_thread(
@@ -2216,9 +2225,9 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         member: undefined.UndefinedNoneOr[channel_models.ThreadMember],
         user_id: undefined.UndefinedOr[snowflakes.Snowflake],
     ) -> ThreadChannelT:
-        thread = structs.convert(
-            payload, wire, self._app, guild_id=None if guild_id is undefined.UNDEFINED else guild_id
-        )
+        thread = structs.convert(payload, wire)
+        if guild_id is not undefined.UNDEFINED and typing.cast("snowflakes.Snowflake | None", thread.guild_id) is None:
+            msgspec.structs.force_setattr(thread, "guild_id", guild_id)
         if thread.member is not None:
             if user_id:
                 msgspec.structs.force_setattr(thread.member, "user_id", user_id)
@@ -2273,7 +2282,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def deserialize_stage_instance(
         self, payload: data_binding.JSONObject | msgspec.Raw
     ) -> stage_instances.StageInstance:
-        return structs.convert(payload, stage_instances.StageInstance, self._app)
+        return structs.convert(payload, stage_instances.StageInstance)
 
     @typing_extensions.override
     def deserialize_channel(
@@ -2302,7 +2311,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_embed(self, payload: data_binding.JSONObject) -> embed_models.Embed:
-        return structs.convert(payload, _EmbedWire, self._app)
+        return structs.convert(payload, _EmbedWire)
 
     # We rather keep everything we can here inline.
     @typing_extensions.override
@@ -2411,7 +2420,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_custom_emoji(self, payload: data_binding.JSONObject) -> emoji_models.CustomEmoji:
-        return structs.convert(payload, emoji_models.CustomEmoji, self._app)
+        return structs.convert(payload, emoji_models.CustomEmoji)
 
     @typing_extensions.override
     def deserialize_known_custom_emoji(
@@ -2420,13 +2429,18 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> emoji_models.KnownCustomEmoji:
-        return structs.convert(payload, emoji_models.KnownCustomEmoji, self._app, guild_id=guild_id or None)
+        emoji = structs.convert(payload, emoji_models.KnownCustomEmoji)
+        if guild_id and emoji.guild_id is None:
+            msgspec.structs.force_setattr(emoji, "guild_id", guild_id)
+        return emoji
 
     @typing_extensions.override
     def deserialize_known_custom_emojis(
         self, payload: data_binding.JSONArray | msgspec.Raw, *, guild_id: snowflakes.Snowflake
     ) -> typing.Sequence[emoji_models.KnownCustomEmoji]:
-        return structs.convert(payload, list[emoji_models.KnownCustomEmoji], self._app, guild_id=guild_id)
+        emojis = structs.convert(payload, list[emoji_models.KnownCustomEmoji])
+        structs.fill_guild_id(emojis, guild_id)
+        return emojis
 
     @typing_extensions.override
     def deserialize_emoji(
@@ -2439,7 +2453,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     def _convert_with_emoji(self, payload: data_binding.JSONObject, tp: type[EmojiModelT]) -> EmojiModelT:
         # Emojis are untagged unicode/custom emojis, so they are set after decoding.
-        model = structs.convert({**payload, "emoji": None}, tp, self._app)
+        model = structs.convert({**payload, "emoji": None}, tp)
         if raw_emoji := payload.get("emoji"):
             model = model.replace(emoji=self.deserialize_emoji(raw_emoji))
 
@@ -2451,7 +2465,15 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_gateway_bot_info(self, payload: data_binding.JSONObject) -> gateway_models.GatewayBotInfo:
-        return structs.convert(payload, gateway_models.GatewayBotInfo, self._app)
+        limit = payload["session_start_limit"]
+        reshaped_limit = {
+            **limit,
+            # Discord sends milliseconds, msgspec reads integers as seconds.
+            "reset_after": limit["reset_after"] / 1000,
+            # A concurrency of 0 would hang startup, so never trust Discord to send at least 1.
+            "max_concurrency": max(limit["max_concurrency"], 1),
+        }
+        return structs.convert({**payload, "session_start_limit": reshaped_limit}, gateway_models.GatewayBotInfo)
 
     ################
     # GUILD MODELS #
@@ -2459,11 +2481,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_guild_widget(self, payload: data_binding.JSONObject) -> guild_models.GuildWidget:
-        return structs.convert(payload, guild_models.GuildWidget, self._app)
+        return structs.convert(payload, guild_models.GuildWidget)
 
     @typing_extensions.override
     def deserialize_welcome_screen(self, payload: data_binding.JSONObject) -> guild_models.WelcomeScreen:
-        return structs.convert(payload, guild_models.WelcomeScreen, self._app)
+        return structs.convert(payload, guild_models.WelcomeScreen)
 
     @typing_extensions.override
     def serialize_welcome_channel(self, welcome_channel: guild_models.WelcomeChannel) -> data_binding.JSONObject:
@@ -2495,12 +2517,12 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             )
             for option_payload in payload["options"]
         ]
-        return structs.convert({**payload, "options": options}, guild_models.GuildOnboardingPrompt, self._app)
+        return structs.convert({**payload, "options": options}, guild_models.GuildOnboardingPrompt)
 
     @typing_extensions.override
     def deserialize_guild_onboarding(self, payload: data_binding.JSONObject) -> guild_models.GuildOnboarding:
         prompts = [self._deserialize_guild_onboarding_prompt(prompt) for prompt in payload["prompts"]]
-        return structs.convert({**payload, "prompts": prompts}, guild_models.GuildOnboarding, self._app)
+        return structs.convert({**payload, "prompts": prompts}, guild_models.GuildOnboarding)
 
     @typing_extensions.override
     def deserialize_member(
@@ -2513,31 +2535,38 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if user is not undefined.UNDEFINED:
             payload = {**data_binding.load_json_object(payload), "user": user}
 
-        return structs.convert(
-            payload, guild_models.Member, self._app, guild_id=None if guild_id is undefined.UNDEFINED else guild_id
-        )
+        member = structs.convert(payload, guild_models.Member)
+        structs.fix_member(member, None if guild_id is undefined.UNDEFINED else guild_id)
+        return member
 
     @typing_extensions.override
     def deserialize_members(
         self, payload: data_binding.JSONArray | msgspec.Raw, *, guild_id: snowflakes.Snowflake
     ) -> typing.Sequence[guild_models.Member]:
-        return structs.convert(payload, list[guild_models.Member], self._app, guild_id=guild_id)
+        members = structs.convert(payload, list[guild_models.Member])
+        for member in members:
+            structs.fix_member(member, guild_id)
+        return members
 
     @typing_extensions.override
     def deserialize_role(
         self, payload: data_binding.JSONObject | msgspec.Raw, *, guild_id: snowflakes.Snowflake
     ) -> guild_models.Role:
-        return structs.convert(payload, _RoleWire, self._app, guild_id=guild_id)
+        role = structs.convert(payload, _RoleWire)
+        msgspec.structs.force_setattr(role, "guild_id", guild_id)
+        return role
 
     @typing_extensions.override
     def deserialize_roles(
         self, payload: data_binding.JSONArray | msgspec.Raw, *, guild_id: snowflakes.Snowflake
     ) -> typing.Sequence[guild_models.Role]:
-        return structs.convert(payload, list[_RoleWire], self._app, guild_id=guild_id)
+        roles = structs.convert(payload, list[_RoleWire])
+        structs.fill_guild_id(roles, guild_id)
+        return roles
 
     @typing_extensions.override
     def deserialize_partial_integration(self, payload: data_binding.JSONObject) -> guild_models.PartialIntegration:
-        return structs.convert(payload, guild_models.PartialIntegration, self._app)
+        return structs.convert(payload, guild_models.PartialIntegration)
 
     @typing_extensions.override
     def deserialize_integration(
@@ -2553,32 +2582,33 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if application := payload.get("application"):
             payload["application"] = _application_payload(application)
 
-        return structs.convert(payload, guild_models.Integration, self._app)
+        # Discord sends days, msgspec reads integers as seconds.
+        if (grace_period := payload.get("expire_grace_period")) is not None:
+            payload["expire_grace_period"] = grace_period * 86400
+
+        return structs.convert(payload, guild_models.Integration)
 
     @typing_extensions.override
     def deserialize_guild_member_ban(self, payload: data_binding.JSONObject) -> guild_models.GuildBan:
-        return structs.convert(payload, guild_models.GuildBan, self._app)
+        return structs.convert(payload, guild_models.GuildBan)
 
     @typing_extensions.override
     def deserialize_bulk_ban_response(self, payload: data_binding.JSONObject) -> guild_models.BulkBanResponse:
-        return structs.convert(payload, guild_models.BulkBanResponse, self._app)
+        return structs.convert(payload, guild_models.BulkBanResponse)
 
     @typing_extensions.override
     def deserialize_guild_preview(self, payload: data_binding.JSONObject) -> guild_models.GuildPreview:
-        return structs.convert(
-            {**payload, "emojis": _by_id(payload["emojis"])},
-            guild_models.GuildPreview,
-            self._app,
-            guild_id=snowflakes.Snowflake(payload["id"]),
-        )
+        preview = structs.convert({**payload, "emojis": _by_id(payload["emojis"])}, guild_models.GuildPreview)
+        structs.fill_guild_id(preview.emojis.values(), preview.id)
+        return preview
 
     @typing_extensions.override
     def deserialize_guild_incidents(self, payload: data_binding.JSONObject | None) -> guild_models.GuildIncidents:
-        return structs.convert(payload or {}, guild_models.GuildIncidents, self._app)
+        return structs.convert(payload or {}, guild_models.GuildIncidents)
 
     @typing_extensions.override
     def deserialize_rest_guild(self, payload: data_binding.JSONObject | msgspec.Raw) -> guild_models.RESTGuild:
-        return structs.convert(payload, _RESTGuildWire, self._app)
+        return structs.convert(payload, _RESTGuildWire)
 
     @typing_extensions.override
     def deserialize_gateway_guild(
@@ -2602,7 +2632,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
         # Scheduled events are dispatched on their type, so they are built separately.
         scheduled_event = payload.pop("guild_scheduled_event", None)
-        invite = structs.convert(payload, tp, self._app)
+        invite = structs.convert(payload, tp)
         if scheduled_event is not None:
             invite = invite.replace(guild_scheduled_event=self.deserialize_scheduled_event(scheduled_event))
 
@@ -2665,7 +2695,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedNoneOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> commands.SlashCommand:
-        return structs.convert(self._reshape_command(payload, guild_id), commands.SlashCommand, self._app)
+        return structs.convert(self._reshape_command(payload, guild_id), commands.SlashCommand)
 
     @typing_extensions.override
     def deserialize_context_menu_command(
@@ -2674,7 +2704,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedNoneOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> commands.ContextMenuCommand:
-        return structs.convert(self._reshape_command(payload, guild_id), commands.ContextMenuCommand, self._app)
+        return structs.convert(self._reshape_command(payload, guild_id), commands.ContextMenuCommand)
 
     @typing_extensions.override
     def deserialize_command(
@@ -2697,7 +2727,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         self, payload: data_binding.JSONObject
     ) -> commands.GuildCommandPermissions:
         payload = {**payload, "command_id": payload["id"]}
-        return structs.convert(payload, commands.GuildCommandPermissions, self._app)
+        return structs.convert(payload, commands.GuildCommandPermissions)
 
     @typing_extensions.override
     def serialize_command_permission(self, permission: commands.CommandPermission) -> data_binding.JSONObject:
@@ -2756,7 +2786,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if (resource := payload.get("resource")) and (message := resource.get("message")):
             payload = {**payload, "resource": {**resource, "message": self.deserialize_message(message)}}
 
-        return structs.convert(payload, base_interactions.InteractionCallbackResponse, self._app)
+        return structs.convert(payload, base_interactions.InteractionCallbackResponse)
 
     @typing_extensions.override
     def serialize_command_option(self, option: commands.CommandOption) -> data_binding.JSONObject:
@@ -2805,19 +2835,19 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     @typing_extensions.override
     def deserialize_sticker_pack(self, payload: data_binding.JSONObject) -> sticker_models.StickerPack:
         payload = {**payload, "stickers": [_split_sticker_tags(sticker) for sticker in payload["stickers"]]}
-        return structs.convert(payload, sticker_models.StickerPack, self._app)
+        return structs.convert(payload, sticker_models.StickerPack)
 
     @typing_extensions.override
     def deserialize_partial_sticker(self, payload: data_binding.JSONObject) -> sticker_models.PartialSticker:
-        return structs.convert(payload, sticker_models.PartialSticker, self._app)
+        return structs.convert(payload, sticker_models.PartialSticker)
 
     @typing_extensions.override
     def deserialize_standard_sticker(self, payload: data_binding.JSONObject) -> sticker_models.StandardSticker:
-        return structs.convert(_split_sticker_tags(payload), sticker_models.StandardSticker, self._app)
+        return structs.convert(_split_sticker_tags(payload), sticker_models.StandardSticker)
 
     @typing_extensions.override
     def deserialize_guild_sticker(self, payload: data_binding.JSONObject) -> sticker_models.GuildSticker:
-        return structs.convert(payload, sticker_models.GuildSticker, self._app)
+        return structs.convert(payload, sticker_models.GuildSticker)
 
     ####################
     # COMPONENT MODELS #
@@ -2888,26 +2918,26 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         return top_level_components
 
     def _deserialize_button(self, payload: data_binding.JSONObject) -> component_models.ButtonComponent:
-        return structs.convert(payload, _ButtonWire, self._app)
+        return structs.convert(payload, _ButtonWire)
 
     def _deserialize_select_menu(self, payload: data_binding.JSONObject) -> component_models.SelectMenuComponent:
-        return structs.convert(payload, component_models.SelectMenuComponent, self._app)
+        return structs.convert(payload, component_models.SelectMenuComponent)
 
     def _deserialize_text_select_menu(
         self, payload: data_binding.JSONObject
     ) -> component_models.TextSelectMenuComponent:
-        return structs.convert(payload, _TextSelectMenuWire, self._app)
+        return structs.convert(payload, _TextSelectMenuWire)
 
     def _deserialize_channel_select_menu(
         self, payload: data_binding.JSONObject
     ) -> component_models.ChannelSelectMenuComponent:
-        return structs.convert(payload, component_models.ChannelSelectMenuComponent, self._app)
+        return structs.convert(payload, component_models.ChannelSelectMenuComponent)
 
     def _deserialize_text_input(self, payload: data_binding.JSONObject) -> component_models.TextInputComponent:
-        return structs.convert(payload, component_models.TextInputComponent, self._app)
+        return structs.convert(payload, component_models.TextInputComponent)
 
     def _deserialize_media(self, payload: data_binding.JSONObject) -> component_models.MediaResource:
-        return structs.convert(payload, _MediaWire, self._app)
+        return structs.convert(payload, _MediaWire)
 
     def _deserialize_action_row_component(
         self, payload: data_binding.JSONObject
@@ -2951,26 +2981,26 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         )
 
     def _deserialize_thumbnail_component(self, payload: data_binding.JSONObject) -> component_models.ThumbnailComponent:
-        return structs.convert(payload, _ThumbnailWire, self._app)
+        return structs.convert(payload, _ThumbnailWire)
 
     def _deserialize_text_display_component(
         self, payload: data_binding.JSONObject
     ) -> component_models.TextDisplayComponent:
-        return structs.convert(payload, component_models.TextDisplayComponent, self._app)
+        return structs.convert(payload, component_models.TextDisplayComponent)
 
     def _deserialize_media_gallery_component(
         self, payload: data_binding.JSONObject
     ) -> component_models.MediaGalleryComponent:
-        return structs.convert(payload, _MediaGalleryWire, self._app)
+        return structs.convert(payload, _MediaGalleryWire)
 
     def _deserialize_media_gallery_item(self, payload: data_binding.JSONObject) -> component_models.MediaGalleryItem:
-        return structs.convert(payload, _MediaGalleryItemWire, self._app)
+        return structs.convert(payload, _MediaGalleryItemWire)
 
     def _deserialize_separator_component(self, payload: data_binding.JSONObject) -> component_models.SeparatorComponent:
-        return structs.convert(payload, component_models.SeparatorComponent, self._app)
+        return structs.convert(payload, component_models.SeparatorComponent)
 
     def _deserialize_file_component(self, payload: data_binding.JSONObject) -> component_models.FileComponent:
-        return structs.convert(payload, _FileWire, self._app)
+        return structs.convert(payload, _FileWire)
 
     def _deserialize_container_component(self, payload: data_binding.JSONObject) -> component_models.ContainerComponent:
         components: list[component_models.ContainerTypesT] = []
@@ -3007,21 +3037,19 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     ##################
 
     def _deserialize_message_attachment(self, payload: data_binding.JSONObject) -> message_models.Attachment:
-        return structs.convert(payload, message_models.Attachment, self._app)
+        return structs.convert(payload, message_models.Attachment)
 
     def _convert_wire(
-        self,
-        payload: data_binding.JSONObject | data_binding.JSONArray | msgspec.Raw,
-        tp: type[ValueT],
-        *,
-        guild_id: snowflakes.Snowflake | None = None,
+        self, payload: data_binding.JSONObject | data_binding.JSONArray | msgspec.Raw, tp: type[ValueT]
     ) -> ValueT:
-        # For payloads holding messages, whose wire classes build some parts with this factory.
-        token = _BUILDERS.set(self._wire_builders)
+        # For payloads holding messages, whose wire classes build some parts with the factory's builders.
+        previous = _BUILDERS.builders
+        _BUILDERS.builders = self._wire_builders
         try:
-            return structs.convert(payload, tp, self._app, guild_id=guild_id)
+            return structs.convert(payload, tp)
         finally:
-            _BUILDERS.reset(token)
+            # Don't keep the factory (and its app) alive after the decode.
+            _BUILDERS.builders = previous
 
     def _convert_interaction(
         self, payload: data_binding.JSONObject | msgspec.Raw, tp: type[InteractionT]
@@ -3045,11 +3073,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if triggering_metadata := payload.get("triggering_interaction_metadata"):
             reshaped["triggering_interaction_metadata"] = self._deserialize_interaction_metadata(triggering_metadata)
 
-        return structs.convert(reshaped, metadata_type, self._app)
+        return structs.convert(reshaped, metadata_type)
 
     @typing_extensions.override
     def deserialize_message_snapshot(self, payload: data_binding.JSONObject) -> message_models.MessageSnapshot:
-        return structs.convert(payload, _MessageSnapshotEnvelope, self._app).build(self._wire_builders)
+        return structs.convert(payload, _MessageSnapshotEnvelope).build(self._wire_builders)
 
     @typing_extensions.override
     def deserialize_pinned_message(self, payload: data_binding.JSONObject) -> message_models.PinnedMessage:
@@ -3108,7 +3136,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         *,
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> presence_models.MemberPresence:
-        return structs.convert(payload, _MemberPresencePayload, self._app).build(self, guild_id)
+        return structs.convert(payload, _MemberPresencePayload).build(self, guild_id)
 
     ##########################
     # SCHEDULED EVENT MODELS #
@@ -3119,19 +3147,19 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         self, payload: data_binding.JSONObject
     ) -> scheduled_events_models.ScheduledExternalEvent:
         payload = {**payload, "location": payload["entity_metadata"]["location"]}
-        return structs.convert(payload, scheduled_events_models.ScheduledExternalEvent, self._app)
+        return structs.convert(payload, scheduled_events_models.ScheduledExternalEvent)
 
     @typing_extensions.override
     def deserialize_scheduled_stage_event(
         self, payload: data_binding.JSONObject
     ) -> scheduled_events_models.ScheduledStageEvent:
-        return structs.convert(payload, scheduled_events_models.ScheduledStageEvent, self._app)
+        return structs.convert(payload, scheduled_events_models.ScheduledStageEvent)
 
     @typing_extensions.override
     def deserialize_scheduled_voice_event(
         self, payload: data_binding.JSONObject
     ) -> scheduled_events_models.ScheduledVoiceEvent:
-        return structs.convert(payload, scheduled_events_models.ScheduledVoiceEvent, self._app)
+        return structs.convert(payload, scheduled_events_models.ScheduledVoiceEvent)
 
     @typing_extensions.override
     def deserialize_scheduled_event(self, payload: data_binding.JSONObject) -> scheduled_events_models.ScheduledEvent:
@@ -3158,7 +3186,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             member = self.deserialize_member(raw_member, user=user, guild_id=guild_id)
 
         payload = {**payload, "user": user, "member": member}
-        return structs.convert(payload, scheduled_events_models.ScheduledEventUser, self._app)
+        return structs.convert(payload, scheduled_events_models.ScheduledEventUser)
 
     ###################
     # TEMPLATE MODELS #
@@ -3183,13 +3211,13 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             # msgspec only passes through exact types, so the channels go in afterwards.
             "channels": {},
         }
-        source_guild = structs.convert(source_guild_payload, template_models.TemplateGuild, self._app)
+        source_guild = structs.convert(source_guild_payload, template_models.TemplateGuild)
         payload = {
             **payload,
             "serialized_source_guild": source_guild.replace(channels=channels),
             "is_dirty": bool(payload["is_dirty"]),
         }
-        return structs.convert(payload, template_models.Template, self._app)
+        return structs.convert(payload, template_models.Template)
 
     ###############
     # USER MODELS #
@@ -3201,15 +3229,15 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         if not payload:
             return None
 
-        return structs.convert(payload, user_models.AvatarDecoration, self._app)
+        return structs.convert(payload, user_models.AvatarDecoration)
 
     @typing_extensions.override
     def deserialize_user(self, payload: data_binding.JSONObject) -> user_models.User:
-        return structs.convert(payload, user_models.UserImpl, self._app)
+        return structs.convert(payload, user_models.UserImpl)
 
     @typing_extensions.override
     def deserialize_my_user(self, payload: data_binding.JSONObject | msgspec.Raw) -> user_models.OwnUser:
-        return structs.convert(payload, user_models.OwnUser, self._app)
+        return structs.convert(payload, user_models.OwnUser)
 
     ################
     # VOICE MODELS #
@@ -3223,17 +3251,25 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
         member: undefined.UndefinedOr[guild_models.Member] = undefined.UNDEFINED,
     ) -> voice_models.VoiceState:
-        # The guild ID and member passed in take precedence over the payload's.
-        state = structs.convert(payload, _VoiceStateWire, self._app, guild_id=guild_id or None)
+        # The guild ID and member passed in take precedence over the payload's. Freshly decoded, so nothing else
+        # holds it yet.
+        state = structs.convert(payload, _VoiceStateWire)
+        if guild_id:
+            msgspec.structs.force_setattr(state, "guild_id", guild_id)
+        elif typing.cast("snowflakes.Snowflake | None", state.guild_id) is None:
+            msg = "guild_id"
+            raise KeyError(msg)
+
         if member is not undefined.UNDEFINED:
-            # Freshly decoded, so nothing else holds it yet.
             msgspec.structs.force_setattr(state, "member", member)
+        elif state.member is not None:
+            typing.cast("_NestedMemberWire", state.member).finish(state.guild_id)
 
         return state
 
     @typing_extensions.override
     def deserialize_voice_region(self, payload: data_binding.JSONObject) -> voice_models.VoiceRegion:
-        return structs.convert(payload, voice_models.VoiceRegion, self._app)
+        return structs.convert(payload, voice_models.VoiceRegion)
 
     ##################
     # WEBHOOK MODELS #
@@ -3241,7 +3277,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_incoming_webhook(self, payload: data_binding.JSONObject) -> webhook_models.IncomingWebhook:
-        return structs.convert(payload, webhook_models.IncomingWebhook, self._app)
+        return structs.convert(payload, webhook_models.IncomingWebhook)
 
     @typing_extensions.override
     def deserialize_channel_follower_webhook(
@@ -3254,11 +3290,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
                 "source_channel": {"type": channel_models.ChannelType.GUILD_NEWS, **raw_source_channel},
             }
 
-        return structs.convert(payload, webhook_models.ChannelFollowerWebhook, self._app)
+        return structs.convert(payload, webhook_models.ChannelFollowerWebhook)
 
     @typing_extensions.override
     def deserialize_application_webhook(self, payload: data_binding.JSONObject) -> webhook_models.ApplicationWebhook:
-        return structs.convert(payload, webhook_models.ApplicationWebhook, self._app)
+        return structs.convert(payload, webhook_models.ApplicationWebhook)
 
     @typing_extensions.override
     def deserialize_webhook(self, payload: data_binding.JSONObject) -> webhook_models.PartialWebhook:
@@ -3279,11 +3315,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def deserialize_entitlement(
         self, payload: data_binding.JSONObject | msgspec.Raw
     ) -> monetization_models.Entitlement:
-        return structs.convert(payload, monetization_models.Entitlement, self._app)
+        return structs.convert(payload, monetization_models.Entitlement)
 
     @typing_extensions.override
     def deserialize_sku(self, payload: data_binding.JSONObject) -> monetization_models.SKU:
-        return structs.convert(payload, monetization_models.SKU, self._app)
+        return structs.convert(payload, monetization_models.SKU)
 
     ###############
     # POLL MODELS #
@@ -3305,7 +3341,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
                 for answer in payload["answers"]
             ],
         }
-        return structs.convert(payload, poll_models.Poll, self._app)
+        return structs.convert(payload, poll_models.Poll)
 
     ###################
     # AUTO-MOD MODELS #
@@ -3315,17 +3351,17 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         self, payload: data_binding.JSONObject
     ) -> auto_mod_models.AutoModBlockMessage:
         payload = {**(payload.get("metadata") or {}), "type": payload["type"]}
-        return structs.convert(payload, auto_mod_models.AutoModBlockMessage, self._app)
+        return structs.convert(payload, auto_mod_models.AutoModBlockMessage)
 
     def _deserialize_auto_mod_block_send_alert_message(
         self, payload: data_binding.JSONObject
     ) -> auto_mod_models.AutoModSendAlertMessage:
         payload = {**payload["metadata"], "type": payload["type"]}
-        return structs.convert(payload, auto_mod_models.AutoModSendAlertMessage, self._app)
+        return structs.convert(payload, auto_mod_models.AutoModSendAlertMessage)
 
     def _deserialize_auto_mod_timeout(self, payload: data_binding.JSONObject) -> auto_mod_models.AutoModTimeout:
         payload = {**payload["metadata"], "type": payload["type"]}
-        return structs.convert(payload, auto_mod_models.AutoModTimeout, self._app)
+        return structs.convert(payload, auto_mod_models.AutoModTimeout)
 
     @typing_extensions.override
     def deserialize_auto_mod_action(self, payload: data_binding.JSONObject) -> auto_mod_models.PartialAutoModAction:
@@ -3343,7 +3379,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     ) -> auto_mod_models.KeywordTrigger:
         assert payload is not None
         payload = {**payload, "type": auto_mod_models.AutoModTriggerType.KEYWORD}
-        return structs.convert(payload, auto_mod_models.KeywordTrigger, self._app)
+        return structs.convert(payload, auto_mod_models.KeywordTrigger)
 
     def _deserialize_auto_mod_spam_trigger(self, _: data_binding.JSONObject | None, /) -> auto_mod_models.SpamTrigger:
         return auto_mod_models.SpamTrigger(type=auto_mod_models.AutoModTriggerType.SPAM)
@@ -3353,21 +3389,21 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     ) -> auto_mod_models.KeywordPresetTrigger:
         assert payload is not None
         payload = {**payload, "type": auto_mod_models.AutoModTriggerType.KEYWORD_PRESET}
-        return structs.convert(payload, auto_mod_models.KeywordPresetTrigger, self._app)
+        return structs.convert(payload, auto_mod_models.KeywordPresetTrigger)
 
     def _deserialize_auto_mod_mention_spam_trigger(
         self, payload: data_binding.JSONObject | None, /
     ) -> auto_mod_models.MentionSpamTrigger:
         assert payload is not None
         payload = {**payload, "type": auto_mod_models.AutoModTriggerType.MENTION_SPAM}
-        return structs.convert(payload, auto_mod_models.MentionSpamTrigger, self._app)
+        return structs.convert(payload, auto_mod_models.MentionSpamTrigger)
 
     def _deserialize_auto_mod_member_profile_trigger(
         self, payload: data_binding.JSONObject | None, /
     ) -> auto_mod_models.MemberProfileTrigger:
         assert payload is not None
         payload = {**payload, "type": auto_mod_models.AutoModTriggerType.MEMBER_PROFILE}
-        return structs.convert(payload, auto_mod_models.MemberProfileTrigger, self._app)
+        return structs.convert(payload, auto_mod_models.MemberProfileTrigger)
 
     @typing_extensions.override
     def deserialize_auto_mod_rule(self, payload: data_binding.JSONObject) -> auto_mod_models.AutoModRule:

@@ -379,8 +379,3 @@ class KnownCustomEmoji(CustomEmoji, structs.Model, kw_only=True):
 
     May be [`False`][] due to a loss of Sever Boosts on the emoji's guild.
     """
-
-    def __post_init__(self) -> None:
-        # Discord leaves the guild ID out of emoji payloads; application emojis have none.
-        if self.guild_id is None and (context := structs.current_context()) is not None:
-            msgspec.structs.force_setattr(self, "guild_id", context.guild_id)

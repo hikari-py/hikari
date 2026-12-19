@@ -66,6 +66,12 @@ from hikari.internal import structs
 from tests.hikari import hikari_test_helpers
 
 
+def _convert_member(payload: typing.Any, tp: typing.Any, guild_id: int) -> typing.Any:
+    member = structs.convert(payload, tp)
+    structs.fix_member(member, snowflakes.Snowflake(guild_id))
+    return member
+
+
 def _maybe_raw(payload: typing.Any, as_raw: bool) -> typing.Any:
     return msgspec.Raw(msgspec.json.encode(payload)) if as_raw else payload
 
@@ -4885,9 +4891,7 @@ class TestEntityFactoryImpl:
         }
 
     def test__deserialize_interaction_member(self, entity_factory_impl, interaction_member_payload, user_payload):
-        member = structs.convert(
-            interaction_member_payload, base_interactions.InteractionMember, entity_factory_impl._app, guild_id=43123123
-        )
+        member = _convert_member(interaction_member_payload, base_interactions.InteractionMember, 43123123)
         assert member.id == 115590097100865541
         assert member.joined_at == datetime.datetime(2020, 9, 27, 22, 58, 10, 282000, tzinfo=datetime.UTC)
         assert member.nickname == "Snab"
@@ -4922,9 +4926,7 @@ class TestEntityFactoryImpl:
             43123123,
         ]
 
-        member = structs.convert(
-            interaction_member_payload, base_interactions.InteractionMember, entity_factory_impl._app, guild_id=43123123
-        )
+        member = _convert_member(interaction_member_payload, base_interactions.InteractionMember, 43123123)
         assert member.role_ids == [
             582345963851743243,
             582689893965365248,
@@ -4938,9 +4940,7 @@ class TestEntityFactoryImpl:
         del interaction_member_payload["avatar"]
         del interaction_member_payload["communication_disabled_until"]
 
-        member = structs.convert(
-            interaction_member_payload, base_interactions.InteractionMember, entity_factory_impl._app, guild_id=43123123
-        )
+        member = _convert_member(interaction_member_payload, base_interactions.InteractionMember, 43123123)
 
         assert member.guild_avatar_hash is None
         assert member.premium_since is None
@@ -4970,9 +4970,7 @@ class TestEntityFactoryImpl:
         assert isinstance(channel, base_interactions.InteractionChannel)
         assert len(resolved.members) == 1
         member = resolved.members[115590097100865541]
-        assert member == structs.convert(
-            interaction_member_payload, base_interactions.InteractionMember, entity_factory_impl._app, guild_id=123321
-        )
+        assert member == _convert_member(interaction_member_payload, base_interactions.InteractionMember, 123321)
 
         assert resolved.attachments == {
             690922406474154014: entity_factory_impl._deserialize_message_attachment(attachment_payload)
@@ -4985,11 +4983,31 @@ class TestEntityFactoryImpl:
 
         assert isinstance(resolved, base_interactions.ResolvedOptionData)
 
+    @pytest.mark.parametrize("as_raw", [False, True])
+    def test_deserialize_command_interaction_thread_channel_archive_duration_in_minutes(
+        self, entity_factory_impl, command_interaction_payload, as_raw
+    ):
+        metadata = {
+            "archived": False,
+            "auto_archive_duration": 60,
+            "archive_timestamp": "2022-02-28T03:15:04+00:00",
+            "locked": False,
+        }
+        command_interaction_payload["channel"] = {"id": "1", "type": 11, "thread_metadata": metadata}
+        command_interaction_payload["data"]["resolved"]["channels"] = {
+            "1": {"id": "1", "type": 11, "thread_metadata": metadata}
+        }
+
+        interaction = entity_factory_impl.deserialize_interaction(_maybe_raw(command_interaction_payload, as_raw))
+
+        assert interaction.channel.thread_metadata.auto_archive_duration == datetime.timedelta(hours=1)
+        resolved_channel = interaction.resolved.channels[snowflakes.Snowflake(1)]
+        assert resolved_channel.thread_metadata.auto_archive_duration == datetime.timedelta(hours=1)
+
     def test__deserialize_interaction_channel_with_unset_fields(self, entity_factory_impl):
         channel = structs.convert(
             {"id": "695382395666300958", "name": "discord-announcements", "type": 0},
             base_interactions.InteractionChannel,
-            entity_factory_impl._app,
         )
 
         assert channel.permissions == permission_models.Permissions.NONE
@@ -5096,16 +5114,14 @@ class TestEntityFactoryImpl:
         assert interaction.type is base_interactions.InteractionType.APPLICATION_COMMAND
         assert interaction.token == "moe cat girls"
         assert interaction.version == 69420
-        assert interaction.channel == structs.convert(
-            guild_text_channel_payload, base_interactions.InteractionChannel, entity_factory_impl._app
-        )
+        assert interaction.channel == structs.convert(guild_text_channel_payload, base_interactions.InteractionChannel)
         assert interaction.guild_id == 43123123
         assert interaction.locale == "es-ES"
         assert interaction.locale is locales.Locale.ES_ES
         assert interaction.guild_locale == "en-US"
         assert interaction.guild_locale is locales.Locale.EN_US
-        assert interaction.member == structs.convert(
-            interaction_member_payload, base_interactions.InteractionMember, entity_factory_impl._app, guild_id=43123123
+        assert interaction.member == _convert_member(
+            interaction_member_payload, base_interactions.InteractionMember, 43123123
         )
         assert interaction.user is interaction.member.user
         assert interaction.command_id == 43123123
@@ -5296,12 +5312,10 @@ class TestEntityFactoryImpl:
         assert interaction.type is base_interactions.InteractionType.AUTOCOMPLETE
         assert interaction.token == "moe cat girls"
         assert interaction.version == 69420
-        assert interaction.channel == structs.convert(
-            guild_text_channel_payload, base_interactions.InteractionChannel, entity_factory_impl._app
-        )
+        assert interaction.channel == structs.convert(guild_text_channel_payload, base_interactions.InteractionChannel)
         assert interaction.guild_id == 43123123
-        assert interaction.member == structs.convert(
-            interaction_member_payload, base_interactions.InteractionMember, entity_factory_impl._app, guild_id=43123123
+        assert interaction.member == _convert_member(
+            interaction_member_payload, base_interactions.InteractionMember, 43123123
         )
         assert interaction.user is interaction.member.user
         assert interaction.locale is locales.Locale.ES_ES
@@ -5659,18 +5673,13 @@ class TestEntityFactoryImpl:
         assert interaction.type is base_interactions.InteractionType.MESSAGE_COMPONENT
         assert interaction.token == "unique_interaction_token"
         assert interaction.version == 1
-        assert interaction.channel == structs.convert(
-            guild_text_channel_payload, base_interactions.InteractionChannel, entity_factory_impl._app
-        )
+        assert interaction.channel == structs.convert(guild_text_channel_payload, base_interactions.InteractionChannel)
         assert interaction.component_type is component_models.ComponentType.BUTTON
         assert interaction.custom_id == "click_one"
         assert interaction.guild_id == 290926798626357999
         assert interaction.message == entity_factory_impl.deserialize_message(message_payload)
-        assert interaction.member == structs.convert(
-            interaction_member_payload,
-            base_interactions.InteractionMember,
-            entity_factory_impl._app,
-            guild_id=290926798626357999,
+        assert interaction.member == _convert_member(
+            interaction_member_payload, base_interactions.InteractionMember, 290926798626357999
         )
         assert interaction.user is interaction.member.user
         assert interaction.values == ["1", "2", "67"]
@@ -5803,16 +5812,11 @@ class TestEntityFactoryImpl:
         assert interaction.type is base_interactions.InteractionType.MODAL_SUBMIT
         assert interaction.token == "unique_interaction_token"
         assert interaction.version == 1
-        assert interaction.channel == structs.convert(
-            guild_text_channel_payload, base_interactions.InteractionChannel, entity_factory_impl._app
-        )
+        assert interaction.channel == structs.convert(guild_text_channel_payload, base_interactions.InteractionChannel)
         assert interaction.guild_id == 290926798626357999
         assert interaction.message == entity_factory_impl.deserialize_message(message_payload)
-        assert interaction.member == structs.convert(
-            interaction_member_payload,
-            base_interactions.InteractionMember,
-            entity_factory_impl._app,
-            guild_id=290926798626357999,
+        assert interaction.member == _convert_member(
+            interaction_member_payload, base_interactions.InteractionMember, 290926798626357999
         )
         assert interaction.user is interaction.member.user
         assert interaction.attachment_size_limit == 12345

@@ -366,10 +366,9 @@ class CommandPermission(structs.Model, kw_only=True):
     """Whether this permission marks the target entity as having access to the command."""
 
     def __post_init__(self) -> None:
-        # Coerce the raw values allowed when constructing this by hand.
-        if structs.current_context() is None:
-            msgspec.structs.force_setattr(self, "id", snowflakes.Snowflake(self.id))
-            msgspec.structs.force_setattr(self, "type", CommandPermissionType(self.type))
+        # Coerce the raw values allowed when constructing this by hand (a no-op for decoded values).
+        msgspec.structs.force_setattr(self, "id", snowflakes.Snowflake(self.id))
+        msgspec.structs.force_setattr(self, "type", CommandPermissionType(self.type))
 
 
 class GuildCommandPermissions(structs.Model, kw_only=True):

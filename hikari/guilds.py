@@ -506,22 +506,6 @@ class Member(users.User, structs.Model, kw_only=True):
     guild_flags: GuildMemberFlags = msgspec.field(default=GuildMemberFlags.NONE, name="flags")
     """The flags this member has in the guild."""
 
-    def __post_init__(self) -> None:
-        # Only while decoding, since Discord leaves out the guild ID and the @everyone role.
-        if (context := structs.current_context()) is None:
-            return
-
-        guild_id = typing.cast("snowflakes.Snowflake | None", self.guild_id)
-        if guild_id is None:
-            if context.guild_id is None:
-                msg = "Expected `guild_id` in the payload or the decode context"
-                raise ValueError(msg)
-            guild_id = context.guild_id
-            msgspec.structs.force_setattr(self, "guild_id", guild_id)
-
-        if guild_id not in self.role_ids:
-            msgspec.structs.force_setattr(self, "role_ids", [*self.role_ids, guild_id])
-
     @property
     @typing_extensions.override
     def primary_guild(self) -> users.PrimaryGuild | None:
@@ -909,12 +893,6 @@ class Role(PartialRole, kw_only=True):
     is_guild_linked_role: bool = msgspec.field(default=False, name="guild_connections")
     """Whether this role is a linked role in the guild."""
 
-    def __post_init__(self) -> None:
-        # Discord leaves the guild ID out of role payloads.
-        guild_id = typing.cast("snowflakes.Snowflake | None", self.guild_id)
-        if guild_id is None and (context := structs.current_context()) is not None:
-            msgspec.structs.force_setattr(self, "guild_id", context.guild_id)
-
     @property
     def colour(self) -> colours_.Colour:
         """Alias for the `color` field."""
@@ -1200,11 +1178,6 @@ class Integration(PartialIntegration, kw_only=True):
         This is only available for Discord integrations.
     """
 
-    def __post_init__(self) -> None:
-        # Discord sends the grace period in days, which msgspec would read as seconds.
-        if self.expire_grace_period is not None and structs.current_context() is not None:
-            msgspec.structs.force_setattr(self, "expire_grace_period", self.expire_grace_period * 86400)
-
     @typing_extensions.override
     def __eq__(self, other: object) -> bool:
         if type(other) is not type(self):
@@ -1239,7 +1212,7 @@ class WelcomeChannel(structs.Model, kw_only=True):
     """ID of the emoji shown in the welcome screen channel if it's set to a custom emoji."""
 
     def __post_init__(self) -> None:
-        if self.emoji_name and not self.emoji_id and structs.current_context() is not None:
+        if self.emoji_name and not self.emoji_id:
             msgspec.structs.force_setattr(self, "emoji_name", emojis_.UnicodeEmoji(self.emoji_name))
 
 

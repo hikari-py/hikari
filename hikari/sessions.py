@@ -61,14 +61,6 @@ class SessionStartLimit(structs.Model, kw_only=True):
 
     _created_at: datetime.datetime = msgspec.field(default_factory=time.local_datetime, name="__hikari_created_at__")
 
-    def __post_init__(self) -> None:
-        if structs.current_context() is None:
-            return
-        # Discord sends milliseconds, but msgspec reads integers as seconds.
-        msgspec.structs.force_setattr(self, "reset_after", self.reset_after / 1000)
-        # A concurrency of 0 would hang startup, so never trust Discord to send at least 1.
-        msgspec.structs.force_setattr(self, "max_concurrency", max(self.max_concurrency, 1))
-
     @property
     def used(self) -> int:
         """Return how many times you have sent an IDENTIFY in the window."""

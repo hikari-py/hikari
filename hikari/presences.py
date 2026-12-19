@@ -351,9 +351,8 @@ class Activity(structs.Model, kw_only=True):
     """The activity type."""
 
     def __post_init__(self) -> None:
-        # Coerce a raw type passed when constructing this by hand.
-        if structs.current_context() is None:
-            msgspec.structs.force_setattr(self, "type", ActivityType(self.type))
+        # Coerce a raw type passed when constructing this by hand (a no-op for decoded values).
+        msgspec.structs.force_setattr(self, "type", ActivityType(self.type))
 
     @typing_extensions.override
     def __str__(self) -> str:

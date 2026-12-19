@@ -452,9 +452,6 @@ class Invite(InviteCode, structs.Model, kw_only=True):
     """
 
     def __post_init__(self) -> None:
-        if structs.current_context() is None:
-            return
-
         # Discord sends either the guild and channel objects or just their IDs, and role IDs only on gateway events.
         if self.guild_id is None and self.guild is not None:
             msgspec.structs.force_setattr(self, "guild_id", self.guild.id)
@@ -521,9 +518,6 @@ class InviteWithMetadata(Invite, kw_only=True):
     @typing_extensions.override
     def __post_init__(self) -> None:
         super().__post_init__()
-        if structs.current_context() is None:
-            return
-
         # Zero means unlimited, and the expiry is derived from the age rather than read from the payload.
         if self.max_uses == 0:
             msgspec.structs.force_setattr(self, "max_uses", None)
