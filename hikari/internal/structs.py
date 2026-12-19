@@ -31,6 +31,7 @@ __all__: typing.Sequence[str] = (
     "convert",
     "current_context",
     "dec_hook",
+    "retype",
 )
 
 import abc
@@ -124,6 +125,19 @@ class AppAware(Model, kw_only=True):
             msgspec.structs.force_setattr(self, "app", context.app)
 
 
+# The `__class__` setter itself, since older Pythons refuse `object.__setattr__` on types with their own `__setattr__`.
+_set_class: typing.Final[typing.Callable[[object, type[typing.Any]], None]] = object.__dict__["__class__"].__set__
+
+
+def retype(obj: Model, tp: type[Model]) -> None:
+    """Turn a freshly decoded wire Struct into `tp`, the public class it subclasses, in place.
+
+    Wire classes only re-annotate fields of `tp` with the shape Discord sends (fixed up in `__post_init__`), so both
+    share the same layout and the instance can switch class instead of being copied.
+    """
+    _set_class(obj, tp)
+
+
 def current_context() -> DecodeContext | None:
     """Return the context of the decode currently running, if any."""
     return _CONTEXT.get(None)
@@ -160,6 +174,13 @@ def convert(
 
     Raw bytes are decoded straight into `tp`, without building the intermediate dicts.
     """
+    context = _CONTEXT.get(None)
+    if context is not None and context.app is app and context.guild_id == guild_id:
+        # A nested convert during a decode with the same context.
+        if isinstance(payload, msgspec.Raw):
+            return _decoder_for(tp).decode(payload)
+        return msgspec.convert(payload, tp, dec_hook=dec_hook, strict=False)
+
     token = _CONTEXT.set(DecodeContext(app, guild_id))
     try:
         if isinstance(payload, msgspec.Raw):

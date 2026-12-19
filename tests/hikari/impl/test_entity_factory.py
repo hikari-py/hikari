@@ -69,6 +69,18 @@ def _maybe_raw(payload: typing.Any, as_raw: bool) -> typing.Any:
     return msgspec.Raw(msgspec.json.encode(payload)) if as_raw else payload
 
 
+def _deep_fields(obj: typing.Any) -> typing.Any:
+    # Models compare by ID or skip fields, so this compares everything (but the app) with the exact types.
+    if isinstance(obj, msgspec.Struct):
+        fields = {name: _deep_fields(getattr(obj, name)) for name in obj.__struct_fields__ if name != "app"}
+        return type(obj), fields
+    if isinstance(obj, (list, tuple)):
+        return [_deep_fields(item) for item in obj]
+    if isinstance(obj, dict):
+        return {key: _deep_fields(value) for key, value in obj.items()}
+    return type(obj), obj
+
+
 @pytest.fixture
 def permission_overwrite_payload():
     return {"id": "4242", "type": 1, "allow": 65, "deny": 49152, "allow_new": "65", "deny_new": "49152"}
@@ -7738,6 +7750,41 @@ class TestEntityFactoryImpl:
         assert sticker.name == "Thinking"
         assert sticker.format_type is sticker_models.StickerFormatType.LOTTIE
         assert isinstance(sticker, sticker_models.PartialSticker)
+
+    @pytest.mark.parametrize("legacy_stickers", [False, True])
+    def test_deserialize_message_from_raw_matches_dict(self, entity_factory_impl, message_payload, legacy_stickers):
+        if legacy_stickers:
+            message_payload["stickers"] = message_payload.pop("sticker_items")
+        message_payload["message_snapshots"] = [{"message": {"type": 0, "content": "", "stickers": []}}]
+
+        from_dict = entity_factory_impl.deserialize_message(message_payload)
+        from_raw = entity_factory_impl.deserialize_message(_maybe_raw(message_payload, True))
+
+        assert _deep_fields(from_raw) == _deep_fields(from_dict)
+        assert from_raw.app is from_dict.app
+
+    @pytest.mark.parametrize("legacy_stickers", [False, True])
+    def test_deserialize_partial_message_from_raw_matches_dict(
+        self, entity_factory_impl, message_payload, legacy_stickers
+    ):
+        if legacy_stickers:
+            message_payload["stickers"] = message_payload.pop("sticker_items")
+
+        from_dict = entity_factory_impl.deserialize_partial_message(message_payload)
+        from_raw = entity_factory_impl.deserialize_partial_message(_maybe_raw(message_payload, True))
+
+        assert _deep_fields(from_raw) == _deep_fields(from_dict)
+
+    def test_deserialize_partial_message_from_raw_with_unset_fields(self, entity_factory_impl):
+        payload = {"id": "123", "channel_id": "456", "guild_id": "789", "author": {"id": "1", "username": "x", "discriminator": "0", "avatar": None}}
+
+        from_dict = entity_factory_impl.deserialize_partial_message(payload)
+        from_raw = entity_factory_impl.deserialize_partial_message(_maybe_raw(payload, True))
+
+        assert _deep_fields(from_raw) == _deep_fields(from_dict)
+        assert from_raw.member is undefined.UNDEFINED
+        assert from_raw.stickers is undefined.UNDEFINED
+        assert from_raw.user_mentions is undefined.UNDEFINED
 
     def test_deserialize_message_search_result(
         self, entity_factory_impl, message_payload, guild_public_thread_payload, thread_member_payload

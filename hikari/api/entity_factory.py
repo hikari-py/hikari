@@ -1725,7 +1725,9 @@ class EntityFactory(abc.ABC):
         """
 
     @abc.abstractmethod
-    def deserialize_partial_message(self, payload: data_binding.JSONObject) -> message_models.PartialMessage:
+    def deserialize_partial_message(
+        self, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> message_models.PartialMessage:
         """Parse a raw payload from Discord into a partial message object.
 
         Parameters
@@ -1740,7 +1742,7 @@ class EntityFactory(abc.ABC):
         """
 
     @abc.abstractmethod
-    def deserialize_message(self, payload: data_binding.JSONObject) -> message_models.Message:
+    def deserialize_message(self, payload: data_binding.JSONObject | msgspec.Raw) -> message_models.Message:
         """Parse a raw payload from Discord into a message object.
 
         Parameters

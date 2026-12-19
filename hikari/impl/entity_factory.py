@@ -24,6 +24,7 @@ from __future__ import annotations
 
 __all__: typing.Sequence[str] = ("EntityFactoryImpl",)
 
+import contextvars
 import datetime
 import logging
 import typing
@@ -123,23 +124,6 @@ def _deserialize_max_uses(age: int) -> int | None:
 
 def _deserialize_max_age(seconds: int) -> datetime.timedelta | None:
     return datetime.timedelta(seconds=seconds) if seconds > 0 else None
-
-
-_EMBED_PARTS: typing.Final = frozenset(("image", "thumbnail", "video", "provider", "author", "footer"))
-
-
-def _reshape_embed_payload(payload: data_binding.JSONObject) -> data_binding.JSONObject:
-    # Empty parts and media without a URL mean "not set", and Discord flattens the author and footer icons.
-    payload = {key: value for key, value in payload.items() if value or key not in _EMBED_PARTS}
-    for key in ("image", "thumbnail", "video"):
-        if key in payload and "url" not in payload[key]:
-            del payload[key]
-
-    for key in ("author", "footer"):
-        if (part := payload.get(key)) and "icon_url" in part:
-            payload[key] = {**part, "icon": {"url": part["icon_url"], "proxy_url": part.get("proxy_icon_url")}}
-
-    return payload
 
 
 def _by_id(payloads: data_binding.JSONArray) -> dict[str, typing.Any]:
@@ -267,6 +251,339 @@ def _load_array(payload: data_binding.JSONArray | msgspec.Raw) -> data_binding.J
     if isinstance(payload, msgspec.Raw):
         return typing.cast("data_binding.JSONArray", data_binding.default_json_loads(payload))
     return payload
+
+
+class _WireBuilders(typing.NamedTuple):
+    """The parts of a wire payload the factory running the decode still builds by hand."""
+
+    components: typing.Callable[[data_binding.JSONArray], typing.Sequence[component_models.TopLevelComponentTypesT]]
+    interaction_metadata: typing.Callable[[data_binding.JSONObject], base_interactions.PartialInteractionMetadata]
+    poll: typing.Callable[[data_binding.JSONObject], poll_models.Poll]
+    guild_thread: typing.Callable[..., channel_models.GuildThreadChannel]
+
+
+_BUILDERS: typing.Final[contextvars.ContextVar[_WireBuilders]] = contextvars.ContextVar("hikari_wire_builders")
+
+
+# Wire classes are private subclasses that decode the shape Discord sends (from a dict or straight from JSON bytes),
+# fix it up in `__post_init__` and then become the public class with `structs.retype`. They only re-annotate fields,
+# never add any, and the re-annotations are hidden from type checkers (they're incompatible overrides on purpose).
+# `wire: typing.Any = self` reads those fields while they still hold the wire shape.
+
+
+class _EmojiWire(emoji_models.CustomEmoji, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        id: snowflakes.Snowflake | None = None
+
+    def __post_init__(self) -> None:
+        if typing.cast("snowflakes.Snowflake | None", self.id) is not None:
+            structs.retype(self, emoji_models.CustomEmoji)
+
+
+def _emoji_from_wire(emoji: _EmojiWire) -> emoji_models.UnicodeEmoji | emoji_models.CustomEmoji:
+    # A unicode emoji is a str subclass, so it can't take over the wire instance.
+    wire: typing.Any = emoji
+    return emoji_models.UnicodeEmoji(wire.name) if wire.id is None else emoji
+
+
+class _ReactionWire(message_models.Reaction, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        count_details: message_models.ReactionCountDetails | None = None
+        emoji: _EmojiWire
+        is_me: bool = msgspec.field(name="me")
+        is_me_burst: bool = msgspec.field(default=False, name="me_burst")
+        burst_colors: list[str] = []
+
+    def __post_init__(self) -> None:
+        wire: typing.Any = self
+        if wire.count_details is None:
+            count_details = message_models.ReactionCountDetails(burst=0, normal=self.count)
+            msgspec.structs.force_setattr(self, "count_details", count_details)
+
+        msgspec.structs.force_setattr(self, "emoji", _emoji_from_wire(wire.emoji))
+        burst_colors = [color_models.Color.from_hex_code(color) for color in wire.burst_colors]
+        msgspec.structs.force_setattr(self, "burst_colors", burst_colors)
+        structs.retype(self, message_models.Reaction)
+
+
+class _EmbedImageWire(embed_models.EmbedImage, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        resource: files.URL | None = msgspec.field(default=None, name="url")
+
+    def __post_init__(self) -> None:
+        structs.retype(self, embed_models.EmbedImage)
+
+
+class _EmbedVideoWire(embed_models.EmbedVideo, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        resource: files.URL | None = msgspec.field(default=None, name="url")
+
+    def __post_init__(self) -> None:
+        structs.retype(self, embed_models.EmbedVideo)
+
+
+class _EmbedFooterWire(msgspec.Struct, kw_only=True):
+    text: str | None = None
+    icon_url: str | None = None
+    proxy_icon_url: str | None = None
+
+
+class _EmbedAuthorWire(msgspec.Struct, kw_only=True):
+    name: str | None = None
+    url: str | None = None
+    icon_url: str | None = None
+    proxy_icon_url: str | None = None
+
+
+def _embed_icon(url: str | None, proxy_url: str | None) -> embed_models.EmbedResourceWithProxy | None:
+    if url is None:
+        return None
+
+    # Decoded embed resources are URLs, like the ones msgspec builds for `url` fields.
+    resource = typing.cast("files.Resource[files.AsyncReader]", files.URL(url))
+    proxy_resource = (
+        None if proxy_url is None else typing.cast("files.Resource[files.AsyncReader]", files.URL(proxy_url))
+    )
+    return embed_models.EmbedResourceWithProxy(resource=resource, proxy_resource=proxy_resource)
+
+
+class _EmbedWire(embed_models.Embed, kw_only=True):
+    # Empty parts and media without a URL mean "not set", and Discord flattens the author and footer icons.
+    if not typing.TYPE_CHECKING:
+        image: _EmbedImageWire | None = None
+        thumbnail: _EmbedImageWire | None = None
+        video: _EmbedVideoWire | None = None
+        author: _EmbedAuthorWire | None = None
+        footer: _EmbedFooterWire | None = None
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        wire: typing.Any = self
+        for key in ("image", "thumbnail", "video"):
+            if (media := getattr(wire, key)) is not None and media.resource is None:
+                msgspec.structs.force_setattr(self, key, None)
+
+        if (provider := self.provider) is not None and provider.name is None and provider.url is None:
+            msgspec.structs.force_setattr(self, "provider", None)
+
+        if (author := wire.author) is not None:
+            if author.name is None and author.url is None and author.icon_url is None:
+                msgspec.structs.force_setattr(self, "author", None)
+            else:
+                icon = _embed_icon(author.icon_url, author.proxy_icon_url)
+                msgspec.structs.force_setattr(
+                    self, "author", embed_models.EmbedAuthor(name=author.name, url=author.url, icon=icon)
+                )
+
+        if (footer := wire.footer) is not None:
+            if footer.text is None and footer.icon_url is None:
+                msgspec.structs.force_setattr(self, "footer", None)
+            else:
+                icon = _embed_icon(footer.icon_url, footer.proxy_icon_url)
+                msgspec.structs.force_setattr(self, "footer", embed_models.EmbedFooter(text=footer.text, icon=icon))
+
+        structs.retype(self, embed_models.Embed)
+
+
+class _ButtonWire(component_models.ButtonComponent, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        emoji: _EmojiWire | None = None
+
+    def __post_init__(self) -> None:
+        if (emoji := typing.cast("_EmojiWire | None", self.emoji)) is not None:
+            msgspec.structs.force_setattr(self, "emoji", _emoji_from_wire(emoji))
+
+        structs.retype(self, component_models.ButtonComponent)
+
+
+class _SelectMenuOptionWire(component_models.SelectMenuOption, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        emoji: _EmojiWire | None = None
+
+    def __post_init__(self) -> None:
+        if (emoji := typing.cast("_EmojiWire | None", self.emoji)) is not None:
+            msgspec.structs.force_setattr(self, "emoji", _emoji_from_wire(emoji))
+
+        structs.retype(self, component_models.SelectMenuOption)
+
+
+class _TextSelectMenuWire(component_models.TextSelectMenuComponent, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        options: list[_SelectMenuOptionWire] = []
+
+    def __post_init__(self) -> None:
+        structs.retype(self, component_models.TextSelectMenuComponent)
+
+
+class _MessageApplicationWire(message_models.MessageApplication, kw_only=True):
+    def __post_init__(self) -> None:
+        if self.description == "":
+            msgspec.structs.force_setattr(self, "description", None)
+
+        structs.retype(self, message_models.MessageApplication)
+
+
+class _MessageMemberWire(guild_models.Member, kw_only=True):
+    # Discord sends the user and guild ID next to the member, so the message fills them in.
+    if not typing.TYPE_CHECKING:
+        user: user_models.UserImpl | None = None
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        pass
+
+
+class _MessageSnapshotWire(msgspec.Struct, kw_only=True):
+    # Not a subclass: it needs a field for the legacy `stickers` key, which MessageSnapshot has no slot to borrow.
+    type: message_models.MessageType
+    content: str | None = None
+    embeds: list[_EmbedWire] = []
+    attachments: list[message_models.Attachment] = []
+    timestamp: undefined.UndefinedOr[datetime.datetime] = undefined.UNDEFINED
+    edited_timestamp: datetime.datetime | None = None
+    flags: undefined.UndefinedOr[message_models.MessageFlag] = undefined.UNDEFINED
+    sticker_items: list[sticker_models.PartialSticker] | None = None
+    stickers: list[sticker_models.PartialSticker] | None = None
+    mentions: list[user_models.UserImpl] | None = None
+    mention_roles: list[snowflakes.Snowflake] | None = None
+    components: list[typing.Any] | None = None
+
+
+class _MessageSnapshotEnvelope(msgspec.Struct, kw_only=True):
+    message: _MessageSnapshotWire
+
+    def build(self, builders: _WireBuilders) -> message_models.MessageSnapshot:
+        wire = self.message
+        stickers = wire.sticker_items if wire.sticker_items is not None else wire.stickers
+        return message_models.MessageSnapshot(
+            type=wire.type,
+            content=wire.content or None,
+            embeds=wire.embeds,
+            attachments=wire.attachments,
+            timestamp=wire.timestamp,
+            edited_timestamp=wire.edited_timestamp,
+            flags=wire.flags,
+            stickers=stickers or [],
+            user_mentions={user.id: user for user in wire.mentions} if wire.mentions else {},
+            role_mention_ids=wire.mention_roles or [],
+            components=builders.components(wire.components) if wire.components else [],
+        )
+
+
+def _fix_message_wire(message: message_models.PartialMessage, *, partial: bool) -> None:
+    # Empty mentions and components are left unset, which partial messages expose.
+    wire: typing.Any = message
+    author = wire.author
+    guild_id = wire.guild_id
+    member = wire.member
+    if member and guild_id is not None and author is not undefined.UNDEFINED:
+        msgspec.structs.force_setattr(member, "user", author)
+        msgspec.structs.force_setattr(member, "guild_id", guild_id)
+        structs.retype(member, guild_models.Member)
+        guild_models.Member.__post_init__(member)
+    elif member or guild_id is None or author is undefined.UNDEFINED:
+        msgspec.structs.force_setattr(message, "member", None)
+    elif partial:
+        # A guild message with an author but no member (webhooks)
+        msgspec.structs.force_setattr(message, "member", undefined.UNDEFINED)
+
+    if wire.content == "":
+        msgspec.structs.force_setattr(message, "content", None)
+
+    for key in ("user_mentions", "channel_mentions"):
+        mentions = getattr(wire, key)
+        by_id = {mention.id: mention for mention in mentions} if mentions else undefined.UNDEFINED if partial else {}
+        msgspec.structs.force_setattr(message, key, by_id)
+
+    if not wire.role_mention_ids:
+        msgspec.structs.force_setattr(message, "role_mention_ids", undefined.UNDEFINED if partial else [])
+
+    builders = _BUILDERS.get()
+    if components := wire.components:
+        msgspec.structs.force_setattr(message, "components", builders.components(components))
+    else:
+        msgspec.structs.force_setattr(message, "components", undefined.UNDEFINED if partial else [])
+
+    if (poll := wire.poll) is not None and poll is not undefined.UNDEFINED:
+        msgspec.structs.force_setattr(message, "poll", builders.poll(poll))
+
+    snapshots = wire.message_snapshots
+    msgspec.structs.force_setattr(
+        message, "message_snapshots", [snapshot.build(builders) for snapshot in snapshots] if snapshots else []
+    )
+
+    # Old messages still send `stickers` instead of `sticker_items`, decoded into the borrowed `app` slot.
+    if wire.stickers is None:
+        stickers: typing.Any = wire.app if wire.app is not None else undefined.UNDEFINED if partial else []
+        msgspec.structs.force_setattr(message, "stickers", stickers)
+
+    msgspec.structs.force_setattr(message, "app", None)
+
+    if metadata := wire.interaction_metadata:
+        msgspec.structs.force_setattr(message, "interaction_metadata", builders.interaction_metadata(metadata))
+
+    structs.AppAware.__post_init__(message)
+
+
+class _PartialMessageWire(message_models.PartialMessage, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        # `app` isn't in the payload, so its slot takes the legacy `stickers` key until `__post_init__`.
+        app: list[sticker_models.PartialSticker] | None = msgspec.field(default=None, name="stickers")
+        stickers: list[sticker_models.PartialSticker] | None = msgspec.field(default=None, name="sticker_items")
+        member: _MessageMemberWire | None = undefined.UNDEFINED
+        user_mentions: list[user_models.UserImpl] | None = msgspec.field(default=None, name="mentions")
+        role_mention_ids: list[snowflakes.Snowflake] | None = msgspec.field(default=None, name="mention_roles")
+        channel_mentions: list[channel_models.PartialChannel] | None = msgspec.field(
+            default=None, name="mention_channels"
+        )
+        embeds: list[_EmbedWire] = undefined.UNDEFINED
+        poll: typing.Any = undefined.UNDEFINED
+        reactions: list[_ReactionWire] = undefined.UNDEFINED
+        application: _MessageApplicationWire | None = undefined.UNDEFINED
+        # Discord sends the full message
+        referenced_message: _MessageWire | None = undefined.UNDEFINED
+        message_snapshots: list[_MessageSnapshotEnvelope] | None = None
+        components: list[typing.Any] | None = None
+        interaction_metadata: typing.Any = None
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _fix_message_wire(self, partial=True)
+        structs.retype(self, message_models.PartialMessage)
+
+
+class _MessageWire(message_models.Message, kw_only=True):
+    if not typing.TYPE_CHECKING:
+        # `app` isn't in the payload, so its slot takes the legacy `stickers` key until `__post_init__`.
+        app: list[sticker_models.PartialSticker] | None = msgspec.field(default=None, name="stickers")
+        stickers: list[sticker_models.PartialSticker] | None = msgspec.field(default=None, name="sticker_items")
+        member: _MessageMemberWire | None = None
+        user_mentions: list[user_models.UserImpl] | None = msgspec.field(default=None, name="mentions")
+        role_mention_ids: list[snowflakes.Snowflake] | None = msgspec.field(default=None, name="mention_roles")
+        channel_mentions: list[channel_models.PartialChannel] | None = msgspec.field(
+            default=None, name="mention_channels"
+        )
+        embeds: list[_EmbedWire]
+        poll: typing.Any = None
+        reactions: list[_ReactionWire] = []
+        application: _MessageApplicationWire | None = None
+        referenced_message: _PartialMessageWire | None = None
+        message_snapshots: list[_MessageSnapshotEnvelope] | None = None
+        components: list[typing.Any] | None = None
+        interaction_metadata: typing.Any = None
+        # Threads are dispatched on their type
+        thread: typing.Any = None
+
+    @typing_extensions.override
+    def __post_init__(self) -> None:
+        _fix_message_wire(self, partial=False)
+        wire: typing.Any = self
+        if thread := wire.thread:
+            msgspec.structs.force_setattr(self, "thread", _BUILDERS.get().guild_thread(thread))
+        else:
+            msgspec.structs.force_setattr(self, "thread", None)
+
+        structs.retype(self, message_models.Message)
 
 
 class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
@@ -469,6 +786,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         "_thread_channel_type_mapping",
         "_top_level_components_mapping",
         "_webhook_type_mapping",
+        "_wire_builders",
     )
 
     def __init__(self, app: traits.RESTAware) -> None:
@@ -637,6 +955,12 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             webhook_models.WebhookType.CHANNEL_FOLLOWER: self.deserialize_channel_follower_webhook,
             webhook_models.WebhookType.APPLICATION: self.deserialize_application_webhook,
         }
+        self._wire_builders = _WireBuilders(
+            components=self._deserialize_top_level_components,
+            interaction_metadata=self._deserialize_interaction_metadata,
+            poll=self.deserialize_poll,
+            guild_thread=self.deserialize_guild_thread,
+        )
 
     @property
     def app(self) -> traits.RESTAware:
@@ -1222,7 +1546,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_embed(self, payload: data_binding.JSONObject) -> embed_models.Embed:
-        return structs.convert(_reshape_embed_payload(payload), embed_models.Embed, self._app)
+        return structs.convert(payload, _EmbedWire, self._app)
 
     # We rather keep everything we can here inline.
     @typing_extensions.override
@@ -1668,7 +1992,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
         if messages := reshaped.get("messages"):
             reshaped["messages"] = {
-                message_id: self._nested_message_payload(message) for message_id, message in messages.items()
+                message_id: self.deserialize_message(message) for message_id, message in messages.items()
             }
 
         return reshaped
@@ -1721,7 +2045,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         reshaped["custom_id"] = data_payload["custom_id"]
         reshaped["components"] = self._deserialize_modal_components(data_payload["components"])
         if message_payload := payload.get("message"):
-            reshaped["message"] = self._nested_message_payload(message_payload)
+            reshaped["message"] = self.deserialize_message(message_payload)
 
         return self._convert_interaction(reshaped, modal_interactions.ModalInteraction)
 
@@ -1741,7 +2065,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         self, payload: data_binding.JSONObject
     ) -> base_interactions.InteractionCallbackResponse:
         if (resource := payload.get("resource")) and (message := resource.get("message")):
-            payload = {**payload, "resource": {**resource, "message": self._nested_message_payload(message)}}
+            payload = {**payload, "resource": {**resource, "message": self.deserialize_message(message)}}
 
         return structs.convert(payload, base_interactions.InteractionCallbackResponse, self._app)
 
@@ -1793,7 +2117,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         reshaped["component_type"] = data_payload["component_type"]
         if values := data_payload.get("values"):
             reshaped["values"] = values
-        reshaped["message"] = self._nested_message_payload(payload["message"])
+        reshaped["message"] = self.deserialize_message(payload["message"])
         if resolved_payload := data_payload.get("resolved"):
             reshaped["resolved"] = self._reshape_resolved_option_data(resolved_payload)
 
@@ -1875,7 +2199,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         return top_level_components
 
     def _deserialize_button(self, payload: data_binding.JSONObject) -> component_models.ButtonComponent:
-        return self._convert_with_emoji(payload, component_models.ButtonComponent)
+        return structs.convert(payload, _ButtonWire, self._app)
 
     def _deserialize_select_menu(self, payload: data_binding.JSONObject) -> component_models.SelectMenuComponent:
         return structs.convert(payload, component_models.SelectMenuComponent, self._app)
@@ -1883,10 +2207,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def _deserialize_text_select_menu(
         self, payload: data_binding.JSONObject
     ) -> component_models.TextSelectMenuComponent:
-        options = [
-            self._convert_with_emoji(option, component_models.SelectMenuOption) for option in payload.get("options", ())
-        ]
-        return structs.convert({**payload, "options": options}, component_models.TextSelectMenuComponent, self._app)
+        return structs.convert(payload, _TextSelectMenuWire, self._app)
 
     def _deserialize_channel_select_menu(
         self, payload: data_binding.JSONObject
@@ -2041,75 +2362,19 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     def _deserialize_message_attachment(self, payload: data_binding.JSONObject) -> message_models.Attachment:
         return structs.convert(payload, message_models.Attachment, self._app)
 
-    def _deserialize_message_reaction(self, payload: data_binding.JSONObject) -> message_models.Reaction:
-        count = int(payload["count"])
-
-        if count_details_payload := payload.get("count_details"):
-            count_details = message_models.ReactionCountDetails(
-                burst=int(count_details_payload["burst"]), normal=int(count_details_payload["normal"])
-            )
-        else:
-            count_details = message_models.ReactionCountDetails(burst=0, normal=count)
-
-        return message_models.Reaction(
-            count=count,
-            count_details=count_details,
-            emoji=self.deserialize_emoji(payload["emoji"]),
-            is_me=payload["me"],
-            is_me_burst=payload.get("me_burst", False),
-            burst_colors=[color_models.Color.from_hex_code(color) for color in payload.get("burst_colors", ())],
-        )
-
-    def _reshape_message_payload(self, payload: data_binding.JSONObject) -> dict[str, typing.Any]:  # noqa: PLR0912
-        # Builds what msgspec can't decode (untagged emojis, components and interaction metadata dispatched on their
-        # type) and maps mentions by ID. Empty mentions and components are left unset, which partial messages expose.
-        payload = dict(payload)
-
-        # Partial messages leave the member unset for a guild message with an author but no member (webhooks).
-        member = payload.pop("member", None)
-        if member and "guild_id" in payload:
-            payload["member"] = {**member, "user": payload["author"], "guild_id": payload["guild_id"]}
-        elif "guild_id" not in payload or "author" not in payload:
-            payload["member"] = None
-
-        if payload.get("content") == "":
-            payload["content"] = None
-
-        if "embeds" in payload:
-            payload["embeds"] = [_reshape_embed_payload(embed) for embed in payload["embeds"]]
-
-        # Old messages still send stickers instead of sticker_items.
-        if "sticker_items" not in payload and "stickers" in payload:
-            payload["sticker_items"] = payload["stickers"]
-
-        for key in ("mentions", "mention_channels"):
-            if raw_mentions := payload.pop(key, None):
-                payload[key] = _by_id(raw_mentions)
-
-        if not payload.get("mention_roles"):
-            payload.pop("mention_roles", None)
-
-        if component_payloads := payload.pop("components", None):
-            payload["components"] = self._deserialize_top_level_components(component_payloads)
-
-        if "reactions" in payload:
-            payload["reactions"] = [self._deserialize_message_reaction(reaction) for reaction in payload["reactions"]]
-
-        if "poll" in payload:
-            payload["poll"] = self.deserialize_poll(payload["poll"])
-
-        if application := payload.get("application"):
-            payload["application"] = _application_payload(application)
-
-        if (snapshots := payload.pop("message_snapshots", None)) is not None:
-            payload["message_snapshots"] = [
-                self._reshape_message_payload(snapshot["message"]) for snapshot in snapshots
-            ]
-
-        if interaction_metadata := payload.pop("interaction_metadata", None):
-            payload["interaction_metadata"] = self._deserialize_interaction_metadata(interaction_metadata)
-
-        return payload
+    def _convert_wire(
+        self,
+        payload: data_binding.JSONObject | msgspec.Raw,
+        tp: type[ValueT],
+        *,
+        guild_id: snowflakes.Snowflake | None = None,
+    ) -> ValueT:
+        # For payloads holding messages, whose wire classes build some parts with this factory.
+        token = _BUILDERS.set(self._wire_builders)
+        try:
+            return structs.convert(payload, tp, self._app, guild_id=guild_id)
+        finally:
+            _BUILDERS.reset(token)
 
     def _deserialize_interaction_metadata(
         self, payload: data_binding.JSONObject
@@ -2128,9 +2393,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     @typing_extensions.override
     def deserialize_message_snapshot(self, payload: data_binding.JSONObject) -> message_models.MessageSnapshot:
-        return structs.convert(
-            self._reshape_message_payload(payload["message"]), message_models.MessageSnapshot, self._app
-        )
+        return structs.convert(payload, _MessageSnapshotEnvelope, self._app).build(self._wire_builders)
 
     @typing_extensions.override
     def deserialize_pinned_message(self, payload: data_binding.JSONObject) -> message_models.PinnedMessage:
@@ -2140,47 +2403,14 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         )
 
     @typing_extensions.override
-    def deserialize_partial_message(self, payload: data_binding.JSONObject) -> message_models.PartialMessage:
-        payload = self._reshape_message_payload(payload)
-        referenced_message = payload.pop("referenced_message", undefined.UNDEFINED)
-        message = structs.convert(payload, message_models.PartialMessage, self._app)
-
-        # Discord sends the full message, which msgspec would decode as a partial one.
-        if referenced_message is not undefined.UNDEFINED:
-            message = message.replace(
-                referenced_message=None if referenced_message is None else self.deserialize_message(referenced_message)
-            )
-
-        return message
-
-    def _reshape_full_message_payload(self, payload: data_binding.JSONObject) -> dict[str, typing.Any]:
-        payload = self._reshape_message_payload(payload)
-        if referenced_message := payload.get("referenced_message"):
-            payload["referenced_message"] = self.deserialize_partial_message(referenced_message)
-
-        return payload
-
-    def _nested_message_payload(
-        self, payload: data_binding.JSONObject
-    ) -> dict[str, typing.Any] | message_models.Message:
-        # For a message inside another payload. Threads are dispatched on their type, so a message with one is built
-        # on its own.
-        if payload.get("thread"):
-            return self.deserialize_message(payload)
-
-        return self._reshape_full_message_payload(payload)
+    def deserialize_partial_message(
+        self, payload: data_binding.JSONObject | msgspec.Raw
+    ) -> message_models.PartialMessage:
+        return self._convert_wire(payload, _PartialMessageWire)
 
     @typing_extensions.override
-    def deserialize_message(self, payload: data_binding.JSONObject) -> message_models.Message:
-        payload = self._reshape_full_message_payload(payload)
-        thread = payload.pop("thread", None)
-        message = structs.convert(payload, message_models.Message, self._app)
-
-        # Threads are dispatched on their type, so they are built separately.
-        if thread:
-            message = message.replace(thread=self.deserialize_guild_thread(thread))
-
-        return message
+    def deserialize_message(self, payload: data_binding.JSONObject | msgspec.Raw) -> message_models.Message:
+        return self._convert_wire(payload, _MessageWire)
 
     @typing_extensions.override
     def deserialize_message_search_result(self, payload: data_binding.JSONObject) -> message_models.MessageSearchResult:
