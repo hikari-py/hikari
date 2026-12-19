@@ -211,13 +211,13 @@ class HTTPSettings(config.HTTPSettings):
     behavior internally.
     """
 
-    force_close_transports: bool = attrs.field(default=True, validator=attrs.validators.instance_of(bool))
+    force_close_transports: bool = attrs.field(default=False, validator=attrs.validators.instance_of(bool))
     """Toggle whether to force close transports on shut down.
 
-    This defaults to [`True`][] to combat various protocol and asyncio
-    issues present when using Microsoft Windows. If you are sure you know
-    what you are doing, you may instead set this to [`False`][] to disable this
-    behavior internally.
+    This defaults to [`False`][], so connections are kept alive and reused, to
+    save a TCP and TLS handshake on every REST request. Set it to [`True`][] to
+    open a new connection per request, for example if your platform has issues
+    reusing sockets.
     """
 
     max_redirects: int | None = attrs.field(default=10)
