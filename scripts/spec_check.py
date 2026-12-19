@@ -38,6 +38,8 @@ import typing
 
 import msgspec
 
+from hikari import applications
+from hikari import audit_logs
 from hikari import auto_mod
 from hikari import channels
 from hikari import commands
@@ -45,6 +47,8 @@ from hikari import components
 from hikari import embeds
 from hikari import emojis
 from hikari import guilds
+from hikari import invites
+from hikari import messages
 from hikari import monetization
 from hikari import permissions
 from hikari import polls
@@ -62,6 +66,11 @@ from hikari.internal import structs
 
 _GUILD_CHANNEL = ["GuildChannelResponse"]
 _THREAD = ["ThreadResponse"]
+_INTEGRATIONS = [
+    "DiscordIntegrationResponse",
+    "ExternalConnectionIntegrationResponse",
+    "GuildSubscriptionIntegrationResponse",
+]
 
 MODELS: dict[type, list[str]] = {
     users.UserImpl: ["UserResponse"],
@@ -167,6 +176,65 @@ MODELS: dict[type, list[str]] = {
     components.FileComponent: ["FileComponentResponse"],
     components.ContainerComponent: ["ContainerComponentResponse"],
     components.MediaResource: ["UnfurledMediaResponse"],
+    guilds.GuildWidget: ["WidgetSettingsResponse"],
+    guilds.GuildIncidents: ["GuildIncidentsDataResponse"],
+    guilds.Role: ["GuildRoleResponse"],
+    guilds.IntegrationAccount: ["AccountResponse"],
+    guilds.IntegrationApplication: ["IntegrationApplicationResponse"],
+    guilds.PartialIntegration: [
+        "PartialDiscordIntegrationResponse",
+        "PartialExternalConnectionIntegrationResponse",
+        "PartialGuildSubscriptionIntegrationResponse",
+    ],
+    guilds.Integration: _INTEGRATIONS,
+    guilds.WelcomeChannel: ["GuildWelcomeScreenChannelResponse"],
+    guilds.WelcomeScreen: ["GuildWelcomeScreenResponse"],
+    guilds.GuildOnboarding: ["UserGuildOnboardingResponse", "GuildOnboardingResponse"],
+    guilds.GuildOnboardingPrompt: ["OnboardingPromptResponse"],
+    guilds.GuildOnboardingPromptOption: ["OnboardingPromptOptionResponse"],
+    guilds.GuildBan: ["GuildBanResponse"],
+    guilds.BulkBanResponse: ["BulkBanUsersResponse"],
+    guilds.GuildPreview: ["GuildPreviewResponse"],
+    guilds.RESTGuild: ["GuildWithCountsResponse", "GuildResponse"],
+    # GatewayGuild: left out, the spec has no gateway payloads
+    applications.OwnConnection: ["ConnectedAccountResponse"],
+    applications.OwnGuild: ["MyGuildResponse"],
+    applications.OwnApplicationRoleConnection: ["ApplicationUserRoleConnectionResponse"],
+    applications.TeamMember: ["TeamMemberResponse"],
+    applications.Team: ["TeamResponse"],
+    applications.InviteApplication: ["InviteApplicationResponse"],
+    applications.ActivityInstance: ["EmbeddedActivityInstance"],
+    applications.ActivityLocation: ["GuildChannelLocation", "PrivateChannelLocation"],
+    applications.ApplicationInstallParameters: ["ApplicationOAuth2InstallParamsResponse"],
+    applications.OAuth2InstallParameters: ["ApplicationOAuth2InstallParamsResponse"],
+    applications.ApplicationIntegrationConfiguration: ["ApplicationIntegrationTypeConfigurationResponse"],
+    applications.Application: ["PrivateApplicationResponse"],
+    applications.AuthorizationApplication: ["ApplicationResponse"],
+    applications.AuthorizationInformation: ["OAuth2GetAuthorizationResponse"],
+    # OAuth2 tokens: left out, the spec has no schema for the token endpoint's responses
+    applications.ApplicationRoleConnectionMetadataRecord: ["ApplicationRoleConnectionsMetadataItemResponse"],
+    invites.VanityURL: ["VanityURLResponse"],
+    invites.InviteGuild: ["InviteGuildResponse"],
+    invites.InviteRole: ["InviteGuildRoleResponse"],
+    invites.Invite: ["GuildInviteResponse", "GroupDMInviteResponse", "FriendInviteResponse"],
+    # Only guild invites are listed or created with metadata
+    invites.InviteWithMetadata: ["GuildInviteResponse"],
+    messages.Attachment: ["MessageAttachmentResponse"],
+    messages.ReactionCountDetails: ["MessageReactionCountDetailsResponse"],
+    messages.Reaction: ["MessageReactionResponse"],
+    messages.MessageActivity: ["MessageActivityResponse"],
+    messages.MessageReference: ["MessageReferenceResponse"],
+    messages.MessageApplication: ["BasicApplicationResponseWithBot"],
+    # The factory decodes snapshots from their inner message object
+    messages.MessageSnapshot: ["MinimalContentMessageResponse"],
+    messages.PinnedMessage: ["PinnedMessageResponse"],
+    messages.Message: ["MessageResponse"],
+    # PartialMessage: left out, only MESSAGE_UPDATE sends partial messages and the spec has no gateway payloads
+    messages.MessageSearchResult: ["GuildSearchResponse"],
+    audit_logs.AuditLog: ["GuildAuditLogResponse"],
+    audit_logs.AuditLogEntry: ["AuditLogEntryResponse"],
+    audit_logs.AuditLogChange: ["AuditLogObjectChangeResponse"],
+    # Entry infos: left out, the spec types options as a map of strings
 }
 
 _MASTER_RAISED = "master raised too; Discord always sends it"
@@ -174,6 +242,10 @@ _CHANNEL_TYPE_FIELD = "the schema covers every channel type; master raised too, 
 _TYPE_FROM_PARENT = "the factory adds the type from the parent object"
 _NULL_LOCALIZATIONS = "the factory turns null into {}, like master"
 _MEDIA_BY_HAND = "built by hand; absent keys become UNDEFINED, like master"
+_GUILD_ID_ARGUMENT = "filled from the guild_id argument; master raised too without it"
+_SNOWFLAKE_STRING = "master parsed it as a snowflake too"
+_BY_HAND = "built by hand with master's code, so it behaves like master"
+_METADATA = "the schema covers invites without metadata; master raised too, Discord sends it with metadata"
 _GUILD_CHANNELS = (
     channels.GuildCategory,
     channels.GuildTextChannel,
@@ -248,7 +320,7 @@ ALLOWLIST: dict[tuple[type, str], str] = {
         )
     },
     **{(model, "default_member_permissions"): "the factory turns null into 0, like master" for model in _COMMANDS},
-    **{(model, "guild_id"): "filled from the guild_id argument; master raised too without it" for model in _COMMANDS},
+    **{(model, "guild_id"): _GUILD_ID_ARGUMENT for model in _COMMANDS},
     **{(model, "contexts"): "the factory turns null into [], like master" for model in _COMMANDS},
     **{(model, "name_localizations"): _NULL_LOCALIZATIONS for model in (*_COMMANDS, commands.CommandOption)},
     (commands.SlashCommand, "description_localizations"): _NULL_LOCALIZATIONS,
@@ -261,6 +333,35 @@ ALLOWLIST: dict[tuple[type, str], str] = {
         (components.MediaResource, name): _MEDIA_BY_HAND
         for name in ("width", "height", "content_type", "loading_state")
     },
+    (guilds.Integration, "guild_id"): _GUILD_ID_ARGUMENT,
+    (guilds.Integration, "id"): _SNOWFLAKE_STRING,
+    (guilds.RESTGuild, "incidents_data"): "the factory turns null into no incidents, like master",
+    (applications.OwnConnection, "name"): _BY_HAND,
+    (applications.OwnGuild, "approximate_member_count"): "master raised too; hikari always asks for counts",
+    (applications.OwnGuild, "approximate_presence_count"): "master raised too; hikari always asks for counts",
+    (applications.ActivityInstance, "launch_id"): _SNOWFLAKE_STRING,
+    (applications.Application, "bot_public"): _MASTER_RAISED,
+    (applications.Application, "bot_require_code_grant"): _MASTER_RAISED,
+    (applications.Application, "flags_new"): "ApplicationFlags parses the string, like master's int()",
+    (applications.ApplicationRoleConnectionMetadataRecord, "name_localizations"): _NULL_LOCALIZATIONS,
+    (applications.ApplicationRoleConnectionMetadataRecord, "description_localizations"): _NULL_LOCALIZATIONS,
+    (invites.VanityURL, "code"): _BY_HAND,
+    **{
+        (model, "roles"): "the factory turns null into [], like master"
+        for model in (invites.Invite, invites.InviteWithMetadata)
+    },
+    **{
+        (invites.InviteWithMetadata, name): _METADATA
+        for name in ("uses", "max_uses", "max_age", "temporary", "created_at")
+    },
+    (messages.Reaction, "is_me"): "built by hand from me; master raised too",
+    (messages.Reaction, "burst_colors"): _BY_HAND,
+    (messages.MessageSearchResult, "threads"): _BY_HAND,
+    (messages.MessageSearchResult, "members"): _BY_HAND,
+    (audit_logs.AuditLog, "auto_mod_rules"): "built by hand from auto_moderation_rules, like master",
+    (audit_logs.AuditLog, "entries"): "built by hand from audit_log_entries, like master",
+    (audit_logs.AuditLogEntry, "guild_id"): _GUILD_ID_ARGUMENT,
+    **{(audit_logs.AuditLogChange, name): _BY_HAND for name in ("new_value", "old_value", "key")},
 }
 """(model, Discord field name) to the reason its findings are ignored."""
 
