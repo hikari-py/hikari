@@ -25,6 +25,7 @@ import pathlib
 
 import msgspec
 
+from hikari import permissions
 from hikari import snowflakes
 from hikari import undefined
 
@@ -48,6 +49,8 @@ SPEC = {
                     "topic": {"type": ["string", "null"]},
                     "owner_id": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/SnowflakeType"}]},
                     "new_field": {"type": "boolean"},
+                    "permissions": {"type": "string"},
+                    "position": {"type": "integer"},
                 },
                 "required": ["id", "name", "topic"],
             },
@@ -66,6 +69,8 @@ class Lenient(msgspec.Struct, kw_only=True):
     topic: str | None = None
     owner_id: undefined.UndefinedNoneOr[snowflakes.Snowflake] = undefined.UNDEFINED
     new_field: bool = False
+    permissions: permissions.Permissions = permissions.Permissions.NONE
+    position: snowflakes.Snowflake = snowflakes.Snowflake(0)
 
 
 class StricterRequired(Lenient, kw_only=True):
@@ -85,6 +90,8 @@ class MissingField(msgspec.Struct, kw_only=True):
     name: str
     topic: str | None
     owner_id: snowflakes.Snowflake | None = None
+    permissions: str = ""
+    position: int = 0
 
 
 def test_lenient_model_passes():

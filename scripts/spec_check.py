@@ -39,6 +39,7 @@ import typing
 import msgspec
 
 from hikari import guilds
+from hikari import permissions
 from hikari import snowflakes
 from hikari import users
 from hikari.internal import enums
@@ -57,7 +58,7 @@ ALLOWLIST: dict[tuple[type, str], str] = {}
 """(model, Discord field name) to the reason its findings are ignored."""
 
 FAIL_KINDS = frozenset(("stricter", "type"))
-_CHECKED_FAMILIES = frozenset(("snowflake", "date-time", "str", "int", "bool"))
+_CHECKED_FAMILIES = frozenset(("snowflake", "permissions", "date-time", "str", "int", "bool"))
 _SPEC_TYPE_FAMILIES = {
     "string": "str",
     "integer": "int",
@@ -69,6 +70,7 @@ _SPEC_TYPE_FAMILIES = {
 _MODEL_TYPE_FAMILIES = (
     # Order matters: subclasses before their bases
     (snowflakes.Snowflake, "snowflake"),
+    (permissions.Permissions, "permissions"),
     (datetime.datetime, "date-time"),
     (bool, "bool"),
     (int, "int"),
@@ -77,6 +79,8 @@ _MODEL_TYPE_FAMILIES = (
     (msgspec.Struct, "object"),
 )
 _NULL = {"type": "null"}
+_DECODES_FROM = frozenset((("snowflake", "int"), ("permissions", "str"), ("permissions", "int")))
+"""(model family, spec family) pairs that `structs.dec_hook` converts."""
 
 
 class Finding(typing.NamedTuple):
@@ -140,7 +144,7 @@ def _check_type(tp: object, schema: dict[str, typing.Any], spec: dict[str, typin
     model_family, spec_family = _model_family(tp), _spec_family(schema)
     if model_family == spec_family == "array":
         return _check_type(typing.get_args(tp)[0], _split_null(schema.get("items", {}), spec)[0], spec)
-    if model_family is not None and model_family == spec_family:
+    if model_family is not None and (model_family == spec_family or (model_family, spec_family) in _DECODES_FROM):
         return None
 
     message = f"spec is {spec_family or '?'}, model is {getattr(tp, '__name__', tp)}"
