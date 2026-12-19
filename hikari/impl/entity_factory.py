@@ -150,21 +150,21 @@ def _from_millis(millis: int | None) -> datetime.datetime | None:
     return None if millis is None else time.unix_epoch_to_datetime(millis)
 
 
-class _UserIdPayload(msgspec.Struct):
+class _UserIdPayload(msgspec.Struct, gc=False):
     id: snowflakes.Snowflake
 
 
-class _ActivityTimestampsPayload(msgspec.Struct, kw_only=True):
+class _ActivityTimestampsPayload(msgspec.Struct, kw_only=True, gc=False):
     start: int | None = None
     end: int | None = None
 
 
-class _ActivityPartyPayload(msgspec.Struct, kw_only=True):
+class _ActivityPartyPayload(msgspec.Struct, kw_only=True, gc=False):
     id: str | None = None
     size: tuple[int, int] | None = None
 
 
-class _RichActivityPayload(msgspec.Struct, kw_only=True):
+class _RichActivityPayload(msgspec.Struct, kw_only=True, gc=False):
     # Discord sends millisecond timestamps, the party size as a pair and the application ID outside the assets.
     name: str
     type: presence_models.ActivityType = presence_models.ActivityType.PLAYING
@@ -212,7 +212,7 @@ class _RichActivityPayload(msgspec.Struct, kw_only=True):
         )
 
 
-class _MemberPresencePayload(msgspec.Struct, kw_only=True):
+class _MemberPresencePayload(msgspec.Struct, kw_only=True, gc=False):
     user: _UserIdPayload
     guild_id: snowflakes.Snowflake | None = None
     status: presence_models.Status
@@ -334,13 +334,13 @@ class _EmbedVideoWire(embed_models.EmbedVideo, kw_only=True):
         structs.retype(self, embed_models.EmbedVideo)
 
 
-class _EmbedFooterWire(msgspec.Struct, kw_only=True):
+class _EmbedFooterWire(msgspec.Struct, kw_only=True, gc=False):
     text: str | None = None
     icon_url: str | None = None
     proxy_icon_url: str | None = None
 
 
-class _EmbedAuthorWire(msgspec.Struct, kw_only=True):
+class _EmbedAuthorWire(msgspec.Struct, kw_only=True, gc=False):
     name: str | None = None
     url: str | None = None
     icon_url: str | None = None
@@ -456,7 +456,7 @@ class _MentionableSelectMenuWire(
         )
 
 
-class _ContentScanWire(msgspec.Struct):
+class _ContentScanWire(msgspec.Struct, gc=False):
     flags: component_models.ContentScanFlag | None = None
 
 
@@ -563,14 +563,14 @@ class _ContainerWire(component_models.ContainerComponent, kw_only=True):
 
 # Component trees decode in one pass, dispatched on their `type` tags. A type missing from these (unknown, or not
 # allowed there) fails the whole tree, which the factory then builds one component at a time, skipping those.
-class _TopLevelComponentsWire(msgspec.Struct):
+class _TopLevelComponentsWire(msgspec.Struct, gc=False):
     if typing.TYPE_CHECKING:
         components: list[component_models.TopLevelComponentTypesT]
     else:
         components: list[_ContainerChildWire | _ContainerWire]
 
 
-class _ModalComponentsWire(msgspec.Struct):
+class _ModalComponentsWire(msgspec.Struct, gc=False):
     components: list[component_models.ModalActionRowComponent]
 
 
@@ -656,12 +656,12 @@ class _GuildStageChannelWire(
         _finish_guild_channel(self, channel_models.GuildStageChannel)
 
 
-class _DefaultReactionWire(msgspec.Struct):
+class _DefaultReactionWire(msgspec.Struct, gc=False):
     emoji_id: snowflakes.Snowflake | None = None
     emoji_name: str | None = None
 
 
-class _ForumTagWire(msgspec.Struct):
+class _ForumTagWire(msgspec.Struct, gc=False):
     id: snowflakes.Snowflake
     name: str
     moderated: bool = False
@@ -823,7 +823,7 @@ class _MessageMemberWire(_NestedMemberWire, kw_only=True):
         user: user_models.UserImpl | None = None
 
 
-class _RoleTagsWire(msgspec.Struct, kw_only=True):
+class _RoleTagsWire(msgspec.Struct, kw_only=True, gc=False):
     bot_id: snowflakes.Snowflake | None = None
     integration_id: snowflakes.Snowflake | None = None
     subscription_listing_id: snowflakes.Snowflake | None = None
@@ -878,7 +878,7 @@ class _GuildCreateVoiceStateWire(_VoiceStateWire, kw_only=True):
         member: guild_models.Member | None = msgspec.field(default=None, name="__hikari_member__")
 
 
-class _MessageSnapshotWire(msgspec.Struct, kw_only=True):
+class _MessageSnapshotWire(msgspec.Struct, kw_only=True, gc=False):
     # Not a subclass: it needs a field for the legacy `stickers` key, which MessageSnapshot has no slot to borrow.
     type: message_models.MessageType
     content: str | None = None
@@ -894,7 +894,7 @@ class _MessageSnapshotWire(msgspec.Struct, kw_only=True):
     components: list[typing.Any] | None = None
 
 
-class _MessageSnapshotEnvelope(msgspec.Struct, kw_only=True):
+class _MessageSnapshotEnvelope(msgspec.Struct, kw_only=True, gc=False):
     message: _MessageSnapshotWire
 
     def build(self, builders: _WireBuilders) -> message_models.MessageSnapshot:
@@ -1115,7 +1115,7 @@ class _AutocompleteOptionWire(command_interactions.AutocompleteInteractionOption
         structs.retype(self, command_interactions.AutocompleteInteractionOption)
 
 
-class _CommandDataWire(msgspec.Struct, kw_only=True):
+class _CommandDataWire(msgspec.Struct, kw_only=True, gc=False):
     id: snowflakes.Snowflake
     name: str
     type: commands.CommandType | None = None
@@ -1125,7 +1125,7 @@ class _CommandDataWire(msgspec.Struct, kw_only=True):
     resolved: _ResolvedWire | None = None
 
 
-class _AutocompleteDataWire(msgspec.Struct, kw_only=True):
+class _AutocompleteDataWire(msgspec.Struct, kw_only=True, gc=False):
     id: snowflakes.Snowflake
     name: str
     type: commands.CommandType | None = None
@@ -1133,14 +1133,14 @@ class _AutocompleteDataWire(msgspec.Struct, kw_only=True):
     options: list[_AutocompleteOptionWire]
 
 
-class _ComponentDataWire(msgspec.Struct, kw_only=True):
+class _ComponentDataWire(msgspec.Struct, kw_only=True, gc=False):
     custom_id: str
     component_type: component_models.ComponentType
     values: list[str] | None = None
     resolved: _ResolvedWire | None = None
 
 
-class _ModalDataWire(msgspec.Struct, kw_only=True):
+class _ModalDataWire(msgspec.Struct, kw_only=True, gc=False):
     custom_id: str
     components: list[typing.Any]
 
@@ -1305,7 +1305,7 @@ _INTERACTION_WIRES: typing.Final = (
 )
 
 
-class _InteractionType(msgspec.Struct):
+class _InteractionType(msgspec.Struct, gc=False):
     type: int
 
 

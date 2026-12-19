@@ -134,7 +134,7 @@ _RECONNECTABLE_CLOSE_CODES: frozenset[errors.ShardCloseCode] = frozenset(
 _CUSTOM_STATUS_NAME = "Custom Status"
 
 
-class _GatewayPayload(msgspec.Struct):
+class _GatewayPayload(msgspec.Struct, gc=False):
     """Gateway envelope. `d` stays undecoded until something needs it."""
 
     op: int

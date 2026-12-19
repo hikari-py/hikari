@@ -76,25 +76,25 @@ _LOGGER: typing.Final[logging.Logger] = logging.getLogger("hikari.event_manager"
 # Views of what the cache needs before an event is built, so the rest of the payload is skipped.
 
 
-class _Id(msgspec.Struct):
+class _Id(msgspec.Struct, gc=False):
     id: snowflakes.Snowflake
 
 
-class _GuildId(msgspec.Struct):
+class _GuildId(msgspec.Struct, gc=False):
     guild_id: snowflakes.Snowflake
 
 
-class _MemberIds(msgspec.Struct):
+class _MemberIds(msgspec.Struct, gc=False):
     guild_id: snowflakes.Snowflake
     user: _Id
 
 
-class _VoiceStateIds(msgspec.Struct):
+class _VoiceStateIds(msgspec.Struct, gc=False):
     guild_id: snowflakes.Snowflake
     user_id: snowflakes.Snowflake
 
 
-class _RoleIds(msgspec.Struct):
+class _RoleIds(msgspec.Struct, gc=False):
     role: _Id
 
 

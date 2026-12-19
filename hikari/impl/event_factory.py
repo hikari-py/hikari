@@ -87,7 +87,7 @@ _INTERACTION_EVENTS_MAP: dict[base_interactions.InteractionType, type[interactio
 _PresencePayloadT = typing.TypeVar("_PresencePayloadT", msgspec.Raw, dict[str, typing.Any])
 
 
-class _MemberChunkPayload(msgspec.Struct, typing.Generic[_PresencePayloadT], kw_only=True):
+class _MemberChunkPayload(msgspec.Struct, typing.Generic[_PresencePayloadT], kw_only=True, gc=False):
     guild_id: snowflakes.Snowflake
     chunk_index: int
     chunk_count: int
@@ -99,14 +99,14 @@ class _MemberChunkPayload(msgspec.Struct, typing.Generic[_PresencePayloadT], kw_
     nonce: str | None = None
 
 
-class _PresenceUserPayload(msgspec.Struct):
+class _PresenceUserPayload(msgspec.Struct, gc=False):
     user: dict[str, typing.Any]
 
 
 # Event payloads decode the same way from a dict or straight from the raw JSON bytes.
 
 
-class _TypingStartPayload(msgspec.Struct, kw_only=True):
+class _TypingStartPayload(msgspec.Struct, kw_only=True, gc=False):
     channel_id: snowflakes.Snowflake
     guild_id: snowflakes.Snowflake | None = None
     user_id: snowflakes.Snowflake | None = None
@@ -119,7 +119,7 @@ class _TypingStartPayload(msgspec.Struct, kw_only=True):
             self.member.finish(self.guild_id)
 
 
-class _ReactionEmojiPayload(msgspec.Struct, kw_only=True):
+class _ReactionEmojiPayload(msgspec.Struct, kw_only=True, gc=False):
     id: snowflakes.Snowflake | None = None
     name: str | None = None
     animated: bool = False
@@ -135,7 +135,7 @@ class _ReactionEmojiPayload(msgspec.Struct, kw_only=True):
         return None, emojis_models.UnicodeEmoji(self.name)
 
 
-class _ReactionAddPayload(msgspec.Struct, kw_only=True):
+class _ReactionAddPayload(msgspec.Struct, kw_only=True, gc=False):
     channel_id: snowflakes.Snowflake
     message_id: snowflakes.Snowflake
     guild_id: snowflakes.Snowflake | None = None
@@ -154,7 +154,7 @@ class _ReactionAddPayload(msgspec.Struct, kw_only=True):
             self.member.finish(self.guild_id)
 
 
-class _ReactionRemovePayload(msgspec.Struct, kw_only=True):
+class _ReactionRemovePayload(msgspec.Struct, kw_only=True, gc=False):
     channel_id: snowflakes.Snowflake
     message_id: snowflakes.Snowflake
     guild_id: snowflakes.Snowflake | None = None
@@ -163,25 +163,25 @@ class _ReactionRemovePayload(msgspec.Struct, kw_only=True):
     burst: bool = False
 
 
-class _ReactionRemoveEmojiPayload(msgspec.Struct, kw_only=True):
+class _ReactionRemoveEmojiPayload(msgspec.Struct, kw_only=True, gc=False):
     channel_id: snowflakes.Snowflake
     message_id: snowflakes.Snowflake
     guild_id: snowflakes.Snowflake | None = None
     emoji: _ReactionEmojiPayload
 
 
-class _MessageIdsPayload(msgspec.Struct, kw_only=True):
+class _MessageIdsPayload(msgspec.Struct, kw_only=True, gc=False):
     channel_id: snowflakes.Snowflake
     message_id: snowflakes.Snowflake
     guild_id: snowflakes.Snowflake | None = None
 
 
-class _GuildUserPayload(msgspec.Struct, kw_only=True):
+class _GuildUserPayload(msgspec.Struct, kw_only=True, gc=False):
     guild_id: snowflakes.Snowflake
     user: user_models.UserImpl
 
 
-class _RolePayload(msgspec.Struct, kw_only=True):
+class _RolePayload(msgspec.Struct, kw_only=True, gc=False):
     guild_id: snowflakes.Snowflake
     role: entity_factory_impl._RoleWire  # pyright: ignore[reportPrivateUsage]
 
@@ -189,7 +189,7 @@ class _RolePayload(msgspec.Struct, kw_only=True):
         msgspec.structs.force_setattr(self.role, "guild_id", self.guild_id)
 
 
-class _EmojisUpdatePayload(msgspec.Struct, kw_only=True):
+class _EmojisUpdatePayload(msgspec.Struct, kw_only=True, gc=False):
     guild_id: snowflakes.Snowflake
     emojis: list[emojis_models.KnownCustomEmoji]
 
@@ -198,42 +198,42 @@ class _EmojisUpdatePayload(msgspec.Struct, kw_only=True):
             msgspec.structs.force_setattr(emoji, "guild_id", self.guild_id)
 
 
-class _StickersUpdatePayload(msgspec.Struct, kw_only=True):
+class _StickersUpdatePayload(msgspec.Struct, kw_only=True, gc=False):
     guild_id: snowflakes.Snowflake
     stickers: list[sticker_models.GuildSticker]
 
 
-class _ThreadDeletePayload(msgspec.Struct, kw_only=True):
+class _ThreadDeletePayload(msgspec.Struct, kw_only=True, gc=False):
     id: snowflakes.Snowflake
     guild_id: snowflakes.Snowflake
     parent_id: snowflakes.Snowflake
     type: channel_models.ChannelType
 
 
-class _GuildChannelIdsPayload(msgspec.Struct, kw_only=True):
+class _GuildChannelIdsPayload(msgspec.Struct, kw_only=True, gc=False):
     guild_id: snowflakes.Snowflake
     channel_id: snowflakes.Snowflake
 
 
-class _PinsUpdatePayload(msgspec.Struct, kw_only=True):
+class _PinsUpdatePayload(msgspec.Struct, kw_only=True, gc=False):
     channel_id: snowflakes.Snowflake
     guild_id: snowflakes.Snowflake | None = None
     last_pin_timestamp: datetime.datetime | None = None
 
 
-class _IntegrationDeletePayload(msgspec.Struct, kw_only=True):
+class _IntegrationDeletePayload(msgspec.Struct, kw_only=True, gc=False):
     id: snowflakes.Snowflake
     guild_id: snowflakes.Snowflake
     application_id: snowflakes.Snowflake | None = None
 
 
-class _ScheduledEventUserPayload(msgspec.Struct, kw_only=True):
+class _ScheduledEventUserPayload(msgspec.Struct, kw_only=True, gc=False):
     guild_scheduled_event_id: snowflakes.Snowflake
     user_id: snowflakes.Snowflake
     guild_id: snowflakes.Snowflake
 
 
-class _PollVotePayload(msgspec.Struct, kw_only=True):
+class _PollVotePayload(msgspec.Struct, kw_only=True, gc=False):
     user_id: snowflakes.Snowflake
     channel_id: snowflakes.Snowflake
     message_id: snowflakes.Snowflake
@@ -241,7 +241,7 @@ class _PollVotePayload(msgspec.Struct, kw_only=True):
     answer_id: int
 
 
-class _VoiceServerUpdatePayload(msgspec.Struct, kw_only=True):
+class _VoiceServerUpdatePayload(msgspec.Struct, kw_only=True, gc=False):
     token: str
     guild_id: snowflakes.Snowflake
     endpoint: str | None

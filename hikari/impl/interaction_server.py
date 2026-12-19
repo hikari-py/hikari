@@ -72,7 +72,7 @@ if typing.TYPE_CHECKING:
 _LOGGER: typing.Final[logging.Logger] = logging.getLogger("hikari.interaction_server")
 
 
-class _InteractionType(msgspec.Struct):
+class _InteractionType(msgspec.Struct, gc=False):
     type: int | msgspec.UnsetType = msgspec.UNSET
 
 

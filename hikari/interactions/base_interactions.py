@@ -263,7 +263,7 @@ The following are valid for this:
 """
 
 
-class PartialInteraction(snowflakes.Unique, structs.Model, webhooks.ExecutableWebhook, kw_only=True):
+class PartialInteraction(snowflakes.Unique, structs.Model, webhooks.ExecutableWebhook, kw_only=True, gc=True):
     """The base model for all interaction models."""
 
     __repr_fields__: typing.ClassVar[tuple[str, ...]] = (

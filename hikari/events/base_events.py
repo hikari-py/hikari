@@ -176,7 +176,7 @@ def is_no_recursive_throw_event(obj: _T | type[_T]) -> bool:
     return result
 
 
-class EventModel(structs.Model, kw_only=True):
+class EventModel(structs.Model, kw_only=True, gc=True):
     """Base for hikari's frozen event models.
 
     Subclasses must pass `kw_only=True` too. Concrete events also inherit the

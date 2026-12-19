@@ -62,10 +62,13 @@ class ABCStructMeta(abc.ABCMeta, msgspec.StructMeta):
 _SKIP_DEEP_COPY: typing.Final[frozenset[str]] = frozenset(("app", "shard"))
 
 
-class Model(msgspec.Struct, metaclass=ABCStructMeta, frozen=True, kw_only=True):
+class Model(msgspec.Struct, metaclass=ABCStructMeta, frozen=True, kw_only=True, gc=False):
     """Base for all frozen models.
 
     Subclasses must pass `kw_only=True` too: msgspec and mypy only apply it to the class it is set on.
+
+    Models aren't tracked by the garbage collector (`gc=False`): plain data can't form reference cycles. Classes
+    holding `app` or a shard (events, interactions) turn it back on, since those can.
     """
 
     __repr_fields__: typing.ClassVar[tuple[str, ...] | None] = None
