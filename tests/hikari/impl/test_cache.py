@@ -2388,7 +2388,7 @@ class TestCacheImpl:
     def test_clear_presences_for_guild(self, cache_impl): ...
 
     def test_delete_presence(self, cache_impl):
-        mock_presence = mock.Mock(presences.MemberPresence)
+        mock_presence = mock.Mock(presences.MemberPresence, activities=[])
         cache_impl._guild_entries = collections.FreezableDict(
             {
                 snowflakes.Snowflake(123): cache_utilities.GuildRecord(
@@ -2421,7 +2421,10 @@ class TestCacheImpl:
 
     def test_set_presence(self, cache_impl):
         mock_presence = mock.Mock(
-            presences.MemberPresence, guild_id=snowflakes.Snowflake(123), user_id=snowflakes.Snowflake(456)
+            presences.MemberPresence,
+            guild_id=snowflakes.Snowflake(123),
+            user_id=snowflakes.Snowflake(456),
+            activities=[],
         )
 
         cache_impl.set_presence(mock_presence)
@@ -2806,7 +2809,7 @@ class TestCacheImpl:
 
     def test_set_voice_state(self, cache_impl):
         mock_member = object()
-        mock_reffed_member = cache_utilities.RefCell(object())
+        mock_reffed_member = cache_utilities.RefCell(mock.Mock(member=mock_member))
         voice_state = voices.VoiceState(
             app=None,
             channel_id=snowflakes.Snowflake(239211023123),
@@ -3154,6 +3157,117 @@ class TestCacheImpl:
             thread=None,
             interaction_metadata=None,
         )
+
+    @staticmethod
+    def _make_user(user_id=645234123, *, username="sharedname"):
+        return users.UserImpl(
+            id=snowflakes.Snowflake(user_id), discriminator="0", username=username, avatar_hash=None, app=None
+        )
+
+    @staticmethod
+    def _make_presence(user_id, emoji, *, guild_id=snowflakes.Snowflake(5555555)):
+        activity = presences.RichActivity(
+            name="Custom Status",
+            type=presences.ActivityType.CUSTOM,
+            created_at=datetime.datetime(2020, 7, 30, 7, 10, 9, tzinfo=datetime.UTC),
+            emoji=emoji,
+        )
+        return presences.MemberPresence(
+            app=None,
+            user_id=snowflakes.Snowflake(user_id),
+            guild_id=guild_id,
+            visible_status=presences.Status.ONLINE,
+            activities=[activity],
+            client_status=presences.ClientStatus(),
+        )
+
+    def test_set_user_keeps_cached_user_when_data_is_unchanged(self, cache_impl):
+        first = self._make_user()
+        cache_impl.set_member(self._make_member(first))
+        member = self._make_member(self._make_user())
+
+        cache_impl.set_member(member)
+
+        assert member.user is first
+        assert cache_impl.get_member(5555555, 645234123).user is first
+
+    def test_set_user_replaces_cached_user_when_data_changed(self, cache_impl):
+        cache_impl.set_member(self._make_member(self._make_user()))
+        renamed = self._make_user(username="renamed")
+
+        cache_impl.set_member(self._make_member(renamed))
+
+        assert cache_impl.get_member(5555555, 645234123).user is renamed
+
+    def test_set_message_shares_cached_author_and_member(self, cache_impl):
+        cached_member = self._make_member(self._make_user())
+        cache_impl.set_member(cached_member)
+        author = self._make_user()
+        message = self._make_message(
+            cache_impl._app, message_id=32123132, author=author, member=self._make_member(author)
+        )
+
+        cache_impl.set_message(message)
+
+        assert message.author is cached_member.user
+        assert message.member is cached_member
+        assert cache_impl.get_message(message.id).member is cached_member
+
+    def test_set_voice_state_shares_cached_member(self, cache_impl):
+        cached_member = self._make_member(self._make_user(), guild_id=snowflakes.Snowflake(43123123))
+        cache_impl.set_member(cached_member)
+        voice_state = voices.VoiceState(
+            app=None,
+            channel_id=snowflakes.Snowflake(239211023123),
+            guild_id=snowflakes.Snowflake(43123123),
+            is_guild_muted=False,
+            is_guild_deafened=False,
+            is_self_muted=False,
+            is_self_deafened=False,
+            is_suppressed=False,
+            is_video_enabled=False,
+            is_streaming=False,
+            user_id=snowflakes.Snowflake(645234123),
+            member=self._make_member(self._make_user(), guild_id=snowflakes.Snowflake(43123123)),
+            session_id="kodfsoijkased9i8uos9i8uawe",
+            requested_to_speak_at=None,
+        )
+
+        cache_impl.set_voice_state(voice_state)
+
+        assert voice_state.member is cached_member
+
+    def test_set_message_does_not_keep_uncached_referenced_message(self, cache_impl):
+        referenced = self._make_message(cache_impl._app, message_id=1, author=self._make_user(1))
+        message = self._make_message(
+            cache_impl._app, message_id=2, author=self._make_user(2), referenced_message=referenced
+        )
+
+        cache_impl.set_message(message)
+
+        assert cache_impl._message_entries[2].object.message.referenced_message is None
+        assert cache_impl.get_message(2).referenced_message is None
+
+    def test_set_presence_shares_custom_emoji_between_presences(self, cache_impl):
+        first = self._make_presence(1, emojis.CustomEmoji(id=snowflakes.Snowflake(77), name="wave"))
+        second = self._make_presence(2, emojis.CustomEmoji(id=snowflakes.Snowflake(77), name="wave"))
+
+        cache_impl.set_presence(first)
+        cache_impl.set_presence(second)
+
+        assert second.activities[0].emoji is first.activities[0].emoji
+        assert cache_impl._unknown_custom_emoji_entries[77].ref_count == 2
+
+    def test_custom_emoji_is_released_with_the_last_presence_using_it(self, cache_impl):
+        emoji = emojis.CustomEmoji(id=snowflakes.Snowflake(77), name="wave")
+        cache_impl.set_presence(self._make_presence(1, emoji))
+        cache_impl.set_presence(self._make_presence(2, emoji))
+
+        cache_impl.set_presence(self._make_presence(1, None))
+        assert cache_impl._unknown_custom_emoji_entries[77].ref_count == 1
+
+        cache_impl.delete_presence(5555555, 2)
+        assert 77 not in cache_impl._unknown_custom_emoji_entries
 
     def test_clear_messages_when_empty(self, cache_impl):
         assert cache_impl.clear_messages() == cache_utilities.EmptyCacheView()

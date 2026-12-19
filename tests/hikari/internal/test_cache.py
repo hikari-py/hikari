@@ -50,7 +50,7 @@ class TestGuildRecord:
 
 class TestStickerData:
     def test_from_entity(self) -> None:
-        mock_user = object()
+        mock_user = cache.RefCell(object())
         mock_sticker = stickers.GuildSticker(
             id=snowflakes.Snowflake(69420),
             name="lulzor",

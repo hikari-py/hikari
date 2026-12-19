@@ -37,12 +37,18 @@ __all__: typing.Sequence[str] = (
     "ValueT",
     "VoiceStateData",
     "copy_guild_channel",
+    "same_member",
+    "same_model",
+    "same_user",
+    "share",
     "unwrap_ref_cell",
 )
 
 import abc
 import dataclasses
 import typing
+
+import msgspec
 
 from hikari import emojis
 from hikari import guilds
@@ -314,6 +320,38 @@ class BaseData(abc.ABC, typing.Generic[ValueT]):
         """
 
 
+def same_model(cached: object, model: object) -> bool:
+    """Whether `model` carries exactly the same data as `cached`, which most models' `==` doesn't check."""
+    if cached is model:
+        return True
+    if type(cached) is not type(model) or not isinstance(type(cached), msgspec.StructMeta):
+        return False
+    return msgspec.structs.astuple(cached) == msgspec.structs.astuple(model)  # type: ignore[arg-type]
+
+
+def same_user(cached: users_.User, user: users_.User) -> bool:
+    """Whether `user` carries exactly the same data as the `cached` user (users compare equal by ID only)."""
+    return same_model(cached, user)
+
+
+def same_member(cached: guilds.Member, member: guilds.Member) -> bool:
+    """Whether `member` carries exactly the same data as the `cached` member, down to the same user object."""
+    return cached is member or (cached.user is member.user and same_model(cached, member))
+
+
+def share(model: object, field: str, shared: object) -> None:
+    """Point `model.field` at `shared`, an object with the same data as what it holds now."""
+    # `shared` carries the same data as what `model` holds (see `same_user`/`same_member`), so swapping it in is
+    # invisible to anyone holding `model` and lets the cache keep a single copy.
+    if isinstance(type(model), msgspec.StructMeta) and getattr(model, field) is not shared:
+        msgspec.structs.force_setattr(typing.cast("msgspec.Struct", model), field, shared)
+
+
+def _share_user(model: object, field: str, cell: RefCell[users_.User] | None) -> None:
+    if cell is not None and getattr(model, field) is not cell.object:
+        share(model, field, cell.object)
+
+
 @dataclasses.dataclass(slots=True, kw_only=True, repr=False)
 class InviteData(BaseData[invites.InviteWithMetadata]):
     """A data model for storing invite data in an in-memory cache."""
@@ -413,6 +451,7 @@ class MemberData(BaseData[guilds.Member]):
     @classmethod
     @typing_extensions.override
     def build_from_entity(cls, member: guilds.Member, /, *, user: RefCell[users_.User] | None = None) -> MemberData:
+        _share_user(member, "user", user)
         return cls(member, user or RefCell(member.user))
 
     @typing_extensions.override
@@ -440,6 +479,7 @@ class KnownCustomEmojiData(BaseData[emojis.KnownCustomEmoji]):
         if not user and emoji.user:
             user = RefCell(emoji.user)
 
+        _share_user(emoji, "user", user)
         # We ensure that all emojis that will get cached are guild based
         assert emoji.guild_id is not None
 
@@ -470,6 +510,7 @@ class GuildStickerData(BaseData[stickers_.GuildSticker]):
         if not user and sticker.user:
             user = RefCell(sticker.user)
 
+        _share_user(sticker, "user", user)
         return cls(sticker, user)
 
     @typing_extensions.override
@@ -534,6 +575,20 @@ class MessageData(BaseData[messages.Message]):
 
         if not user_mentions and message.user_mentions is not undefined.UNDEFINED:
             user_mentions = {user_id: RefCell(user) for user_id, user in message.user_mentions.items()}
+
+        _share_user(message, "author", author)
+        _share_user(message, "actor", actor)
+        if member is not None:
+            share(message, "member", member.object.member)
+        if user_mentions is not undefined.UNDEFINED and message.user_mentions is not undefined.UNDEFINED:
+            mentioned = message.user_mentions
+            for user_id, cell in user_mentions.items():
+                if isinstance(mentioned, dict) and mentioned.get(user_id) is not cell.object:
+                    mentioned[user_id] = typing.cast("users_.UserImpl", cell.object)  # same data, see `share`
+
+        if message.referenced_message is not None:
+            # Reads build it from the cached referenced message (or leave it out when that isn't cached).
+            message = message.replace(referenced_message=None)
 
         return cls(
             message=message,
@@ -634,6 +689,8 @@ class VoiceStateData(BaseData[voices.VoiceState]):
     def build_from_entity(
         cls, voice_state: voices.VoiceState, /, *, member: RefCell[MemberData] | None = None
     ) -> VoiceStateData:
+        if member is not None:
+            share(voice_state, "member", member.object.member)
         return cls(voice_state, member)
 
 

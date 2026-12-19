@@ -78,6 +78,7 @@ class CacheImpl(cache.MutableCache):
         "_role_entries",
         "_settings",
         "_sticker_entries",
+        "_unknown_custom_emoji_entries",
         "_user_entries",
     )
 
@@ -92,6 +93,9 @@ class CacheImpl(cache.MutableCache):
     _role_entries: collections.ExtendedMutableMapping[snowflakes.Snowflake, guilds.Role]
     _sticker_entries: collections.ExtendedMutableMapping[snowflakes.Snowflake, cache_utility.GuildStickerData]
     _user_entries: collections.ExtendedMutableMapping[snowflakes.Snowflake, cache_utility.RefCell[users.User]]
+    _unknown_custom_emoji_entries: collections.ExtendedMutableMapping[
+        snowflakes.Snowflake, cache_utility.RefCell[emojis.CustomEmoji]
+    ]
     _message_entries: collections.ExtendedMutableMapping[
         snowflakes.Snowflake, cache_utility.RefCell[cache_utility.MessageData]
     ]
@@ -120,6 +124,7 @@ class CacheImpl(cache.MutableCache):
         self._role_entries = collections.FreezableDict()
         self._sticker_entries = collections.FreezableDict()
         self._user_entries = collections.FreezableDict()
+        self._unknown_custom_emoji_entries = collections.FreezableDict()
         self._message_entries = collections.LimitedCapacityCacheMap(
             limit=self._settings.max_messages, on_expire=self._on_message_expire
         )
@@ -1261,11 +1266,18 @@ class CacheImpl(cache.MutableCache):
             self._increment_ref_count(member_data.user)
 
         try:
+            cell = guild_record.members[member.id]
+            if cache_utility.same_member(cell.object.member, member_data.member):
+                # Nothing changed: keep the cached member so messages and voice states can point at it.
+                if not is_reference:
+                    cell.object.has_been_deleted = False
+                return cell
+
             member_data.has_been_deleted = False
             if is_reference:
-                member_data.has_been_deleted = guild_record.members[member.id].object.has_been_deleted
+                member_data.has_been_deleted = cell.object.has_been_deleted
 
-            guild_record.members[member.id].object = member_data
+            cell.object = member_data
 
         except KeyError:
             member_data.has_been_deleted = is_reference
@@ -1306,6 +1318,9 @@ class CacheImpl(cache.MutableCache):
 
         cached_presences = guild_record.presences
         guild_record.presences = None
+        for presence in cached_presences.values():
+            self._release_presence_emojis(presence)
+
         self._remove_guild_record_if_empty(guild_id, guild_record)
         return cache_utility.CacheMappingView(cached_presences)
 
@@ -1329,6 +1344,8 @@ class CacheImpl(cache.MutableCache):
 
         if not presence:
             return None
+
+        self._release_presence_emojis(presence)
 
         if not guild_record.presences:
             guild_record.presences = None
@@ -1386,11 +1403,43 @@ class CacheImpl(cache.MutableCache):
         if not self._is_cache_enabled_for(config_api.CacheComponents.PRESENCES):
             return
 
+        self._share_presence_emojis(presence)
         guild_record = self._get_or_create_guild_record(presence.guild_id)
         if guild_record.presences is None:
             guild_record.presences = collections.FreezableDict()
 
+        old_presence = guild_record.presences.get(presence.user_id)
         guild_record.presences[presence.user_id] = presence
+        if old_presence is not None:
+            self._release_presence_emojis(old_presence)
+
+    def _share_presence_emojis(self, presence: presences.MemberPresence, /) -> None:
+        # Many presences show the same custom emoji; keep one copy of each, shared by every cached presence.
+        for activity in presence.activities:
+            emoji = activity.emoji
+            # Most activities have no emoji or a unicode (str) one; skip those before the slower ABC check.
+            if emoji is None or isinstance(emoji, str) or not isinstance(emoji, emojis.CustomEmoji):
+                continue
+
+            cell = self._unknown_custom_emoji_entries.get(emoji.id)
+            if cell is None:
+                cell = self._unknown_custom_emoji_entries[emoji.id] = cache_utility.RefCell(emoji)
+            elif cache_utility.same_model(cell.object, emoji):
+                cache_utility.share(activity, "emoji", cell.object)
+            else:
+                cell.object = emoji
+
+            self._increment_ref_count(cell)
+
+    def _release_presence_emojis(self, presence: presences.MemberPresence, /) -> None:
+        for activity in presence.activities:
+            emoji = activity.emoji
+            if emoji is None or isinstance(emoji, str):
+                continue
+            if isinstance(emoji, emojis.CustomEmoji) and (cell := self._unknown_custom_emoji_entries.get(emoji.id)):
+                self._increment_ref_count(cell, -1)
+                if cell.ref_count < 1:
+                    del self._unknown_custom_emoji_entries[emoji.id]
 
     @typing_extensions.override
     def update_presence(
@@ -1536,11 +1585,16 @@ class CacheImpl(cache.MutableCache):
 
     def _set_user(self, user: users.User, /) -> cache_utility.RefCell[users.User]:
         try:
-            self._user_entries[user.id].object = user
             cell = self._user_entries[user.id]
         except KeyError:
             cell = cache_utility.RefCell(user)
             self._user_entries[user.id] = cell
+            return cell
+
+        # Keep the cached object when nothing changed, so every cached model can point at one copy of the user.
+        cached = cell.object
+        if cached is not user and not cache_utility.same_model(cached, user):
+            cell.object = user
 
         return cell
 
@@ -1841,6 +1895,10 @@ class CacheImpl(cache.MutableCache):
         author = self._set_user(message.author)
         actor = self._set_user(message.actor) if message.actor else None
         member = self._set_member(message.member) if message.member else None
+
+        thread = self._guild_thread_entries.get(message.thread.id) if message.thread else None
+        if thread is not None and cache_utility.same_model(thread, message.thread):
+            cache_utility.share(message, "thread", thread)
 
         user_mentions: undefined.UndefinedOr[
             typing.Mapping[snowflakes.Snowflake, cache_utility.RefCell[users.User]]
