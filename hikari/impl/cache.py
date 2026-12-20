@@ -1212,7 +1212,10 @@ class CacheImpl(cache.MutableCache):
             return None
 
         member = guild_record.members.get(user_id)
-        return self._build_member(member) if member else None
+        if not member or member.object.has_been_deleted:
+            return None
+
+        return self._build_member(member)
 
     @typing_extensions.override
     def get_members_view(
@@ -1221,11 +1224,17 @@ class CacheImpl(cache.MutableCache):
         if not self._is_cache_enabled_for(config_api.CacheComponents.MEMBERS):
             return cache_utility.EmptyCacheView()
 
-        views: typing.Mapping[snowflakes.Snowflake, cache.CacheView[snowflakes.Snowflake, guilds.Member]] = {
-            guild_id: cache_utility.CacheMappingView(view.members.freeze(), builder=self._build_member)  # type: ignore[type-var]
-            for guild_id, view in self._guild_entries.items()
-            if view.members
-        }
+        views: dict[snowflakes.Snowflake, cache.CacheView[snowflakes.Snowflake, guilds.Member]] = {}
+        for guild_id, view in self._guild_entries.items():
+            if not view.members:
+                continue
+
+            cached_members = {
+                user_id: member for user_id, member in view.members.items() if not member.object.has_been_deleted
+            }
+            if cached_members:
+                views[guild_id] = cache_utility.CacheMappingView(cached_members, builder=self._build_member)  # type: ignore[type-var]
+
         return cache_utility.Cache3DMappingView(views)
 
     @typing_extensions.override
