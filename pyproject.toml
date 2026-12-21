@@ -90,7 +90,7 @@ mkdocs = [
     "zensical==0.1.7",
     # Docstring parsing for API reference
     "mkdocstrings[python]==1.0.8",
-    "griffelib[faster]==2.4.1",
+    "griffelib[faster]==2.5.0",
     "griffe-inherited-docstrings==1.1.4",
     # Signature formatting
     # 
