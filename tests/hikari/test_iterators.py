@@ -40,3 +40,37 @@ class TestLazyIterator:
         iterator = iterators.FlatLazyIterator([[123, 321, 4352, 123], [], [12343123, 4234432], [543123123]])
 
         assert await iterator.flatten() == [123, 321, 4352, 123, 12343123, 4234432, 543123123]
+
+    @pytest.mark.asyncio
+    async def test_limit_does_not_consume_the_next_item(self):
+        iterator = iterators.FlatLazyIterator([1, 2, 3])
+
+        assert await iterator.limit(2) == [1, 2]
+        assert await iterator.next() == 3
+
+    @pytest.mark.asyncio
+    async def test_skip_only_skips_once(self):
+        iterator = iterators.FlatLazyIterator([1, 2, 3, 4]).skip(2)
+
+        assert await iterator.next() == 3
+        assert await iterator == [4]
+
+    @pytest.mark.asyncio
+    async def test_skip_past_end_returns_no_items(self):
+        assert await iterators.FlatLazyIterator([1, 2]).skip(3) == []
+
+    @pytest.mark.asyncio
+    async def test_enumerate_after_skip_with_custom_start(self):
+        iterator = iterators.FlatLazyIterator(["a", "b", "c"]).skip(1)
+
+        assert await iterator.enumerate(start=5) == [(5, "b"), (6, "c")]
+
+    @pytest.mark.parametrize("count", [0, -1])
+    def test_limit_rejects_non_positive_counts(self, count):
+        with pytest.raises(ValueError, match="limit must be positive and non-zero"):
+            iterators.FlatLazyIterator([]).limit(count)
+
+    @pytest.mark.parametrize("count", [0, -1])
+    def test_skip_rejects_non_positive_counts(self, count):
+        with pytest.raises(ValueError, match="number must be positive and non-zero"):
+            iterators.FlatLazyIterator([]).skip(count)
