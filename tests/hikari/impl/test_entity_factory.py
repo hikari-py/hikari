@@ -8959,6 +8959,12 @@ class TestEntityFactoryImpl:
         assert isinstance(result, auto_mod_models.AutoModTimeout)
         assert result.duration == datetime.timedelta(seconds=123321)
 
+    def test_deserialize_auto_mod_action_for_block_member_interaction(self, entity_factory_impl):
+        result = entity_factory_impl.deserialize_auto_mod_action({"type": 4, "metadata": {}})
+
+        assert result.type is auto_mod_models.AutoModActionType.BLOCK_MEMBER_INTERACTION
+        assert isinstance(result, auto_mod_models.AutoModBlockMemberAction)
+
     def test_deserialize_auto_mod_action_for_unknown_type(self, entity_factory_impl):
         with pytest.raises(errors.UnrecognisedEntityError):
             entity_factory_impl.deserialize_auto_mod_action({"type": -696969})

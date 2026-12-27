@@ -549,6 +549,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             auto_mod_models.AutoModActionType.BLOCK_MESSAGE: self._deserialize_auto_mod_block_message,
             auto_mod_models.AutoModActionType.SEND_ALERT_MESSAGE: self._deserialize_auto_mod_block_send_alert_message,
             auto_mod_models.AutoModActionType.TIMEOUT: self._deserialize_auto_mod_timeout,
+            auto_mod_models.AutoModActionType.BLOCK_MEMBER_INTERACTION: self._deserialize_auto_mod_block_member,
         }
         self._auto_mod_trigger_mapping = {
             auto_mod_models.AutoModTriggerType.KEYWORD: self._deserialize_auto_mod_keyword_trigger,
@@ -4957,6 +4958,11 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             type=auto_mod_models.AutoModActionType(payload["type"]),
             duration=datetime.timedelta(seconds=payload["metadata"]["duration_seconds"]),
         )
+
+    def _deserialize_auto_mod_block_member(
+        self, payload: data_binding.JSONObject
+    ) -> auto_mod_models.AutoModBlockMemberAction:
+        return auto_mod_models.AutoModBlockMemberAction(type=auto_mod_models.AutoModActionType(payload["type"]))
 
     @typing_extensions.override
     def deserialize_auto_mod_action(self, payload: data_binding.JSONObject) -> auto_mod_models.PartialAutoModAction:
