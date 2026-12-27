@@ -1739,6 +1739,27 @@ class TestEntityFactoryImpl:
         assert change.new_value == [{"id": "568651298858074123", "name": "Casual"}]
         assert change.old_value == [{"id": "123123123312312", "name": "aRole"}]
 
+    @pytest.mark.parametrize(
+        ("action_type", "options"),
+        [
+            (audit_log_models.AuditLogEventType.STAGE_INSTANCE_CREATE, {"channel_id": "123"}),
+            (audit_log_models.AuditLogEventType.MEMBER_KICK, {"integration_type": "bot"}),
+        ],
+    )
+    def test_deserialize_audit_log_entry_with_unhandled_options(
+        self, entity_factory_impl, audit_log_entry_payload, action_type, options
+    ):
+        audit_log_entry_payload["action_type"] = action_type.value
+        audit_log_entry_payload["options"] = options
+
+        entry = entity_factory_impl.deserialize_audit_log_entry(
+            audit_log_entry_payload, guild_id=snowflakes.Snowflake(341123)
+        )
+
+        assert entry.id == 694026906592477214
+        assert entry.action_type is action_type
+        assert entry.options is None
+
     def test_deserialize_audit_log_entry_for_unknown_action_type(self, entity_factory_impl, audit_log_entry_payload):
         # Unset fields
         audit_log_entry_payload["action_type"] = 1000

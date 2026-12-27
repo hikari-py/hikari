@@ -1061,6 +1061,10 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             if option_converter := self._audit_log_event_mapping.get(action_type):
                 options = option_converter(raw_option)
 
+            elif action_type in audit_log_models.AuditLogEventType:
+                # The options are only extra information, so the entry is still useful without them.
+                _LOGGER.debug("Ignoring unhandled options for audit log action type %r", action_type)
+
             else:
                 msg = f"Unknown audit log action type found {action_type!r}"
                 raise errors.UnrecognisedEntityError(msg)
