@@ -8197,6 +8197,33 @@ class TestEntityFactoryImpl:
             "is_dirty": True,
         }
 
+    def test_deserialize_template_when_channel_fields_are_null(
+        self, entity_factory_impl, template_payload, guild_text_channel_payload, guild_forum_channel_payload
+    ):
+        # Templates include these fields for every channel, and they are null when unset.
+        guild_text_channel_payload["default_auto_archive_duration"] = None
+        guild_forum_channel_payload["default_auto_archive_duration"] = None
+        guild_forum_channel_payload["default_thread_rate_limit_per_user"] = None
+        guild_forum_channel_payload["default_forum_layout"] = None
+        template_payload["serialized_source_guild"]["channels"] = [
+            guild_text_channel_payload,
+            guild_forum_channel_payload,
+        ]
+
+        template = entity_factory_impl.deserialize_template(template_payload)
+
+        text = template.source_guild.channels[snowflakes.Snowflake(guild_text_channel_payload["id"])]
+        assert text.default_auto_archive_duration == datetime.timedelta(minutes=1440)
+        forum = template.source_guild.channels[snowflakes.Snowflake(guild_forum_channel_payload["id"])]
+        assert forum.default_auto_archive_duration == datetime.timedelta(minutes=1440)
+        assert forum.default_thread_rate_limit_per_user == datetime.timedelta(seconds=0)
+        assert forum.default_layout is channel_models.ForumLayoutType.NOT_SET
+
+    def test_deserialize_template_when_guild_has_no_icon(self, entity_factory_impl, template_payload):
+        del template_payload["serialized_source_guild"]["icon_hash"]
+
+        assert entity_factory_impl.deserialize_template(template_payload).source_guild.icon_hash is None
+
     def test_deserialize_template(
         self, entity_factory_impl, mock_app, template_payload, user_payload, guild_text_channel_payload
     ):

@@ -1283,9 +1283,10 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildTextChannel:
         channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set.
+        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set,
+        # and is null in the channels of guild templates.
         # In this case it's 1440 minutes.
-        default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration", 1440))
+        default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration") or 1440)
         permission_overwrites = {
             snowflakes.Snowflake(overwrite["id"]): self.deserialize_permission_overwrite(overwrite)
             for overwrite in payload["permission_overwrites"]
@@ -1329,9 +1330,10 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildNewsChannel:
         channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set.
+        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set,
+        # and is null in the channels of guild templates.
         # In this case it's 1440 minutes.
-        default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration", 1440))
+        default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration") or 1440)
         permission_overwrites = {
             snowflakes.Snowflake(overwrite["id"]): self.deserialize_permission_overwrite(overwrite)
             for overwrite in payload["permission_overwrites"]
@@ -1449,11 +1451,12 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     ) -> channel_models.GuildForumChannel:
         channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
 
-        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set.
+        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set,
+        # and is null in the channels of guild templates.
         # In this case it's 1440 minutes.
-        default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration", 1440))
+        default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration") or 1440)
         default_thread_rate_limit_per_user = datetime.timedelta(
-            seconds=payload.get("default_thread_rate_limit_per_user", 0)
+            seconds=payload.get("default_thread_rate_limit_per_user") or 0
         )
 
         permission_overwrites = {
@@ -1514,7 +1517,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             available_tags=available_tags,
             flags=channel_fields.flags,
             # Discord may send None here for old channels, but they are just NOT_SET
-            default_layout=channel_models.ForumLayoutType(payload.get("default_forum_layout", 0)),
+            default_layout=channel_models.ForumLayoutType(payload.get("default_forum_layout") or 0),
             # Discord may send None here for old channels, but they are just LATEST_ACTIVITY
             default_sort_order=channel_models.ForumSortOrderType(payload.get("default_sort_order") or 0),
             default_reaction_emoji_id=reaction_emoji_id,
@@ -1718,9 +1721,9 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
 
         # Discord's docs are just wrong about this always being included.
-        default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration", 1440))
+        default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration") or 1440)
         default_thread_rate_limit_per_user = datetime.timedelta(
-            seconds=payload.get("default_thread_rate_limit_per_user", 0)
+            seconds=payload.get("default_thread_rate_limit_per_user") or 0
         )
 
         permission_overwrites = {
@@ -1780,7 +1783,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             # Discord's docs are just wrong about this never being null.
             default_sort_order=channel_models.ForumSortOrderType(payload.get("default_sort_order") or 0),
             # Discord may send None here for old channels, but they are just NOT_SET
-            default_layout=channel_models.ForumLayoutType(payload.get("default_forum_layout", 0)),
+            default_layout=channel_models.ForumLayoutType(payload.get("default_forum_layout") or 0),
             default_reaction_emoji_id=reaction_emoji_id,
             default_reaction_emoji_name=reaction_emoji_name,
         )
@@ -4584,7 +4587,8 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             id=guild_id,
             # For some reason in this case they use the key "icon_hash" rather than "icon".
             # Cause Discord:TM:
-            icon_hash=source_guild_payload["icon_hash"],
+            # It is also left out when the guild has no icon.
+            icon_hash=source_guild_payload.get("icon_hash"),
             name=source_guild_payload["name"],
             description=source_guild_payload["description"],
             verification_level=guild_models.GuildVerificationLevel(source_guild_payload["verification_level"]),
