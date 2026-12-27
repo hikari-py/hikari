@@ -985,7 +985,7 @@ class TestRESTClientImpl:
                 entity_factory=rest_client._entity_factory,
                 request_call=rest_client._request,
                 channel=channel,
-                first_id=str(int(time.timestamp())),
+                first_id="2020-07-23T07:18:11.554023+00:00",
             )
 
     def test_fetch_my_guilds_when_start_at_is_undefined(self, rest_client):
