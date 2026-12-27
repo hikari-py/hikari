@@ -3721,7 +3721,7 @@ class TestRESTClientImplAsync:
     async def test_edit_webhook(self, rest_client):
         webhook = StubModel(456)
         expected_route = routes.PATCH_WEBHOOK_WITH_TOKEN.compile(webhook=123, token="token")
-        expected_json = {"name": "some other name", "channel": "789", "avatar": None}
+        expected_json = {"name": "some other name", "channel_id": "789", "avatar": None}
         rest_client._request = mock.AsyncMock(return_value={"id": "456"})
         rest_client._entity_factory.deserialize_webhook = mock.Mock(return_value=webhook)
 

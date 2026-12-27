@@ -2131,7 +2131,7 @@ class RESTClientImpl(rest_api.RESTClient):
 
         body = data_binding.JSONObjectBuilder()
         body.put("name", name)
-        body.put_snowflake("channel", channel)
+        body.put_snowflake("channel_id", channel)
 
         if avatar is None:
             body.put("avatar", None)
