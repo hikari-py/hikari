@@ -1288,8 +1288,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildTextChannel:
         channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set,
-        # and is null in the channels of guild templates.
+        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set.
         # In this case it's 1440 minutes.
         default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration") or 1440)
         permission_overwrites = {
@@ -1335,8 +1334,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         guild_id: undefined.UndefinedOr[snowflakes.Snowflake] = undefined.UNDEFINED,
     ) -> channel_models.GuildNewsChannel:
         channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
-        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set,
-        # and is null in the channels of guild templates.
+        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set.
         # In this case it's 1440 minutes.
         default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration") or 1440)
         permission_overwrites = {
@@ -1456,8 +1454,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
     ) -> channel_models.GuildForumChannel:
         channel_fields = self._set_guild_channel_attributes(payload, guild_id=guild_id)
 
-        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set,
-        # and is null in the channels of guild templates.
+        # As of present this isn't included in the payloads of old channels where it hasn't been explicitly set.
         # In this case it's 1440 minutes.
         default_auto_archive_duration = datetime.timedelta(minutes=payload.get("default_auto_archive_duration") or 1440)
         default_thread_rate_limit_per_user = datetime.timedelta(
@@ -4592,7 +4589,6 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             id=guild_id,
             # For some reason in this case they use the key "icon_hash" rather than "icon".
             # Cause Discord:TM:
-            # It is also left out when the guild has no icon.
             icon_hash=source_guild_payload.get("icon_hash"),
             name=source_guild_payload["name"],
             description=source_guild_payload["description"],
