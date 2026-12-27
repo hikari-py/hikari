@@ -985,7 +985,7 @@ class TestRESTClientImpl:
                 entity_factory=rest_client._entity_factory,
                 request_call=rest_client._request,
                 channel=channel,
-                first_id=str(int(time.timestamp())),
+                first_id="2020-07-23T07:18:11.554023+00:00",
             )
 
     def test_fetch_my_guilds_when_start_at_is_undefined(self, rest_client):
@@ -3721,7 +3721,7 @@ class TestRESTClientImplAsync:
     async def test_edit_webhook(self, rest_client):
         webhook = StubModel(456)
         expected_route = routes.PATCH_WEBHOOK_WITH_TOKEN.compile(webhook=123, token="token")
-        expected_json = {"name": "some other name", "channel": "789", "avatar": None}
+        expected_json = {"name": "some other name", "channel_id": "789", "avatar": None}
         rest_client._request = mock.AsyncMock(return_value={"id": "456"})
         rest_client._entity_factory.deserialize_webhook = mock.Mock(return_value=webhook)
 

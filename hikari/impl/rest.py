@@ -1416,7 +1416,7 @@ class RESTClientImpl(rest_api.RESTClient):
         *,
         before: undefined.UndefinedOr[datetime.datetime] = undefined.UNDEFINED,
     ) -> iterators.LazyIterator[messages_.PinnedMessage]:
-        first_id = str(int(before.timestamp())) if before is not undefined.UNDEFINED else undefined.UNDEFINED
+        first_id = before.isoformat() if before is not undefined.UNDEFINED else undefined.UNDEFINED
 
         return special_endpoints_impl.PinnedMessageIterator(
             entity_factory=self._entity_factory, request_call=self._request, channel=channel, first_id=first_id
@@ -2131,7 +2131,7 @@ class RESTClientImpl(rest_api.RESTClient):
 
         body = data_binding.JSONObjectBuilder()
         body.put("name", name)
-        body.put_snowflake("channel", channel)
+        body.put_snowflake("channel_id", channel)
 
         if avatar is None:
             body.put("avatar", None)

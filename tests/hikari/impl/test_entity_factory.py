@@ -1739,6 +1739,27 @@ class TestEntityFactoryImpl:
         assert change.new_value == [{"id": "568651298858074123", "name": "Casual"}]
         assert change.old_value == [{"id": "123123123312312", "name": "aRole"}]
 
+    @pytest.mark.parametrize(
+        ("action_type", "options"),
+        [
+            (audit_log_models.AuditLogEventType.STAGE_INSTANCE_CREATE, {"channel_id": "123"}),
+            (audit_log_models.AuditLogEventType.MEMBER_KICK, {"integration_type": "bot"}),
+        ],
+    )
+    def test_deserialize_audit_log_entry_with_unhandled_options(
+        self, entity_factory_impl, audit_log_entry_payload, action_type, options
+    ):
+        audit_log_entry_payload["action_type"] = action_type.value
+        audit_log_entry_payload["options"] = options
+
+        entry = entity_factory_impl.deserialize_audit_log_entry(
+            audit_log_entry_payload, guild_id=snowflakes.Snowflake(341123)
+        )
+
+        assert entry.id == 694026906592477214
+        assert entry.action_type is action_type
+        assert entry.options is None
+
     def test_deserialize_audit_log_entry_for_unknown_action_type(self, entity_factory_impl, audit_log_entry_payload):
         # Unset fields
         audit_log_entry_payload["action_type"] = 1000
@@ -8197,6 +8218,33 @@ class TestEntityFactoryImpl:
             "is_dirty": True,
         }
 
+    def test_deserialize_template_when_channel_fields_are_null(
+        self, entity_factory_impl, template_payload, guild_text_channel_payload, guild_forum_channel_payload
+    ):
+        # Templates include these fields for every channel, and they are null when unset.
+        guild_text_channel_payload["default_auto_archive_duration"] = None
+        guild_forum_channel_payload["default_auto_archive_duration"] = None
+        guild_forum_channel_payload["default_thread_rate_limit_per_user"] = None
+        guild_forum_channel_payload["default_forum_layout"] = None
+        template_payload["serialized_source_guild"]["channels"] = [
+            guild_text_channel_payload,
+            guild_forum_channel_payload,
+        ]
+
+        template = entity_factory_impl.deserialize_template(template_payload)
+
+        text = template.source_guild.channels[snowflakes.Snowflake(guild_text_channel_payload["id"])]
+        assert text.default_auto_archive_duration == datetime.timedelta(minutes=1440)
+        forum = template.source_guild.channels[snowflakes.Snowflake(guild_forum_channel_payload["id"])]
+        assert forum.default_auto_archive_duration == datetime.timedelta(minutes=1440)
+        assert forum.default_thread_rate_limit_per_user == datetime.timedelta(seconds=0)
+        assert forum.default_layout is channel_models.ForumLayoutType.NOT_SET
+
+    def test_deserialize_template_when_guild_has_no_icon(self, entity_factory_impl, template_payload):
+        del template_payload["serialized_source_guild"]["icon_hash"]
+
+        assert entity_factory_impl.deserialize_template(template_payload).source_guild.icon_hash is None
+
     def test_deserialize_template(
         self, entity_factory_impl, mock_app, template_payload, user_payload, guild_text_channel_payload
     ):
@@ -8931,6 +8979,12 @@ class TestEntityFactoryImpl:
         assert result.type is auto_mod_models.AutoModActionType.TIMEOUT
         assert isinstance(result, auto_mod_models.AutoModTimeout)
         assert result.duration == datetime.timedelta(seconds=123321)
+
+    def test_deserialize_auto_mod_action_for_block_member_interaction(self, entity_factory_impl):
+        result = entity_factory_impl.deserialize_auto_mod_action({"type": 4, "metadata": {}})
+
+        assert result.type is auto_mod_models.AutoModActionType.BLOCK_MEMBER_INTERACTION
+        assert isinstance(result, auto_mod_models.AutoModBlockMemberAction)
 
     def test_deserialize_auto_mod_action_for_unknown_type(self, entity_factory_impl):
         with pytest.raises(errors.UnrecognisedEntityError):

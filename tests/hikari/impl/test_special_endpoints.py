@@ -146,6 +146,52 @@ class TestRepositionChannelHelper:
         assert reposition_channel_helper.parent is None
 
 
+class TestMessageIterator:
+    @pytest.mark.asyncio
+    async def test_aiter_when_around_only_requests_once(self):
+        expected_route = routes.GET_CHANNEL_MESSAGES.compile(channel=432123)
+        payloads = [{"id": "3"}, {"id": "2"}, {"id": "1"}]
+        messages = [mock.Mock(), mock.Mock(), mock.Mock()]
+        mock_entity_factory = mock.Mock()
+        mock_entity_factory.deserialize_message.side_effect = messages
+        # "around" always matches the message it is centered on, so Discord never returns an empty page.
+        mock_request = mock.AsyncMock(side_effect=[payloads, AssertionError("requested a second page")])
+        iterator = special_endpoints.MessageIterator(
+            entity_factory=mock_entity_factory,
+            request_call=mock_request,
+            channel=432123,
+            direction="around",
+            first_id="2",
+        )
+
+        assert await iterator == messages
+        mock_request.assert_awaited_once_with(compiled_route=expected_route, query={"around": "2", "limit": "100"})
+
+    @pytest.mark.asyncio
+    async def test_aiter_when_before_requests_until_empty(self):
+        expected_route = routes.GET_CHANNEL_MESSAGES.compile(channel=432123)
+        messages = [mock.Mock(), mock.Mock(), mock.Mock()]
+        mock_entity_factory = mock.Mock()
+        mock_entity_factory.deserialize_message.side_effect = messages
+        mock_request = mock.AsyncMock(side_effect=[[{"id": "3"}, {"id": "2"}], [{"id": "1"}], []])
+        iterator = special_endpoints.MessageIterator(
+            entity_factory=mock_entity_factory,
+            request_call=mock_request,
+            channel=432123,
+            direction="before",
+            first_id="4",
+        )
+
+        assert await iterator == messages
+        mock_request.assert_has_awaits(
+            [
+                mock.call(compiled_route=expected_route, query={"before": "4", "limit": "100"}),
+                mock.call(compiled_route=expected_route, query={"before": "2", "limit": "100"}),
+                mock.call(compiled_route=expected_route, query={"before": "1", "limit": "100"}),
+            ]
+        )
+
+
 class TestReactorIterator:
     @pytest.mark.asyncio
     async def test_aiter(self):

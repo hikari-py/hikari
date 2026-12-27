@@ -361,7 +361,14 @@ class RepositionedChannel(special_endpoints.RepositionedChannel):
 class MessageIterator(iterators.BufferedLazyIterator["messages.Message"]):
     """Implementation of an iterator for message history."""
 
-    __slots__: typing.Sequence[str] = ("_direction", "_entity_factory", "_first_id", "_request_call", "_route")
+    __slots__: typing.Sequence[str] = (
+        "_direction",
+        "_entity_factory",
+        "_first_id",
+        "_has_more",
+        "_request_call",
+        "_route",
+    )
 
     def __init__(
         self,
@@ -376,10 +383,14 @@ class MessageIterator(iterators.BufferedLazyIterator["messages.Message"]):
         self._request_call = request_call
         self._direction = direction
         self._first_id = first_id
+        self._has_more = True
         self._route = routes.GET_CHANNEL_MESSAGES.compile(channel=channel)
 
     @typing_extensions.override
     async def _next_chunk(self) -> typing.Generator[messages.Message, typing.Any, None] | None:
+        if not self._has_more:
+            return None
+
         query = data_binding.StringMapBuilder()
         query.put(self._direction, self._first_id)
         query.put("limit", 100)
@@ -391,6 +402,9 @@ class MessageIterator(iterators.BufferedLazyIterator["messages.Message"]):
             return None
         if self._direction == "after":
             chunk.reverse()
+        elif self._direction == "around":
+            # This can't be paginated: every page includes the message it is centered on.
+            self._has_more = False
 
         self._first_id = chunk[-1]["id"]
         return (self._entity_factory.deserialize_message(m) for m in chunk)
