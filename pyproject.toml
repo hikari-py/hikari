@@ -87,7 +87,7 @@ nox = ["nox==2026.12.24"]
 codespell = ["codespell==2.4.3"]
 coverage = ["coverage[toml]==7.18.1"]
 mkdocs = [
-    "zensical==0.1.8",
+    "zensical==0.1.9",
     # Docstring parsing for API reference
     "mkdocstrings[python]==1.0.8",
     "griffelib[faster]==2.5.0",
